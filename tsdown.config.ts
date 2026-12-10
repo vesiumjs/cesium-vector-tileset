@@ -14,38 +14,48 @@ export default defineConfig([false, true].flatMap<UserConfig>((minify) => {
     minify,
     outExtensions: () => ({ js: extension }),
   };
-  return [{
-    ...output,
-    entry: 'index.ts',
-    dts: !minify,
-    tsconfig: '../../tsconfig.build.json',
-    hooks: minify ? undefined : { 'build:done': writeThirdPartyNotices },
-    deps: {
-      alwaysBundle: [/^(?!cesium(?:\/|$))/],
-      dts: { alwaysBundle: [] },
-    },
-    // Vite consumes the source URL; published modules load the bundled worker.
-    plugins: [{
-      name: 'geometry-worker-url',
-      resolveId(id) {
-        if (id.endsWith('/geometry.worker.ts?worker&url'))
-          return '\0geometry-worker-url';
+  return [
+    {
+      ...output,
+      entry: 'index.ts',
+      dts: !minify,
+      tsconfig: '../../tsconfig.build.json',
+      hooks: minify
+        ? undefined
+        : { 'build:done': writeThirdPartyNotices },
+      deps: {
+        alwaysBundle: [/^(?!cesium(?:\/|$))/],
+        dts: { alwaysBundle: [] },
       },
-      load(id) {
-        if (id === '\0geometry-worker-url')
-          return `export default new URL('./geometry-worker${extension}', import.meta.url).href;`;
-      },
-    }, replacePlugin({ './tile.worker.ts': `./worker${extension}` }, {
-      delimiters: ['', ''],
-    })],
-  }, {
-    ...output,
-    entry: {
-      'worker': 'src/worker/tile.worker.ts',
-      'geometry-worker': 'src/worker/geometry.worker.ts',
+      // Vite consumes the source URL; published modules load the bundled worker.
+      plugins: [
+        {
+          name: 'geometry-worker-url',
+          resolveId(id) {
+            if (id.endsWith('/geometry.worker.ts?worker&url'))
+              return '\0geometry-worker-url';
+          },
+          load(id) {
+            if (id === '\0geometry-worker-url')
+              return `export default new URL('./geometry-worker${extension}', import.meta.url).href;`;
+          },
+        },
+        replacePlugin({ './tile.worker.ts': `./worker${extension}` }, {
+          delimiters: ['', ''],
+        }),
+      ],
     },
-    dts: false,
-    // Workers cannot inherit the document's import map.
-    deps: { alwaysBundle: [/.*/] },
-  }];
+    {
+      ...output,
+      entry: {
+        'worker': 'src/worker/tile.worker.ts',
+        'geometry-worker': 'src/worker/geometry.worker.ts',
+      },
+      dts: false,
+      // Workers cannot inherit the document's import map.
+      deps: {
+        alwaysBundle: [/.*/],
+      },
+    },
+  ];
 }));

@@ -31,9 +31,13 @@ vi.mock('cesium', async (importOriginal) => {
         const texture = Object.create(Texture.prototype, {
           _width: { value: options.width },
           _height: { value: options.height },
-          copyFrom: { value: vi.fn() },
+          copyFrom: {
+            value: vi.fn(),
+          },
           destroy: { value: destroy },
-          isDestroyed: { value: () => destroyed },
+          isDestroyed: {
+            value: () => destroyed,
+          },
         });
         textures.uploads.push({ source: options.source, texture, destroy });
         return texture;
@@ -52,7 +56,9 @@ function fixture() {
   const layer = new RasterStyleLayer({ id: 'imagery', type: 'raster', source: 'source' }, {});
   layer.recalculate(new EvaluationParameters(12), []);
   const renderer = new RasterTileRenderer();
-  renderer.setLayers([layer], new Map([[layer.id, 0]]));
+  renderer.setLayers([layer], new Map([
+    [layer.id, 0],
+  ]));
   const image = document.createElement('canvas');
   image.width = 128;
   image.height = 64;
@@ -63,7 +69,11 @@ function fixture() {
 function publishSurface(scene: SceneCollections, tileId: string, tileID: OverscaledTileID, retained: RetainedSurface, complete = true): { next: PrimitiveCollection; generation: TileGeneration } {
   const next = new PrimitiveCollection();
   const tile = new Tile(tileID, 512);
-  const progress = { vector: complete ? 'complete' as const : 'surface' as const, pattern: true, symbol: true };
+  const progress = {
+    vector: complete ? 'complete' as const : 'surface' as const,
+    pattern: true,
+    symbol: true,
+  };
   const generation = new TileGeneration(tile, 1, SceneMode.SCENE3D, 1, progress);
   const result: TilePublishResult = {
     tileId,
@@ -94,7 +104,9 @@ describe('raster resource ownership', () => {
     const childID = tileID.children(13)[0];
     const childImage = document.createElement('canvas');
     childImage.width = childImage.height = 64;
-    const context = { defaultTexture: { width: 1, height: 1 } };
+    const context = {
+      defaultTexture: { width: 1, height: 1 },
+    };
     const updateMaterial = (primitive: ReturnType<RasterTileRenderer['addTile']>['added'][number]) => {
       (primitive.appearance.material as typeof primitive.appearance.material & { update: (context: object) => void }).update(context);
     };
@@ -103,7 +115,17 @@ describe('raster resource ownership', () => {
       const child = renderer.addTile('source/child', childID, childImage, [layer], layer).added[0];
       vi.spyOn(parent, 'ready', 'get').mockReturnValue(true);
       vi.spyOn(child, 'ready', 'get').mockReturnValue(true);
-      const frame = (id: string) => ({ source: layer, fade: id === 'source/child' ? { opacity: 1, mix: 0.5, tileOpacity: 0.5, parent: tileID } : undefined });
+      const frame = (id: string) => ({
+        source: layer,
+        fade: id === 'source/child'
+          ? {
+              opacity: 1,
+              mix: 0.5,
+              tileOpacity: 0.5,
+              parent: tileID,
+            }
+          : undefined,
+      });
       renderer.update(0, false, undefined, frame);
       updateMaterial(parent);
       updateMaterial(child);
@@ -193,8 +215,19 @@ describe('raster resource ownership', () => {
       vi.spyOn(parent, 'ready', 'get').mockReturnValue(true);
       const ready = vi.spyOn(child, 'ready', 'get').mockReturnValue(false);
       const fade = (id: string) => id === 'source/child'
-        ? { source: layer, fade: { opacity: 1, mix: 0.5, tileOpacity: 0.5, parent: tileID } }
-        : { source: layer, fade: { opacity: 1, mix: 0, tileOpacity: 0.5 } };
+        ? {
+            source: layer,
+            fade: {
+              opacity: 1,
+              mix: 0.5,
+              tileOpacity: 0.5,
+              parent: tileID,
+            },
+          }
+        : {
+            source: layer,
+            fade: { opacity: 1, mix: 0, tileOpacity: 0.5 },
+          };
       renderer.update(0, false, undefined, fade);
       expect(parent.appearance.material.uniforms.u_coverage_size).toBe(0);
       ready.mockReturnValue(true);
@@ -211,7 +244,15 @@ describe('raster resource ownership', () => {
       expect(child.appearance.material.uniforms.u_mix).toBe(0);
       expect(parent.appearance.material.uniforms.u_coverage_size).toBe(2);
       renderer.update(0, false, undefined, fade);
-      renderer.update(0, false, undefined, () => ({ source: {}, fade: { opacity: 0.25, mix: 0.75, tileOpacity: 0.25, parent: tileID } }));
+      renderer.update(0, false, undefined, () => ({
+        source: {},
+        fade: {
+          opacity: 0.25,
+          mix: 0.75,
+          tileOpacity: 0.25,
+          parent: tileID,
+        },
+      }));
       expect(child.appearance.material.uniforms.u_mix).toBe(0.5);
       expect(child.appearance.material.uniforms.u_fade).toBe(1);
       // An outgoing source retains its complete existing presentation;
@@ -234,7 +275,9 @@ describe('raster resource ownership', () => {
       value.width = value.height = 64;
       return value;
     };
-    const context = { defaultTexture: { width: 1, height: 1 } };
+    const context = {
+      defaultTexture: { width: 1, height: 1 },
+    };
     const updateMaterial = (primitive: ReturnType<RasterTileRenderer['addTile']>['added'][number]) => {
       (primitive.appearance.material as typeof primitive.appearance.material & { update: (context: object) => void }).update(context);
     };
@@ -291,7 +334,10 @@ describe('raster resource ownership', () => {
       expect(ready.appearance.material).toBe(material);
       expect(renderer.update().textureChanged).toBe(false);
       layer.setPaintProperty('raster-resampling', 'nearest');
-      layer.updateTransitions({ now: 0, transition: { duration: 0, delay: 0 } });
+      layer.updateTransitions({
+        now: 0,
+        transition: { duration: 0, delay: 0 },
+      });
       layer.recalculate(new EvaluationParameters(12), []);
       const resampled = renderer.update(1);
       expect(resampled.added).toEqual([]);
@@ -388,8 +434,19 @@ describe('raster resource ownership', () => {
       const original = renderer.addTile('first', tileID, image, [layer, overlay], layer);
       const retained = renderer.takeDisplacedTile('first', [])!;
       publishSurface(scene, 'first', tileID, retained, false);
-      const clear = { hiddenLayers: new Map<string, ReadonlySet<string>>(), hiddenSymbols: new Set<string>() };
-      const covered = { ...clear, hiddenLayers: new Map([['first', new Set([layer.id])]]) };
+      const clear = {
+        hiddenLayers: new Map<string, ReadonlySet<string>>(),
+        hiddenSymbols: new Set<string>(),
+      };
+      const covered = {
+        ...clear,
+        hiddenLayers: new Map([
+          [
+            'first',
+            new Set([layer.id]),
+          ],
+        ]),
+      };
       scene.syncTileVisibility(covered, clear);
       expect(original.added[0].show).toBe(false);
       expect(original.added[1].show).toBe(true);
@@ -497,7 +554,9 @@ describe('raster resource ownership', () => {
       expect(first).toBeDefined();
       expect(second).toBeDefined();
       const parent = renderer.collections.get(layer.id)!;
-      destroyRasterResources(renderer.setLayers([], new Map([[layer.id, 0]])));
+      destroyRasterResources(renderer.setLayers([], new Map([
+        [layer.id, 0],
+      ])));
       const firstNext = publishSurface(scene, 'first', tileID, first!);
       const secondNext = publishSurface(scene, 'second', secondTileID, second!, false);
       const hasHeldCoverage = (tileId: string) => scene.someDrawableCollection(tileId, 'vector', () => false, owner => owner === primitive);
@@ -573,7 +632,9 @@ describe('raster resource ownership', () => {
       const parent = renderer.collections.get(layer.id)!;
       const retained = renderer.takeDisplacedTile('first', [])!;
       // The layer survives in the style but has moved to another render track.
-      destroyRasterResources(renderer.setLayers([], new Map([[layer.id, 0]])));
+      destroyRasterResources(renderer.setLayers([], new Map([
+        [layer.id, 0],
+      ])));
       expect(renderer.collectUnusedLayerCollections()).toEqual([]);
       expect(parent.get(0)).toBe(published.added[0]);
       expect(published.added[0].isDestroyed()).toBe(false);

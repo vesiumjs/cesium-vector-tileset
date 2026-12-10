@@ -117,8 +117,22 @@ void main() {
     out_FragColor = vectorPolygonRender(v_textureCoordinates.xy, vec4(0.0));
 }`;
 
-const textureFields = ['colorTexture', 'pickColorTexture', 'polygonEdgeTexture', 'polygonEdgePrimitiveIndicesTexture', 'polygonGridCellIndicesTexture', 'widthTexture'] as const;
-const textureUniforms = ['u_vectorColorTexture', 'u_vectorPickColorTexture', 'u_vectorPolygonEdgeTexture', 'u_vectorPolygonEdgePrimitiveIndicesTexture', 'u_vectorPolygonGridCellIndicesTexture', 'u_vectorWidthTexture'] as const;
+const textureFields = [
+  'colorTexture',
+  'pickColorTexture',
+  'polygonEdgeTexture',
+  'polygonEdgePrimitiveIndicesTexture',
+  'polygonGridCellIndicesTexture',
+  'widthTexture',
+] as const;
+const textureUniforms = [
+  'u_vectorColorTexture',
+  'u_vectorPickColorTexture',
+  'u_vectorPolygonEdgeTexture',
+  'u_vectorPolygonEdgePrimitiveIndicesTexture',
+  'u_vectorPolygonGridCellIndicesTexture',
+  'u_vectorWidthTexture',
+] as const;
 const sceneHubs = new WeakMap<object, SceneHub>();
 
 interface CollectionEntry { frameNumber: number; heightReference: HeightReferenceType }
@@ -226,7 +240,9 @@ class SceneHub {
       // only packets that actually contain it, before Native emits commands.
       for (const tile of this._globe!._surface._tilesToRender) {
         const data = tile.data.vectorData;
-        if (data && [...data.collectionVersions.keys()].some(collection => this.collections.has(collection))) {
+        if (data && [
+          ...data.collectionVersions.keys(),
+        ].some(collection => this.collections.has(collection))) {
           this.provider.releaseTileData(data);
           tile.data.vectorData = this.provider.requestDataForRectangle(tile.rectangle, frame.context, HeightReference.CLAMP_TO_TERRAIN);
         }
@@ -389,7 +405,9 @@ export class DrapedSurfacePass {
       group.sort((a, b) => {
         const aRank = paint.tileRanks.get(drawBatchForOwner(a)!.tileId!);
         const bRank = paint.tileRanks.get(drawBatchForOwner(b)!.tileId!);
-        return aRank === undefined || bRank === undefined ? 0 : bRank - aRank;
+        return aRank === undefined || bRank === undefined
+          ? 0
+          : bRank - aRank;
       });
       if (group.length !== run.sourceOrder.length || group.some((collection, index) => collection !== run.sourceOrder[index])) {
         for (const collection of run.sourceOrder)
@@ -401,8 +419,15 @@ export class DrapedSurfacePass {
       const owner = run.slot.owner ??= {};
       // Filtering uses each real tile above, before grouping. The surviving
       // representative also carries the exact held source/style identity.
-      registerDrawBatch(owner, { ...drawBatchForOwner(group[0])!, kind: 'fill' } as DrawBatch);
-      run.slot.renderState = native.RenderState.fromCache({ depthTest: { enabled: true, func: DepthFunction.LESS_OR_EQUAL }, depthMask: false, blending: BlendingState.PRE_MULTIPLIED_ALPHA_BLEND });
+      registerDrawBatch(owner, {
+        ...drawBatchForOwner(group[0])!,
+        kind: 'fill',
+      } as DrawBatch);
+      run.slot.renderState = native.RenderState.fromCache({
+        depthTest: { enabled: true, func: DepthFunction.LESS_OR_EQUAL },
+        depthMask: false,
+        blending: BlendingState.PRE_MULTIPLIED_ALPHA_BLEND,
+      });
       run.frame = frame;
       frame.commandList.push(run.slot);
     }
@@ -434,7 +459,9 @@ export class DrapedSurfacePass {
         const tile = source.owner;
         let entry = run.entries.get(tile);
         if (!entry) {
-          entry = { data: run.provider.requestDataForRectangle(tile.rectangle, frame.context, HeightReference.CLAMP_TO_TERRAIN) };
+          entry = {
+            data: run.provider.requestDataForRectangle(tile.rectangle, frame.context, HeightReference.CLAMP_TO_TERRAIN),
+          };
           run.entries.set(tile, entry);
         }
         else if (run.provider.isTileDirty(tile.x, tile.y, tile.level)) {
@@ -446,7 +473,9 @@ export class DrapedSurfacePass {
         if (!run.shaderSet) {
           run.shaderSet = new native.GlobeSurfaceShaderSet();
           run.shaderSet.baseVertexShaderSource = globe._surface._tileProvider._surfaceShaderSet.baseVertexShaderSource!.clone();
-          run.shaderSet.baseFragmentShaderSource = new native.ShaderSource({ sources: [FRAGMENT] });
+          run.shaderSet.baseFragmentShaderSource = new native.ShaderSource({
+            sources: [FRAGMENT],
+          });
         }
         // renderedMesh is a Native prototype getter over mesh/vertexArray/fill.
         entry.surface ??= Object.assign(Object.create(tile.data) as SurfaceTile, { surfaceShader: undefined });
@@ -474,7 +503,12 @@ export class DrapedSurfacePass {
         command.castShadows = false;
         command.receiveShadows = false;
         command.pickId = 'vectorPickColorOver(vec4(0.0))';
-        command.renderState = native.RenderState.fromCache({ ...source.renderState, depthTest: run.slot.renderState!.depthTest, depthMask: false, blending: BlendingState.PRE_MULTIPLIED_ALPHA_BLEND });
+        command.renderState = native.RenderState.fromCache({
+          ...source.renderState,
+          depthTest: run.slot.renderState!.depthTest,
+          depthMask: false,
+          blending: BlendingState.PRE_MULTIPLIED_ALPHA_BLEND,
+        });
         if (entry.uniformSource !== source.uniformMap) {
           entry.uniformSource = source.uniformMap;
           entry.uniformMap = { ...source.uniformMap };

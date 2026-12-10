@@ -1,5 +1,5 @@
 import type { Subscription } from '../util/evented';
-import type { MessageType, RequestResponseMessageMap, WorkerMessage } from './messages';
+import type { MessageTypeValue, RequestResponseMessageMap, WorkerMessage } from './messages';
 import type { Serialized } from './transfer-registry';
 import { AbortError } from '../util/abort-error';
 
@@ -23,7 +23,7 @@ export interface WorkerEndpoint {
  */
 interface WireMessage {
   id: string;
-  type: MessageType | '<cancel>' | '<response>';
+  type: MessageTypeValue | '<cancel>' | '<response>';
   origin: string;
   data?: Serialized;
   targetMapId?: string | number;
@@ -34,7 +34,7 @@ interface WireMessage {
 }
 
 interface PendingRequest {
-  resolve: (value?: RequestResponseMessageMap[MessageType][1]) => void;
+  resolve: (value?: RequestResponseMessageMap[MessageTypeValue][1]) => void;
   reject: (reason?: Error) => void;
   cancel: () => void;
 }
@@ -43,10 +43,10 @@ interface PendingRequest {
  * This interface allowing to substitute only the sendAsync method of the WorkerChannel class.
  */
 export interface WorkerMessageSender {
-  sendAsync: <T extends MessageType>(message: WorkerMessage<T>, abortController?: AbortController) => Promise<RequestResponseMessageMap[T][1]>;
+  sendAsync: <T extends MessageTypeValue>(message: WorkerMessage<T>, abortController?: AbortController) => Promise<RequestResponseMessageMap[T][1]>;
 }
 
-export type MessageHandler<T extends MessageType> = {
+export type MessageHandler<T extends MessageTypeValue> = {
   // The registry is indexed by a runtime message tag. Keep the public
   // generic registration API precise while allowing the erased registry to
   // store handlers for all tags.
@@ -67,7 +67,7 @@ export class WorkerChannel implements WorkerMessageSender {
   private taskChannel?: MessageChannel;
 
   private taskScheduled = false;
-  messageHandlers: Partial<Record<MessageType, MessageHandler<MessageType>>>;
+  messageHandlers: Partial<Record<MessageTypeValue, MessageHandler<MessageTypeValue>>>;
   subscription: Subscription;
 
   private removed = false;
@@ -96,12 +96,12 @@ export class WorkerChannel implements WorkerMessageSender {
     this.subscription = subscribe<MessageEvent<WireMessage>>(this.target, 'message', message => this.receive(message), false);
   }
 
-  registerMessageHandler<T extends MessageType>(type: T, handler: MessageHandler<T>): void {
+  registerMessageHandler<T extends MessageTypeValue>(type: T, handler: MessageHandler<T>): void {
     this.messageHandlers[type] = handler;
   }
 
   /** Post a one-way control message without a cancellable response lease. */
-  notify<T extends MessageType>(message: WorkerMessage<T>): void {
+  notify<T extends MessageTypeValue>(message: WorkerMessage<T>): void {
     if (this.removed) {
       return;
     }
@@ -124,7 +124,7 @@ export class WorkerChannel implements WorkerMessageSender {
    * @param abortController - an optional AbortController to abort the request
    * @returns a promise that will be resolved with the response data
    */
-  sendAsync<T extends MessageType>(message: WorkerMessage<T>, abortController?: AbortController): Promise<RequestResponseMessageMap[T][1]> {
+  sendAsync<T extends MessageTypeValue>(message: WorkerMessage<T>, abortController?: AbortController): Promise<RequestResponseMessageMap[T][1]> {
     if (this.removed) {
       return Promise.reject(this.failure ?? new AbortError('WorkerChannel has been removed'));
     }
@@ -168,7 +168,7 @@ export class WorkerChannel implements WorkerMessageSender {
         postCancel();
         reject(reason);
       };
-      const resolveRequest = (value?: RequestResponseMessageMap[MessageType][1]) => {
+      const resolveRequest = (value?: RequestResponseMessageMap[MessageTypeValue][1]) => {
         if (settled) {
           return;
         }
@@ -326,7 +326,7 @@ export class WorkerChannel implements WorkerMessageSender {
         pendingRequest.reject(ensureError(this.transferRegistry.deserialize(task.error)));
       }
       else {
-        pendingRequest.resolve(this.transferRegistry.deserialize(task.data) as RequestResponseMessageMap[MessageType][1]);
+        pendingRequest.resolve(this.transferRegistry.deserialize(task.data) as RequestResponseMessageMap[MessageTypeValue][1]);
       }
       return;
     }
@@ -343,7 +343,7 @@ export class WorkerChannel implements WorkerMessageSender {
       }
       return;
     }
-    const params = this.transferRegistry.deserialize(task.data) as RequestResponseMessageMap[MessageType][0];
+    const params = this.transferRegistry.deserialize(task.data) as RequestResponseMessageMap[MessageTypeValue][0];
     if (task.notification) {
       await handler(task.sourceMapId as string | number, params);
       return;
@@ -362,7 +362,7 @@ export class WorkerChannel implements WorkerMessageSender {
   /**
    * @internal
    */
-  private sendResponse(id: string, err?: Error, data?: RequestResponseMessageMap[MessageType][1] | null): void {
+  private sendResponse(id: string, err?: Error, data?: RequestResponseMessageMap[MessageTypeValue][1] | null): void {
     if (this.removed) {
       delete this.abortControllers[id];
       return;
@@ -374,7 +374,9 @@ export class WorkerChannel implements WorkerMessageSender {
       type: '<response>',
       sourceMapId: this.mapId,
       origin: location.origin,
-      error: err ? this.transferRegistry.serialize(err) : undefined,
+      error: err
+        ? this.transferRegistry.serialize(err)
+        : undefined,
       data: this.transferRegistry.serialize(data, buffers),
     };
     try {

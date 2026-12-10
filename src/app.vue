@@ -64,7 +64,9 @@ async function addTileset(): Promise<void> {
   }
   catch (cause) {
     if (!controller.signal.aborted) {
-      error.value = cause instanceof Error ? cause.message : String(cause);
+      error.value = cause instanceof Error
+        ? cause.message
+        : String(cause);
       loading.value = false;
     }
   }
@@ -83,13 +85,19 @@ watch([widget, cameraConfig], ([current, config], previous) => {
   if (!current)
     return;
   const scene = current.scene;
-  const duration = previous[0] && scene.mode === config.mode.value ? 0.8 : 0;
+  const duration = previous[0] && scene.mode === config.mode.value
+    ? 0.8
+    : 0;
   scene.camera.cancelFlight();
   if (scene.mode !== config.mode.value)
     scene[config.mode.morph](0);
   scene.camera.flyTo({ destination: config.destination, orientation: config.orientation, duration });
 });
-watch([widget, () => selection.value.resolutionRatio, () => selection.value.highDpi], ([current, ratio, highDpi]) => {
+watch([
+  widget,
+  () => selection.value.resolutionRatio,
+  () => selection.value.highDpi,
+], ([current, ratio, highDpi]) => {
   if (!current)
     return;
   current.useBrowserRecommendedResolution = !highDpi;
@@ -118,7 +126,9 @@ onMounted(() => {
     });
   }
   catch (cause) {
-    error.value = cause instanceof Error ? cause.message : String(cause);
+    error.value = cause instanceof Error
+      ? cause.message
+      : String(cause);
   }
 });
 onBeforeUnmount(() => {

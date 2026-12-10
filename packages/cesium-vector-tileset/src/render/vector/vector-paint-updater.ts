@@ -42,7 +42,9 @@ export const PAINT_ZOOM_STEP = 1 / 8;
  * the derived camera zoom can never split a step.
  */
 function paintZoomKey(zoom: number, zoomDependent: boolean): number {
-  return zoomDependent === true ? Math.round(zoom / PAINT_ZOOM_STEP) : 0;
+  return zoomDependent === true
+    ? Math.round(zoom / PAINT_ZOOM_STEP)
+    : 0;
 }
 
 export interface VectorCollectionReplacement {
@@ -124,13 +126,27 @@ export function createVectorPaintState(seed: VectorPaintSeed): VectorPaintState 
     extrusionZoomDependent,
     surfaceZoomDependent,
     styleCache: seeded
-      ? { zoomBucket: paintZoomKey(styleZoom, surfaceZoomDependent), styleRevision, paintRevisions }
+      ? {
+          zoomBucket: paintZoomKey(styleZoom, surfaceZoomDependent),
+          styleRevision,
+          paintRevisions,
+        }
       : undefined,
     extrusionCache: styleRevision !== undefined && lightRevision !== undefined
-      ? { zoomBucket: extrusionZoomDependent ? Math.floor(styleZoom) : 0, paintRevisions, lightRevision }
+      ? {
+          zoomBucket: extrusionZoomDependent
+            ? Math.floor(styleZoom)
+            : 0,
+          paintRevisions,
+          lightRevision,
+        }
       : undefined,
     lineCache: styleRevision !== undefined
-      ? { zoomBucket: Math.floor(styleZoom), styleRevision, paintRevisions }
+      ? {
+          zoomBucket: Math.floor(styleZoom),
+          styleRevision,
+          paintRevisions,
+        }
       : undefined,
     lastZoom: seeded ? styleZoom : undefined,
     lastStyleRevision: seeded ? styleRevision : undefined,
@@ -321,7 +337,9 @@ export class VectorPaintUpdater {
       return [];
     }
     const replacements: Array<{ tileId: string; old: VectorCollection; replacement: VectorCollection }> = [];
-    const buildFrame = budget ? frame : { ...frame, budget: UNBOUNDED_BUDGET };
+    const buildFrame = budget
+      ? frame
+      : { ...frame, budget: UNBOUNDED_BUDGET };
     for (const [tileId, record] of this._options.records()) {
       if (!this._updateRecord(tileId, record, buildFrame, replacements, budget)) {
         this.needsContinuation = true;
@@ -439,7 +457,9 @@ export class VectorPaintUpdater {
       record.paint.extrusionZoomDependent = hasZoomDependentExtrusionPaint(record.paint.buckets);
       record.paint.surfaceZoomDependent = hasZoomDependentSurfacePaint(record.paint.buckets);
     }
-    const paintRevisions = paintChanged ? record.paint.buckets.map(paintRevision) : record.paint.lastPaintRevisions!;
+    const paintRevisions = paintChanged
+      ? record.paint.buckets.map(paintRevision)
+      : record.paint.lastPaintRevisions!;
     const zoomBucket = Math.floor(zoom);
     // Native owners retain their applied paint across frames. The cache
     // records the inputs applied to those owners: the zoom key, the style
@@ -468,7 +488,9 @@ export class VectorPaintUpdater {
       && lineCache.styleRevision === styleRevision
       && lineCache.zoomBucket === zoomBucket
       && sameRevisions(lineCache.paintRevisions, paintRevisions);
-    const dash = this._options.dashMaterial ? { material: this._options.dashMaterial, rows: record.dashRows } : undefined;
+    const dash = this._options.dashMaterial
+      ? { material: this._options.dashMaterial, rows: record.dashRows }
+      : undefined;
     const lines = record.collections.get('lines');
     if (lines instanceof PrimitiveCollection) {
       // Once admitted, validation and at least one feature form a progress
@@ -533,7 +555,7 @@ export class VectorPaintUpdater {
           const layerId = drawBatchForOwner(collection)!.layerId;
           const bucket = record.buckets[layerId];
           if (!(bucket instanceof FillBucket))
-            throw new Error(`Missing fill bucket ${layerId}`);
+            throw new TypeError(`Missing fill bucket ${layerId}`);
           const features = bufferPolygonFeatureIndices.get(collection);
           if (!features || features.length !== collection.primitiveCount)
             throw new Error(`Fill collection ${layerId} is missing its paint feature ordinals`);
@@ -664,8 +686,12 @@ export class VectorPaintUpdater {
 }
 
 function packedColorByte(value: number): number {
-  const clamped = Math.max(0, Math.min(1, Number.isFinite(value) ? value : 0));
-  return clamped === 1 ? 255 : Math.floor(clamped * 256);
+  const clamped = Math.max(0, Math.min(1, Number.isFinite(value)
+    ? value
+    : 0));
+  return clamped === 1
+    ? 255
+    : Math.floor(clamped * 256);
 }
 
 function samePackedColor(a: Color | undefined, b: Color): boolean {

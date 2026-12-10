@@ -11,7 +11,7 @@ import type { StyleImage } from '../style/style-image';
 import type { SymbolPadding, SymbolStyleLayer } from '../style/style-layer/symbol-style-layer';
 import type { TextAnchor } from '../style/style-layer/variable-text-anchor';
 import type { CanonicalTileID } from '../tile/tile-id';
-import type { PositionedIcon, Shaping, TextJustify } from './shaping';
+import type { PositionedIcon, Shaping, TextJustify, WritingModeValue } from './shaping';
 import { classifyRings } from '@maplibre/maplibre-gl-style-spec';
 import murmur3 from 'murmurhash-js';
 import { SymbolBucket } from '../data/bucket/symbol-bucket';
@@ -134,7 +134,9 @@ export function performSymbolLayout(args: {
     if (text) {
       const unformattedText = text.toString();
       const spacing = layout.get('text-letter-spacing').evaluate(feature, {}, args.canonical) * ONE_EM;
-      const spacingIfAllowed = allowsLetterSpacing(unformattedText) ? spacing : 0;
+      const spacingIfAllowed = allowsLetterSpacing(unformattedText)
+        ? spacing
+        : 0;
 
       const textAnchor = layout.get('text-anchor').evaluate(feature, {}, args.canonical);
       const variableAnchorOffset = getTextVariableAnchorOffset(layer, feature, args.canonical);
@@ -328,7 +330,12 @@ function addFeature(bucket: SymbolBucket, feature: SymbolFeature, shapedTextOrie
       // to prevent double-drawing symbols.
       return;
     }
-    addSymbol(bucket, anchor, line, shapedTextOrientations, shapedIcon, imageMap, verticallyShapedIcon, bucket.layers[0], bucket.collisionBoxArray, feature.index, feature.sourceLayerIndex, bucket.index, textBoxScale, [textPadding, textPadding, textPadding, textPadding], textAlongLine, textOffset, iconBoxScale, iconPadding, iconAlongLine, iconOffset, feature, sizes, isSDFIcon, canonical, layoutTextSize);
+    addSymbol(bucket, anchor, line, shapedTextOrientations, shapedIcon, imageMap, verticallyShapedIcon, bucket.layers[0], bucket.collisionBoxArray, feature.index, feature.sourceLayerIndex, bucket.index, textBoxScale, [
+      textPadding,
+      textPadding,
+      textPadding,
+      textPadding,
+    ], textAlongLine, textOffset, iconBoxScale, iconPadding, iconAlongLine, iconOffset, feature, sizes, isSDFIcon, canonical, layoutTextSize);
   };
 
   if (symbolPlacement === 'line') {
@@ -416,7 +423,7 @@ function addTextVariableAnchorOffsets(textAnchorOffsets: TextAnchorOffsetArray, 
 function addTextVertices(bucket: SymbolBucket, anchor: Point, shapedText: Shaping, imageMap: { [_: string]: StyleImage }, layer: SymbolStyleLayer, textAlongLine: boolean, feature: SymbolFeature, textOffset: [number, number], lineArray: {
   lineStartIndex: number;
   lineLength: number;
-}, writingMode: WritingMode, placementTypes: Array<'vertical' | 'center' | 'left' | 'right'>, placedTextSymbolIndices: { [_: string]: number }, placedIconIndex: number, sizes: Sizes, canonical: CanonicalTileID) {
+}, writingMode: WritingModeValue, placementTypes: Array<'vertical' | 'center' | 'left' | 'right'>, placedTextSymbolIndices: { [_: string]: number }, placedIconIndex: number, sizes: Sizes, canonical: CanonicalTileID) {
   const glyphQuads = getGlyphQuads(shapedText, textOffset, layer, textAlongLine, feature, imageMap, bucket.allowVerticalPlacement);
 
   const sizeData = bucket.textSizeData;
@@ -513,7 +520,9 @@ function addSymbol(bucket: SymbolBucket, anchor: Anchor, line: Point[], shapedTe
     const iconRotate = layer.layout.get('icon-rotate').evaluate(feature, {});
     const hasIconTextFit = layer.layout.get('icon-text-fit') !== 'none';
     const iconQuads = getIconQuads(shapedIcon, iconRotate, isSDFIcon, hasIconTextFit);
-    const verticalIconQuads = verticallyShapedIcon ? getIconQuads(verticallyShapedIcon, iconRotate, isSDFIcon, hasIconTextFit) : undefined;
+    const verticalIconQuads = verticallyShapedIcon
+      ? getIconQuads(verticallyShapedIcon, iconRotate, isSDFIcon, hasIconTextFit)
+      : undefined;
     iconCollisionFeature = new CollisionFeature(collisionBoxArray, anchor, featureIndex, sourceLayerIndex, bucketIndex, shapedIcon, iconBoxScale, iconPadding, /* align boxes to line */false, iconRotate);
 
     numIconVertices = iconQuads.length * 4;
@@ -610,7 +619,9 @@ function addSymbol(bucket: SymbolBucket, anchor: Anchor, line: Point[], shapedTe
       textOffset,
       lineArray,
       shapedTextOrientations.vertical ? WritingMode.horizontal : WritingMode.horizontalOnly,
-      singleLine ? justifications : [justification],
+      singleLine
+        ? justifications
+        : [justification],
       placedTextSymbolIndices,
       placedIconSymbolIndex,
       sizes,
@@ -669,7 +680,9 @@ function addSymbol(bucket: SymbolBucket, anchor: Anchor, line: Point[], shapedTe
   collisionCircleDiameter = getCollisionCircleHeight(verticalTextCollisionFeature, collisionCircleDiameter);
   collisionCircleDiameter = getCollisionCircleHeight(iconCollisionFeature, collisionCircleDiameter);
   collisionCircleDiameter = getCollisionCircleHeight(verticalIconCollisionFeature, collisionCircleDiameter);
-  const useRuntimeCollisionCircles = (collisionCircleDiameter > -1) ? 1 : 0;
+  const useRuntimeCollisionCircles = (collisionCircleDiameter > -1)
+    ? 1
+    : 0;
 
   // Convert circle collision height into pixels
   if (useRuntimeCollisionCircles)
@@ -691,11 +704,19 @@ function addSymbol(bucket: SymbolBucket, anchor: Anchor, line: Point[], shapedTe
   bucket.symbolInstances.emplaceBack(
     anchor.x,
     anchor.y,
-    placedTextSymbolIndices.right >= 0 ? placedTextSymbolIndices.right : -1,
-    placedTextSymbolIndices.center >= 0 ? placedTextSymbolIndices.center : -1,
-    placedTextSymbolIndices.left >= 0 ? placedTextSymbolIndices.left : -1,
+    placedTextSymbolIndices.right >= 0
+      ? placedTextSymbolIndices.right
+      : -1,
+    placedTextSymbolIndices.center >= 0
+      ? placedTextSymbolIndices.center
+      : -1,
+    placedTextSymbolIndices.left >= 0
+      ? placedTextSymbolIndices.left
+      : -1,
     // 0 is a valid index; `|| -1` would drop the very first vertical symbol.
-    placedTextSymbolIndices.vertical >= 0 ? placedTextSymbolIndices.vertical : -1,
+    placedTextSymbolIndices.vertical >= 0
+      ? placedTextSymbolIndices.vertical
+      : -1,
     placedIconSymbolIndex,
     verticalPlacedIconSymbolIndex,
     key,

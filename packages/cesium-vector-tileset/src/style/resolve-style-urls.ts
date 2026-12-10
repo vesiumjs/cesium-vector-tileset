@@ -24,8 +24,13 @@ export function resolveStyleUrls(style: StyleSpecification, styleUrl: string): S
     ...(style.sprite && {
       sprite: typeof style.sprite === 'string'
         ? resolve(style.sprite)
-        : style.sprite.map(sprite => ({ ...sprite, url: resolve(sprite.url) })),
+        : style.sprite.map(sprite => ({
+            ...sprite,
+            url: resolve(sprite.url),
+          })),
     }),
-    ...(style.glyphs && { glyphs: resolve(style.glyphs) }),
+    ...(style.glyphs && {
+      glyphs: resolve(style.glyphs),
+    }),
   };
 }

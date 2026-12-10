@@ -64,11 +64,18 @@ export class DashAtlas {
 
     const ranges: DashRange[] = [];
 
-    let left = oddDashArray ? -dasharray[dasharray.length - 1] * stretch : 0;
+    let left = oddDashArray
+      ? -dasharray[dasharray.length - 1] * stretch
+      : 0;
     let right = dasharray[0] * stretch;
     let isDash = true;
 
-    ranges.push({ left, right, isDash, zeroLength: dasharray[0] === 0 });
+    ranges.push({
+      left,
+      right,
+      isDash,
+      zeroLength: dasharray[0] === 0,
+    });
 
     let currentDashLength = dasharray[0];
     for (let i = 1; i < dasharray.length; i++) {
@@ -79,7 +86,12 @@ export class DashAtlas {
       currentDashLength += dashLength;
       right = currentDashLength * stretch;
 
-      ranges.push({ left, right, isDash, zeroLength: dashLength === 0 });
+      ranges.push({
+        left,
+        right,
+        isDash,
+        zeroLength: dashLength === 0,
+      });
     }
 
     return ranges;
@@ -154,7 +166,9 @@ export class DashAtlas {
       const distRight = Math.abs(x - range.right);
 
       const minDist = Math.min(distLeft, distRight);
-      const signedDistance = range.isDash ? minDist : -minDist;
+      const signedDistance = range.isDash
+        ? minDist
+        : -minDist;
 
       this.data[index + x] = Math.max(0, Math.min(255, signedDistance + 128));
     }

@@ -163,10 +163,16 @@ class LayerCommand extends runtime.ClearCommand {
     this._scene = scene;
     if (scene._frameState?.mode === SceneMode.SCENE2D)
       this._height2D = scene.camera.position.z;
-    this._frustum = frame.camera.frustum.clone(this._frustum?.constructor === frame.camera.frustum.constructor ? this._frustum as never : undefined);
+    this._frustum = frame.camera.frustum.clone(this._frustum?.constructor === frame.camera.frustum.constructor
+      ? this._frustum as never
+      : undefined);
     this._revision++;
-    const spheres = commands.flatMap(command => command.boundingVolume ? [command.boundingVolume] : []);
-    this.boundingVolume = spheres.length ? BoundingSphere.fromBoundingSpheres(spheres, this.boundingVolume) : undefined;
+    const spheres = commands.flatMap(command => command.boundingVolume
+      ? [command.boundingVolume]
+      : []);
+    this.boundingVolume = spheres.length
+      ? BoundingSphere.fromBoundingSpheres(spheres, this.boundingVolume)
+      : undefined;
     this.owner = commands[0]?.owner;
     return this;
   }
@@ -179,7 +185,12 @@ class LayerCommand extends runtime.ClearCommand {
       far: uniforms.currentFrustum.y,
       projectionMatrix: Matrix4.clone(uniforms.projection),
       infiniteProjectionMatrix: Matrix4.clone(uniforms.infiniteProjection),
-      offCenterFrustum: { top: uniforms.frustumPlanes.x, bottom: uniforms.frustumPlanes.y, left: uniforms.frustumPlanes.z, right: uniforms.frustumPlanes.w },
+      offCenterFrustum: {
+        top: uniforms.frustumPlanes.x,
+        bottom: uniforms.frustumPlanes.y,
+        left: uniforms.frustumPlanes.z,
+        right: uniforms.frustumPlanes.w,
+      },
     };
     const model = Matrix4.clone(uniforms.model);
     const viewport = BoundingRectangle.clone(uniforms.viewport);
@@ -195,7 +206,9 @@ class LayerCommand extends runtime.ClearCommand {
       throw new Error('Extrusion compositor requires the actual Native depth-frustum interval');
     this._interval.x = interval.near;
     this._interval.y = interval.far;
-    this._eyeOffset = is2D ? this._height2D - shiftedHeight : 0;
+    this._eyeOffset = is2D
+      ? this._height2D - shiftedHeight
+      : 0;
     try {
       // Native shifts the 2D camera for each linear depth bin. Resolve the
       // whole layer under its original physical view, then restore that bin's
@@ -266,12 +279,34 @@ class LayerCommand extends runtime.ClearCommand {
     this._textureSize.y = height;
     const sampler = new runtime.Sampler({ minificationFilter: TextureMinificationFilter.NEAREST, magnificationFilter: TextureMagnificationFilter.NEAREST });
     try {
-      this._color = new runtime.Texture({ context, width, height, pixelFormat: PixelFormat.RGBA, pixelDatatype: colorDatatype, sampler });
-      this._depth = new runtime.Texture({ context, width, height, pixelFormat: PixelFormat.DEPTH_COMPONENT, pixelDatatype: PixelDatatype.UNSIGNED_INT, sampler });
-      this._framebuffer = new runtime.Framebuffer({ context, colorTextures: [this._color], depthTexture: this._depth });
+      this._color = new runtime.Texture({
+        context,
+        width,
+        height,
+        pixelFormat: PixelFormat.RGBA,
+        pixelDatatype: colorDatatype,
+        sampler,
+      });
+      this._depth = new runtime.Texture({
+        context,
+        width,
+        height,
+        pixelFormat: PixelFormat.DEPTH_COMPONENT,
+        pixelDatatype: PixelDatatype.UNSIGNED_INT,
+        sampler,
+      });
+      this._framebuffer = new runtime.Framebuffer({
+        context,
+        colorTextures: [this._color],
+        depthTexture: this._depth,
+      });
       this._composite = context.createViewportQuadCommand(COMPOSITE, {
         owner: this,
-        renderState: runtime.RenderState.fromCache({ depthTest: { enabled: true, func: DepthFunction.LESS_OR_EQUAL }, depthMask: true, blending: BlendingState.ALPHA_BLEND }),
+        renderState: runtime.RenderState.fromCache({
+          depthTest: { enabled: true, func: DepthFunction.LESS_OR_EQUAL },
+          depthMask: true,
+          blending: BlendingState.ALPHA_BLEND,
+        }),
         uniformMap: {
           u_color: () => this._color,
           u_depth: () => this._depth,

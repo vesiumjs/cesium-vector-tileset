@@ -14,14 +14,14 @@ export const ResourceType = {
   Unknown: 'Unknown',
 } as const;
 
-export type ResourceType = typeof ResourceType[keyof typeof ResourceType];
+export type ResourceTypeValue = typeof ResourceType[keyof typeof ResourceType];
 
 /**
  * This function is used to transform a request.
  * It is used just before executing the relevant request.
  */
-export type RequestTransformFunction = (url: string, resourceType?: ResourceType) => RequestParameters | Promise<RequestParameters> | undefined;
+export type RequestTransformFunction = (url: string, resourceType?: ResourceTypeValue) => RequestParameters | Promise<RequestParameters> | undefined;
 
-export function transformRequest(url: string, resourceType: ResourceType, callback?: RequestTransformFunction): RequestParameters | Promise<RequestParameters> {
+export function transformRequest(url: string, resourceType: ResourceTypeValue, callback?: RequestTransformFunction): RequestParameters | Promise<RequestParameters> {
   return callback?.(url, resourceType) ?? { url };
 }

@@ -7,7 +7,10 @@ const props = defineProps<{ scene: Scene; tileset?: CesiumVectorTileset }>();
 const stats = shallowRef<ReturnType<CesiumVectorTileset['stats']>>();
 const renderMilliseconds = ref<number>();
 
-watch([() => props.scene, () => props.tileset], ([scene, tileset], _previous, onCleanup) => {
+watch([
+  () => props.scene,
+  () => props.tileset,
+], ([scene, tileset], _previous, onCleanup) => {
   stats.value = undefined;
   renderMilliseconds.value = undefined;
   const frames: number[] = [];

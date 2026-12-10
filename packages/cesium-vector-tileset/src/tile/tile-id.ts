@@ -39,8 +39,12 @@ export class CanonicalTileID implements ICanonicalTileID {
       .replace(/\{prefix\}/g, (this.x % 16).toString(16) + (this.y % 16).toString(16))
       .replace(/\{z\}/g, String(this.z))
       .replace(/\{x\}/g, String(this.x))
-      .replace(/\{y\}/g, String(scheme === 'tms' ? (2 ** this.z - this.y - 1) : this.y))
-      .replace(/\{ratio\}/g, pixelRatio > 1 ? '@2x' : '')
+      .replace(/\{y\}/g, String(scheme === 'tms'
+        ? (2 ** this.z - this.y - 1)
+        : this.y))
+      .replace(/\{ratio\}/g, pixelRatio > 1
+        ? '@2x'
+        : '')
       .replace(/\{quadkey\}/g, quadkey)
       .replace(/\{bbox-epsg-3857\}/g, bbox);
   }
@@ -153,7 +157,9 @@ export class OverscaledTileID {
   children(sourceMaxZoom: number): OverscaledTileID[] {
     if (this.overscaledZ >= sourceMaxZoom) {
       // return a single tile coord representing a an overscaled tile
-      return [new OverscaledTileID(this.overscaledZ + 1, this.wrap, this.canonical.z, this.canonical.x, this.canonical.y)];
+      return [
+        new OverscaledTileID(this.overscaledZ + 1, this.wrap, this.canonical.z, this.canonical.x, this.canonical.y),
+      ];
     }
 
     const z = this.canonical.z + 1;
@@ -214,7 +220,11 @@ function getQuadkey(z: number, x: number, y: number): string {
   let quadkey = '';
   for (let i = z; i > 0; i--) {
     const mask = 1 << (i - 1);
-    quadkey += ((x & mask ? 1 : 0) + (y & mask ? 2 : 0));
+    quadkey += ((x & mask
+      ? 1
+      : 0) + (y & mask
+      ? 2
+      : 0));
   }
   return quadkey;
 }

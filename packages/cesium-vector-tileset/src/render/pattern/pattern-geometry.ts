@@ -31,8 +31,12 @@ export interface PatternTileCoordinates {
 
 /** Map zoom controls texture repeats independently of the source's tile LOD. */
 export function patternTileCoordinates(tileID: TileID, rect: PatternAtlasRect, zoom: number): PatternTileCoordinates {
-  const canonical = 'canonical' in tileID ? tileID.canonical : tileID;
-  const wrap = 'wrap' in tileID ? tileID.wrap : 0;
+  const canonical = 'canonical' in tileID
+    ? tileID.canonical
+    : tileID;
+  const wrap = 'wrap' in tileID
+    ? tileID.wrap
+    : 0;
   const scale = 2 ** (Math.max(0, Math.floor(zoom)) - canonical.z);
   const patternSizeX = (rect.tlbr[2] - rect.tlbr[0]) / rect.pixelRatio;
   const patternSizeY = (rect.tlbr[3] - rect.tlbr[1]) / rect.pixelRatio;
@@ -81,7 +85,12 @@ export function patternAtlasRectForFeature(bucket: PatternBucket, range: Feature
     return null;
   }
   return {
-    tlbr: [uint16[o + 4], uint16[o + 5], uint16[o + 6], uint16[o + 7]],
+    tlbr: [
+      uint16[o + 4],
+      uint16[o + 5],
+      uint16[o + 6],
+      uint16[o + 7],
+    ],
     pixelRatio,
   };
 }
@@ -102,8 +111,13 @@ export function patternUVs(positions: Float64Array, rect: PatternAtlasRect, tile
   const patternSizeX = (rect.tlbr[2] - rect.tlbr[0]) / rect.pixelRatio;
   const patternSizeY = (rect.tlbr[3] - rect.tlbr[1]) / rect.pixelRatio;
   const coordinates = tileID
-    ? patternTileCoordinates(tileID, rect, zoom ?? ('overscaledZ' in tileID ? tileID.overscaledZ : tileID.z))
-    : { scale: 1, offset: [0, 0] };
+    ? patternTileCoordinates(tileID, rect, zoom ?? ('overscaledZ' in tileID
+        ? tileID.overscaledZ
+        : tileID.z))
+    : {
+        scale: 1,
+        offset: [0, 0],
+      };
   const tileUnitsToPixels = TILE_SIZE_PX / EXTENT * coordinates.scale;
   // Reduce the shared tile origin in double precision before uploading UVs.
   // Keep each vertex's local repeats continuous so triangle interpolation
@@ -119,7 +133,9 @@ export function patternUVs(positions: Float64Array, rect: PatternAtlasRect, tile
 /** Resolves a constant fill-pattern name from a layer's evaluated paint. */
 export function constantPatternName(layer: PatternBucket['layers'][number]): string | undefined {
   const constant = constantValue(layer as { paint: { get: (property: string) => unknown } }, `${layer.type}-pattern`) as { to?: unknown } | string | undefined;
-  const value = typeof constant === 'string' ? constant : constant?.to;
+  const value = typeof constant === 'string'
+    ? constant
+    : constant?.to;
   if (typeof value === 'string') {
     return value;
   }
@@ -131,13 +147,17 @@ export function constantPatternName(layer: PatternBucket['layers'][number]): str
 
 /** Resolves an ImagePosition for a pattern from an image positions map. */
 export function patternPosition(imagePositions: { [name: string]: ImagePosition }, name: string | null): ImagePosition | null {
-  return name ? imagePositions[name] ?? null : null;
+  return name
+    ? imagePositions[name] ?? null
+    : null;
 }
 
 /** Roof planar repeats and wall edge/height repeats share the same tile phase. */
 export function extrusionPatternUVs(geometry: ExtrusionPrimitiveGeometry, rect: PatternAtlasRect, tileID: TileID): Float32Array {
   const out = patternUVs(geometry.tilePositions, rect);
-  const canonical = 'canonical' in tileID ? tileID.canonical : tileID;
+  const canonical = 'canonical' in tileID
+    ? tileID.canonical
+    : tileID;
   const patternSizeX = (rect.tlbr[2] - rect.tlbr[0]) / rect.pixelRatio;
   const patternSizeY = (rect.tlbr[3] - rect.tlbr[1]) / rect.pixelRatio;
   // Upstream tileRatio * u_height_factor = -2^floorStyleZoom / (8192 * 8).

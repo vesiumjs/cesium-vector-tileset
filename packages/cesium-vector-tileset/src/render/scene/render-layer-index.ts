@@ -29,7 +29,9 @@ function rasterOpacity(layer: RasterStyleLayer): number {
     layer,
     'raster-opacity',
   );
-  return typeof value === 'number' && Number.isFinite(value) ? value : 1;
+  return typeof value === 'number' && Number.isFinite(value)
+    ? value
+    : 1;
 }
 
 function reuseLayers<T extends StyleLayer>(previous: T[] | undefined, current: T[]): T[] {

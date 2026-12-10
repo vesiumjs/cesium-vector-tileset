@@ -21,7 +21,9 @@ let consumerUrl: string;
 
 test.beforeAll(async () => {
   directory = await mkdtemp(path.join(tmpdir(), 'cesium-vector-tileset-published-'));
-  await run('pnpm', ['build:ci'], { cwd: fileURLToPath(new URL('../', import.meta.url)) });
+  await run('pnpm', ['build:ci'], {
+    cwd: fileURLToPath(new URL('../', import.meta.url)),
+  });
   await run('pnpm', ['pack', '--pack-destination', directory], { cwd: library });
   const metadata = JSON.parse(await readFile(path.join(library, 'package.json'), 'utf8'));
   const archive = path.join(directory, `${metadata.name}-${metadata.version}.tgz`);
@@ -72,8 +74,11 @@ test.beforeAll(async () => {
 });
 
 test.afterAll(async () => {
-  if (server)
-    await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
+  if (server) {
+    await new Promise<void>((resolve, reject) => server.close(error => error
+      ? reject(error)
+      : resolve()));
+  }
   await rm(directory, { recursive: true, force: true });
 });
 
@@ -89,7 +94,12 @@ for (const specifier of ['cesium-vector-tileset', 'cesium-vector-tileset/min']) 
     const required = createRequire(import.meta.url)(process.argv[1]);
     assert.equal(imported.CesiumVectorTileset, required.CesiumVectorTileset);
   `;
-    await run(node, ['--input-type=module', '-e', script, specifier], { cwd: directory });
+    await run(node, [
+      '--input-type=module',
+      '-e',
+      script,
+      specifier,
+    ], { cwd: directory });
   });
 }
 
@@ -111,7 +121,17 @@ test('packed declarations resolve for ESM and CommonJS TypeScript consumers', as
     void createMinified;
   `);
   const tsc = createRequire(import.meta.url).resolve('typescript/lib/tsc');
-  await run(node, [tsc, '--noEmit', '--skipLibCheck', '--module', 'nodenext', '--target', 'ES2022', esm, cjs], { cwd: directory });
+  await run(node, [
+    tsc,
+    '--noEmit',
+    '--skipLibCheck',
+    '--module',
+    'nodenext',
+    '--target',
+    'ES2022',
+    esm,
+    cjs,
+  ], { cwd: directory });
 });
 
 for (const suffix of ['', '.min']) {
@@ -152,7 +172,13 @@ for (const suffix of ['', '.min']) {
       timeout = setTimeout(finish, 10000, { error: 'data Worker did not answer' });
       worker.onerror = event => finish({ error: event.message || 'data Worker failed to load' });
       worker.onmessage = event => finish({ type: event.data.type, error: event.data.error?.message });
-      worker.postMessage({ id: 'packed-style', type: 'SL', sourceMapId: 'packed-consumer', origin: location.origin, data: [] });
+      worker.postMessage({
+        id: 'packed-style',
+        type: 'SL',
+        sourceMapId: 'packed-consumer',
+        origin: location.origin,
+        data: [],
+      });
     }), suffix);
     expect(result.error).toBeUndefined();
     expect(result.type).toBe('<response>');

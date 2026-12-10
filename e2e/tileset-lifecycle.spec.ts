@@ -26,19 +26,47 @@ interface OpenOptions {
   expected?: number[] | null;
 }
 
-const tile = fromGeojsonVt({ land: { features: [{
-  type: 3,
-  geometry: [[[0, 0], [4096, 0], [4096, 4096], [0, 4096], [0, 0]]],
-  tags: { shade: '#3366aa' },
-}] } }, { version: 2, extent: 4096 });
+const tile = fromGeojsonVt({
+  land: {
+    features: [
+      {
+        type: 3,
+        geometry: [
+          [
+            [0, 0],
+            [4096, 0],
+            [4096, 4096],
+            [0, 4096],
+            [0, 0],
+          ],
+        ],
+        tags: { shade: '#3366aa' },
+      },
+    ],
+  },
+}, { version: 2, extent: 4096 });
 const blue = [51, 102, 170];
 const green = [34, 170, 85];
 
 function style(baseUrl: string, color: NonNullable<FillLayerSpecification['paint']>['fill-color'] = '#3366aa', source = 'a'): StyleSpecification & { sources: { land: VectorSourceSpecification } } {
   return {
     version: 8,
-    sources: { land: { type: 'vector', tiles: [`${baseUrl}/lifecycle/${source}/{z}/{x}/{y}.pbf`], maxzoom: 12 } },
-    layers: [{ 'id': 'land', 'type': 'fill', 'source': 'land', 'source-layer': 'land', 'paint': { 'fill-color': color, 'fill-antialias': false } }],
+    sources: {
+      land: {
+        type: 'vector',
+        tiles: [`${baseUrl}/lifecycle/${source}/{z}/{x}/{y}.pbf`],
+        maxzoom: 12,
+      },
+    },
+    layers: [
+      {
+        'id': 'land',
+        'type': 'fill',
+        'source': 'land',
+        'source-layer': 'land',
+        'paint': { 'fill-color': color, 'fill-antialias': false },
+      },
+    ],
   };
 }
 
@@ -51,15 +79,41 @@ function gradientStyle(baseUrl: string, reference = false): StyleSpecification {
       route: {
         type: 'geojson',
         lineMetrics: true,
-        data: { type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: [[-0.1676, 51.5072], [-0.1276, 51.5072], [-0.0876, 51.5072]] } },
+        data: {
+          type: 'Feature',
+          properties: {},
+          geometry: {
+            type: 'LineString',
+            coordinates: [
+              [-0.1676, 51.5072],
+              [-0.1276, 51.5072],
+              [-0.0876, 51.5072],
+            ],
+          },
+        },
       },
     },
-    layers: [...next.layers, {
-      id: 'route',
-      type: 'line',
-      source: 'route',
-      paint: { 'line-width': 16, 'line-color': '#ff00ff', 'line-gradient': ['interpolate', ['linear'], ['line-progress'], 0, '#ff0000', 1, '#0000ff'] },
-    }],
+    layers: [
+      ...next.layers,
+      {
+        id: 'route',
+        type: 'line',
+        source: 'route',
+        paint: {
+          'line-width': 16,
+          'line-color': '#ff00ff',
+          'line-gradient': [
+            'interpolate',
+            ['linear'],
+            ['line-progress'],
+            0,
+            '#ff0000',
+            1,
+            '#0000ff',
+          ],
+        },
+      },
+    ],
   };
   if (reference) {
     // The upstream validator accepts legacy ref layers loaded from JSON even
@@ -83,15 +137,44 @@ async function open(page: Page, baseUrl: string, { extent = 4096, mode = '3d', p
     if (url.endsWith('/unavailable.json'))
       return route.fulfill({ status: 503, body: 'fixture unavailable' });
     if (url.endsWith('.pbf')) {
-      const delay = tileDelayMs || (url.includes('/lifecycle/b/') ? 150 : 0);
+      const delay = tileDelayMs || (url.includes('/lifecycle/b/')
+        ? 150
+        : 0);
       if (delay)
         await new Promise<void>(resolve => setTimeout(resolve, delay));
-      const body = extent === 4096 ? tile : fromGeojsonVt({ land: { features: [{ type: 3, geometry: [[[0, 0], [extent, 0], [extent, extent], [0, extent], [0, 0]]], tags: {} }] } }, { version: 2, extent });
-      return route.fulfill({ body: Buffer.from(body), contentType: 'application/x-protobuf' });
+      const body = extent === 4096
+        ? tile
+        : fromGeojsonVt({
+            land: {
+              features: [
+                {
+                  type: 3,
+                  geometry: [
+                    [
+                      [0, 0],
+                      [extent, 0],
+                      [extent, extent],
+                      [0, extent],
+                      [0, 0],
+                    ],
+                  ],
+                  tags: {},
+                },
+              ],
+            },
+          }, { version: 2, extent });
+      return route.fulfill({
+        body: Buffer.from(body),
+        contentType: 'application/x-protobuf',
+      });
     }
     return route.fulfill({ json: initialStyle ?? style(baseUrl) });
   });
-  const query = new URLSearchParams({ style: `${baseUrl}/lifecycle/style.json`, synthetic: String(extent), mode });
+  const query = new URLSearchParams({
+    style: `${baseUrl}/lifecycle/style.json`,
+    synthetic: String(extent),
+    mode,
+  });
   if (published)
     query.set('published', '1');
   await page.goto(`${baseUrl}/e2e/fixtures/render-fixture.html?${query}`);
@@ -114,7 +197,12 @@ test('zoom replacement keeps framebuffer coverage', async ({ page, renderUrl }, 
     const samples: CoverageSample[] = [];
     let direction = 'in';
     let step = 0;
-    const rectangles = (globe: TestScene['globe']) => globe._surface._tilesToRender.map(tile => ({ level: tile.level, x: tile.x, y: tile.y, rectangle: { ...tile.rectangle } }));
+    const rectangles = (globe: TestScene['globe']) => globe._surface._tilesToRender.map(tile => ({
+      level: tile.level,
+      x: tile.x,
+      y: tile.y,
+      rectangle: { ...tile.rectangle },
+    }));
     let previousGlobe: ReturnType<typeof rectangles> | undefined;
     const removePreRender = validation.viewer.scene.preRender.addEventListener(() => {
       previousGlobe = rectangles(validation.viewer.scene.globe);
@@ -122,9 +210,20 @@ test('zoom replacement keeps framebuffer coverage', async ({ page, renderUrl }, 
     const remove = validation.viewer.scene.postRender.addEventListener(() => {
       const tileset = validation.tileset;
       const coverage = validation.readCoverage();
-      const sample: CoverageSample = { direction, step, time: performance.now(), zoom: validation.zoom, coverage, stats: tileset.stats() };
+      const sample: CoverageSample = {
+        direction,
+        step,
+        time: performance.now(),
+        zoom: validation.zoom,
+        coverage,
+        stats: tileset.stats(),
+      };
       if (coverage.some(ratio => ratio < 0.98)) {
-        const collections = (collection: { show: boolean; length?: number; isDestroyed: () => boolean }) => ({ show: collection.show, length: collection.length, destroyed: collection.isDestroyed() });
+        const collections = (collection: { show: boolean; length?: number; isDestroyed: () => boolean }) => ({
+          show: collection.show,
+          length: collection.length,
+          destroyed: collection.isDestroyed(),
+        });
         sample.diagnostic = {
           previousGlobe,
           currentGlobe: rectangles(validation.viewer.scene.globe),
@@ -133,12 +232,26 @@ test('zoom replacement keeps framebuffer coverage', async ({ page, renderUrl }, 
             ideal: pyramid._covering?.idealTileIDs.map(tile => tile.toString()),
             renderable: pyramid.getRenderableIds(),
           })),
-          live: [...tileset._renderer.vector.collections].map(([id, collection]) => ({ id, ...collections(collection) })),
+          live: [...tileset._renderer.vector.collections].map(([id, collection]) => ({
+            id,
+            ...collections(collection),
+          })),
           retired: tileset._renderer.vector.retiredCollections.map(collections),
-          held: [...tileset._renderer.residency._sources].map(([id, source]) => ({ id, tiles: [...source.held] })),
-          hiddenSurfaceLayers: [...tileset._renderer.residency.hiddenSurfaceLayers].map(([tileId, layers]) => ({ tileId, layers: [...layers] })),
-          jobs: [...tileset._renderer.publishQueue._jobs.values()].map(job => ({ tileId: job.tileId, surfaces: job.surfaces, symbols: job.symbols })),
-          firstUpdates: tileset._renderer.collections._firstUpdates.flatMap(queue => [...queue].map(([collection, update]) => ({ ...collections(collection), index: update.index }))),
+          held: [...tileset._renderer.residency._sources].map(([id, source]) => ({
+            id,
+            tiles: [...source.held],
+          })),
+          hiddenSurfaceLayers: [...tileset._renderer.residency.hiddenSurfaceLayers].map(([tileId, layers]) => ({
+            tileId,
+            layers: [...layers],
+          })),
+          jobs: [
+            ...tileset._renderer.publishQueue._jobs.values(),
+          ].map(job => ({ tileId: job.tileId, surfaces: job.surfaces, symbols: job.symbols })),
+          firstUpdates: tileset._renderer.collections._firstUpdates.flatMap(queue => [...queue].map(([collection, update]) => ({
+            ...collections(collection),
+            index: update.index,
+          }))),
         };
       }
       samples.push(sample);
@@ -167,7 +280,13 @@ test('zoom replacement keeps framebuffer coverage', async ({ page, renderUrl }, 
   await testInfo.attach('frame-coverage', { path: frameCoverage, contentType: 'application/json' });
   assert.ok(samples.length >= 24, `only ${samples.length} rendered frames during 24 camera steps`);
   const gaps = samples.filter(sample => sample.coverage.some(ratio => ratio < 0.98));
-  assert.equal(gaps.length, 0, `framebuffer gaps: ${JSON.stringify(gaps.map(({ direction, step, zoom, coverage, stats }) => ({ direction, step, zoom, coverage, pending: stats.pendingPublishes })))}`);
+  assert.equal(gaps.length, 0, `framebuffer gaps: ${JSON.stringify(gaps.map(({ direction, step, zoom, coverage, stats }) => ({
+    direction,
+    step,
+    zoom,
+    coverage,
+    pending: stats.pendingPublishes,
+  })))}`);
   assert.deepEqual(errors, []);
 });
 
@@ -177,7 +296,11 @@ test('rapid source handoffs apply the current order of a reused background', asy
   test.skip(process.env.E2E_GPU !== 'hardware', 'Source handoff ordering requires actual framebuffer draws');
   const initial = style(renderUrl);
   initial.transition = { duration: 0, delay: 0 };
-  initial.layers.unshift({ id: 'original-background', type: 'background', paint: { 'background-color': '#000000' } });
+  initial.layers.unshift({
+    id: 'original-background',
+    type: 'background',
+    paint: { 'background-color': '#000000' },
+  });
   const { errors } = await open(page, renderUrl, { initialStyle: initial });
   let release: (() => void) | undefined;
   const held = new Promise<void>(resolve => release = resolve);
@@ -186,16 +309,38 @@ test('rapid source handoffs apply the current order of a reused background', asy
     await page.route(`**/lifecycle/${source}/**`, async (route) => {
       requested.add(source);
       await held;
-      await route.fulfill({ body: Buffer.from(tile), contentType: 'application/x-protobuf' });
+      await route.fulfill({
+        body: Buffer.from(tile),
+        contentType: 'application/x-protobuf',
+      });
     });
   }
   const pendingStyle = (name: string, route: string, backgroundLast: boolean): StyleSpecification => {
     const next = style(renderUrl, '#3366aa', route);
     const land = { ...next.layers[0], id: `${name}-land`, source: name };
-    const background: StyleSpecification['layers'][number] = { id: 'shared-background', type: 'background', paint: { 'background-color': backgroundLast ? '#ffffff' : '#000000' } };
-    return { ...next, transition: { duration: 0, delay: 0 }, sources: { [name]: next.sources.land }, layers: backgroundLast
-      ? [land, { id: 'spacer', type: 'background', paint: { 'background-opacity': 0 } }, background]
-      : [background, land] };
+    const background: StyleSpecification['layers'][number] = {
+      id: 'shared-background',
+      type: 'background',
+      paint: {
+        'background-color': backgroundLast ? '#ffffff' : '#000000',
+      },
+    };
+    return {
+      ...next,
+      transition: { duration: 0, delay: 0 },
+      sources: { [name]: next.sources.land },
+      layers: backgroundLast
+        ? [
+            land,
+            {
+              id: 'spacer',
+              type: 'background',
+              paint: { 'background-opacity': 0 },
+            },
+            background,
+          ]
+        : [background, land],
+    };
   };
   try {
     await page.evaluate(json => window.renderValidation.tileset.setStyle(JSON.parse(json)), JSON.stringify(pendingStyle('city', 'b', false)));
@@ -205,7 +350,10 @@ test('rapid source handoffs apply the current order of a reused background', asy
     await page.evaluate(json => window.renderValidation.tileset.setStyle(JSON.parse(json)), JSON.stringify(pendingStyle('region', 'c', true)));
     await expect.poll(() => requested.has('c')).toBe(true);
     await expect.poll(() => page.evaluate(() => window.renderValidation.renderedFrames)).toBeGreaterThan(before);
-    const pixels = await page.evaluate(() => ({ loaded: window.renderValidation.tileset.tilesLoaded, coverage: window.renderValidation.readCoverage([255, 255, 255]) }));
+    const pixels = await page.evaluate(() => ({
+      loaded: window.renderValidation.tileset.tilesLoaded,
+      coverage: window.renderValidation.readCoverage([255, 255, 255]),
+    }));
     await writeFile(testInfo.outputPath('rapid-source-background-order.json'), JSON.stringify(pixels, null, 2));
     assert.equal(pixels.loaded, false, 'The replacement source must remain blocked while current style order is measured');
     assert.ok(pixels.coverage.every(value => value >= 0.98), `Current background moved after the retained geometry but did not cover it: ${JSON.stringify(pixels)}`);
@@ -234,13 +382,20 @@ test('public style and source switches draw the new pixels without empty frames'
       });
       const next: StyleSpecification = JSON.parse(serializedStyle);
       validation.tileset.setStyle(next);
-    }, { serializedStyle: JSON.stringify(next), blue, green });
+    }, {
+      serializedStyle: JSON.stringify(next),
+      blue,
+      green,
+    });
     await expect.poll(() => page.evaluate(color => Math.min(...window.renderValidation.readCoverage(color)), expected)).toBeGreaterThanOrEqual(0.98);
     const samples = await page.evaluate(() => {
       window.stopSwitchCoverage();
       return window.switchCoverage;
     });
-    await testInfo.attach(`${name}-coverage`, { body: JSON.stringify(samples), contentType: 'application/json' });
+    await testInfo.attach(`${name}-coverage`, {
+      body: JSON.stringify(samples),
+      contentType: 'application/json',
+    });
     assert.ok(samples.length > 0, `${name}: no rendered frames were sampled`);
     assert.ok(samples.every(rows => rows.every(ratio => ratio >= 0.98)), `${name}: pixels disappeared during style replacement: ${JSON.stringify(samples)}`);
   }
@@ -256,7 +411,13 @@ test('public style and source switches draw the new pixels without empty frames'
   await page.evaluate(() => window.renderValidation.tileset.setStyle({
     version: 8,
     sources: {},
-    layers: [{ id: 'background', type: 'background', paint: { 'background-color': '#22aa55' } }],
+    layers: [
+      {
+        id: 'background',
+        type: 'background',
+        paint: { 'background-color': '#22aa55' },
+      },
+    ],
   }));
   await expect.poll(() => page.evaluate(color => Math.min(...window.renderValidation.readCoverage(color)), green)).toBeGreaterThanOrEqual(0.98);
   const removedSource = await page.evaluate(() => window.renderValidation.tileset.stats());
@@ -280,7 +441,11 @@ test('public style and source switches draw the new pixels without empty frames'
       const remove = tileset.errorEvent.addEventListener(error => failures.push(error.message));
       try {
         tileset.setStyle(next);
-        return { failures, previous, current: JSON.stringify(tileset.styleSpec) };
+        return {
+          failures,
+          previous,
+          current: JSON.stringify(tileset.styleSpec),
+        };
       }
       finally {
         remove();
@@ -413,7 +578,11 @@ test('transparent parent and child tile replacement keeps each pixel at a single
   const fill = initialStyle.layers[0];
   assert.ok(fill.type === 'fill' && fill.paint, 'The transparent replacement fixture requires a fill paint');
   fill.paint['fill-opacity'] = 0.5;
-  initialStyle.layers.unshift({ id: 'background', type: 'background', paint: { 'background-color': '#aa2222' } });
+  initialStyle.layers.unshift({
+    id: 'background',
+    type: 'background',
+    paint: { 'background-color': '#aa2222' },
+  });
   const { errors, requests } = await open(page, renderUrl, { initialStyle, tileDelayMs: 150, expected: null });
   await expect.poll(() => page.evaluate(async () => {
     const validation = window.renderValidation;
@@ -444,10 +613,19 @@ test('transparent parent and child tile replacement keeps each pixel at a single
         const tileset = validation.tileset;
         frame.diagnostic = {
           stats: tileset.stats(),
-          sources: Object.entries(tileset._renderer.style.tilePyramids).map(([id, pyramid]) => ({ id, ideal: pyramid._covering?.idealTileIDs.map(tile => tile.toString()), renderable: pyramid.getRenderableIds() })),
+          sources: Object.entries(tileset._renderer.style.tilePyramids).map(([id, pyramid]) => ({
+            id,
+            ideal: pyramid._covering?.idealTileIDs.map(tile => tile.toString()),
+            renderable: pyramid.getRenderableIds(),
+          })),
           live: [...tileset._renderer.vector.collections].map(([id, collection]) => ({ id, show: collection.show })),
-          held: [...tileset._renderer.residency._sources].map(([id, source]) => ({ id, tiles: [...source.held] })),
-          jobs: [...tileset._renderer.publishQueue._jobs.values()].map(job => ({ tileId: job.tileId, surfaces: job.surfaces, symbols: job.symbols })),
+          held: [...tileset._renderer.residency._sources].map(([id, source]) => ({
+            id,
+            tiles: [...source.held],
+          })),
+          jobs: [
+            ...tileset._renderer.publishQueue._jobs.values(),
+          ].map(job => ({ tileId: job.tileId, surfaces: job.surfaces, symbols: job.symbols })),
         };
       }
       frames.push(frame);

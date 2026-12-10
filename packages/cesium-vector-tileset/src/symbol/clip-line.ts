@@ -8,7 +8,7 @@ const AxisType = {
   Y: 1,
 } as const;
 
-type AxisType = (typeof AxisType)[keyof typeof AxisType];
+type AxisTypeValue = (typeof AxisType)[keyof typeof AxisType];
 
 /**
  * Returns the part of a multiline that intersects with the provided rectangular box.
@@ -113,7 +113,7 @@ export function clipGeometry(geometry: Point[][], type: 0 | 1 | 2 | 3, x1: numbe
  * @param axis - the axis to clip on (X or Y)
  * @returns the clipped geometry
  */
-function clipGeometryOnAxis(geometry: Point[][], type: 0 | 1 | 2 | 3, start: number, end: number, axis: AxisType): Point[][] {
+function clipGeometryOnAxis(geometry: Point[][], type: 0 | 1 | 2 | 3, start: number, end: number, axis: AxisTypeValue): Point[][] {
   switch (type) {
     case 1: // POINT
       return clipPoints(geometry, start, end, axis);
@@ -126,11 +126,13 @@ function clipGeometryOnAxis(geometry: Point[][], type: 0 | 1 | 2 | 3, start: num
   return [];
 }
 
-function clipPoints(geometry: Point[][], start: number, end: number, axis: AxisType): Point[][] {
+function clipPoints(geometry: Point[][], start: number, end: number, axis: AxisTypeValue): Point[][] {
   const newGeometry: Point[][] = [];
   for (const ring of geometry) {
     for (const point of ring) {
-      const a = axis === AxisType.X ? point.x : point.y;
+      const a = axis === AxisType.X
+        ? point.x
+        : point.y;
       if (a >= start && a <= end) {
         newGeometry.push([point]);
       }
@@ -148,16 +150,22 @@ function clipPoints(geometry: Point[][], start: number, end: number, axis: AxisT
  * @param isPolygon - whether the line is part of a polygon
  * @returns the clipped line(s)
  */
-function clipLineInternal(line: Point[], start: number, end: number, axis: AxisType, isPolygon: boolean): Point[][] {
-  const intersectionPoint = axis === AxisType.X ? intersectionPointX : intersectionPointY;
+function clipLineInternal(line: Point[], start: number, end: number, axis: AxisTypeValue, isPolygon: boolean): Point[][] {
+  const intersectionPoint = axis === AxisType.X
+    ? intersectionPointX
+    : intersectionPointY;
 
   let slice: Point[] = [];
   const newLine: Point[][] = [];
   for (let i = 0; i < line.length - 1; i++) {
     const p1 = line[i];
     const p2 = line[i + 1];
-    const pos1 = axis === AxisType.X ? p1.x : p1.y;
-    const pos2 = axis === AxisType.X ? p2.x : p2.y;
+    const pos1 = axis === AxisType.X
+      ? p1.x
+      : p1.y;
+    const pos2 = axis === AxisType.X
+      ? p2.x
+      : p2.y;
     let exited = false;
 
     if (pos1 < start) {
@@ -194,7 +202,9 @@ function clipLineInternal(line: Point[], start: number, end: number, axis: AxisT
 
   // add the last point
   const last = line.length - 1;
-  const lastPos = axis === AxisType.X ? line[last].x : line[last].y;
+  const lastPos = axis === AxisType.X
+    ? line[last].x
+    : line[last].y;
   if (lastPos >= start && lastPos <= end) {
     slice.push(line[last]);
   }
@@ -209,7 +219,7 @@ function clipLineInternal(line: Point[], start: number, end: number, axis: AxisT
   return newLine;
 }
 
-function clipLines(geometry: Point[][], start: number, end: number, axis: AxisType, isPolygon: boolean): Point[][] {
+function clipLines(geometry: Point[][], start: number, end: number, axis: AxisTypeValue, isPolygon: boolean): Point[][] {
   const newGeometry: Point[][] = [];
   for (const line of geometry) {
     const clippedLines = clipLineInternal(line, start, end, axis, isPolygon);

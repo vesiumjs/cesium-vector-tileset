@@ -206,7 +206,12 @@ export class Style extends Evented<StyleEventType> {
   getSourceParseState(source: string): SourceParseState {
     let state = this._sourceParseStates.get(source);
     if (!state) {
-      state = { ready: Promise.resolve(), workerReady: true, resolve: () => {}, reject: () => {} };
+      state = {
+        ready: Promise.resolve(),
+        workerReady: true,
+        resolve: () => {},
+        reject: () => {},
+      };
       this._sourceParseStates.set(source, state);
     }
     return state;
@@ -225,7 +230,12 @@ export class Style extends Evented<StyleEventType> {
       reject = rejectReady;
     });
     void ready.catch(() => {});
-    const state = { ready, workerReady: false, resolve, reject };
+    const state = {
+      ready,
+      workerReady: false,
+      resolve,
+      reject,
+    };
     this._sourceParseStates.set(source, state);
     this._pendingSourceParses.set(source, state);
     this._awaitingSourceParses.set(source, state);
@@ -301,7 +311,9 @@ export class Style extends Evented<StyleEventType> {
         return;
       }
 
-      const tilePyramid = event.sourceId === undefined ? undefined : this.tilePyramids[event.sourceId];
+      const tilePyramid = event.sourceId === undefined
+        ? undefined
+        : this.tilePyramids[event.sourceId];
       if (!tilePyramid) {
         return;
       }
@@ -353,7 +365,10 @@ export class Style extends Evented<StyleEventType> {
   setGlobalState(newStylesheetState: StateSpecification = {}): void {
     this._checkLoaded();
     const changedGlobalStateRefs: string[] = [];
-    const propertyNames = new Set([...Object.keys(this._globalState), ...Object.keys(newStylesheetState)]);
+    const propertyNames = new Set([
+      ...Object.keys(this._globalState),
+      ...Object.keys(newStylesheetState),
+    ]);
     for (const propertyName of propertyNames) {
       const newValue = newStylesheetState[propertyName]?.default;
       if (deepEqual(this._globalState[propertyName], newValue))
@@ -484,7 +499,9 @@ export class Style extends Evented<StyleEventType> {
     this._serializedLayers = null;
     for (const layer of dereferencedLayers) {
       const styledLayer = createStyleLayer(layer, this._globalState);
-      styledLayer.setEventedParent(this, { layer: { id: layer.id } });
+      styledLayer.setEventedParent(this, {
+        layer: { id: layer.id },
+      });
       this._layers[layer.id] = styledLayer;
     }
   }
@@ -519,7 +536,9 @@ export class Style extends Evented<StyleEventType> {
         }
         for (const spriteId in images) {
           const previous = this._spritesImagesIds[spriteId];
-          const newIds = Object.keys(images[spriteId]).map(id => spriteId === 'default' ? id : `${spriteId}:${id}`);
+          const newIds = Object.keys(images[spriteId]).map(id => spriteId === 'default'
+            ? id
+            : `${spriteId}:${id}`);
           const newIdSet = new Set(newIds);
           if (previous) {
             for (const id of previous) {
@@ -533,7 +552,9 @@ export class Style extends Evented<StyleEventType> {
 
           for (const id in images[spriteId]) {
             // don't prefix images of the "default" sprite
-            const imageId = spriteId === 'default' ? id : `${spriteId}:${id}`;
+            const imageId = spriteId === 'default'
+              ? id
+              : `${spriteId}:${id}`;
             // Track namespace ownership so a later sprite replacement removes its images.
             if (imageId in this.images.images) {
               this.images.updateImage(imageId, images[spriteId][id], false);
@@ -649,14 +670,18 @@ export class Style extends Evented<StyleEventType> {
   private _serializeByIds(ids: string[], returnClone: boolean = false): LayerSpecification[] {
     const serializedLayersDictionary = this._serializedAllLayers();
     if (!ids || ids.length === 0) {
-      return returnClone ? Object.values(clone(serializedLayersDictionary)) : Object.values(serializedLayersDictionary);
+      return returnClone
+        ? Object.values(clone(serializedLayersDictionary))
+        : Object.values(serializedLayersDictionary);
     }
 
     const serializedLayers = [];
     for (const id of ids) {
       // this check will skip all custom layers
       if (serializedLayersDictionary[id]) {
-        const toPush = returnClone ? clone(serializedLayersDictionary[id]) : serializedLayersDictionary[id];
+        const toPush = returnClone
+          ? clone(serializedLayersDictionary[id])
+          : serializedLayersDictionary[id];
         serializedLayers.push(toPush);
       }
     }
@@ -718,7 +743,11 @@ export class Style extends Evented<StyleEventType> {
     }
 
     const changed = this._changed;
-    const pendingSourceParses = changed ? [...this._pendingSourceParses.entries()] : [];
+    const pendingSourceParses = changed
+      ? [
+          ...this._pendingSourceParses.entries(),
+        ]
+      : [];
     if (changed)
       this._pendingSourceParses.clear();
     let workerLayersReady: Promise<void> = Promise.resolve();
@@ -845,7 +874,9 @@ export class Style extends Evented<StyleEventType> {
     if (changed) {
       this.fire(new StyleDataEvent('data'));
     }
-    return changed ? this.getRenderTransitionFlags() : transitionFlags!;
+    return changed
+      ? this.getRenderTransitionFlags()
+      : transitionFlags!;
   }
 
   /*
@@ -958,7 +989,10 @@ export class Style extends Evented<StyleEventType> {
           if (identity === undefined)
             canvasIdentities.set(source.canvas, canvas);
         }
-        return [id, { ...source, canvas }];
+        return [
+          id,
+          { ...source, canvas },
+        ];
       })),
     });
     const changes = diffStyles(projectForDiff(serializedStyle), projectForDiff(nextState));
@@ -1163,7 +1197,9 @@ export class Style extends Evented<StyleEventType> {
     }
 
     const shouldValidate = source.type === 'canvas' || SPEC_SOURCE_TYPES.has(source.type);
-    const sourceValidator = source.type === 'canvas' ? validateCanvasSource : validateStyle.source;
+    const sourceValidator = source.type === 'canvas'
+      ? validateCanvasSource
+      : validateStyle.source;
     if (shouldValidate && this._validate(sourceValidator, `sources.${id}`, source, null, options))
       return;
     const tilePyramid = this.tilePyramids[id] = new TilePyramid(id, source, this.dispatcher);
@@ -1217,7 +1253,7 @@ export class Style extends Evented<StyleEventType> {
       throw new Error(`There is no source with this ID=${id}`);
     const geojsonSource = this.tilePyramids[id].getSource();
     if (!(geojsonSource instanceof GeoJSONSource))
-      throw new Error(`geojsonSource.type is ${geojsonSource.type}, which is !== 'geojson`);
+      throw new TypeError(`geojsonSource.type is ${geojsonSource.type}, which is !== 'geojson`);
 
     geojsonSource.setData(data);
     this._changed = true;
@@ -1257,9 +1293,13 @@ export class Style extends Evented<StyleEventType> {
     const layer = createStyleLayer(layerObject as LayerSpecification, this._globalState);
     this._validateLayer(layer);
 
-    layer.setEventedParent(this, { layer: { id } });
+    layer.setEventedParent(this, {
+      layer: { id },
+    });
 
-    const index = before ? this._order.indexOf(before) : this._order.length;
+    const index = before
+      ? this._order.indexOf(before)
+      : this._order.length;
     if (before && index === -1) {
       this.fire(new ErrorEvent(new Error(`Cannot add layer "${id}" before non-existing layer "${before}".`)));
       return this;
@@ -1492,7 +1532,9 @@ export class Style extends Evented<StyleEventType> {
     }
 
     const sourceType = tilePyramid.getSource().type;
-    const sourceLayer = sourceType === 'vector' ? target.sourceLayer : undefined;
+    const sourceLayer = sourceType === 'vector'
+      ? target.sourceLayer
+      : undefined;
 
     if (sourceType === 'vector' && !sourceLayer) {
       this.fire(new ErrorEvent(new Error('The sourceLayer parameter must be provided for vector source types.')));
@@ -1544,7 +1586,10 @@ export class Style extends Evented<StyleEventType> {
     if (!this._loaded)
       return;
 
-    const sources = Object.fromEntries(Object.entries(this.tilePyramids).map(([id, source]) => [id, source.serialize()]));
+    const sources = Object.fromEntries(Object.entries(this.tilePyramids).map(([id, source]) => [
+      id,
+      source.serialize(),
+    ]));
     const layers = this._serializeByIds(this._order, true);
     return filterObject({
       ...this.stylesheet,

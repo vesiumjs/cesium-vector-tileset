@@ -66,7 +66,9 @@ export class CircleBucket<Layer extends CircleStyleLayer = CircleStyleLayer> ext
         type: feature.type,
         sourceLayerIndex,
         index,
-        geometry: needGeometry ? evaluationFeature.geometry : loadGeometry(feature),
+        geometry: needGeometry
+          ? evaluationFeature.geometry
+          : loadGeometry(feature),
         patterns: {},
         sortKey,
       };

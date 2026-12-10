@@ -27,7 +27,12 @@ const nearestSampler = (Cesium as unknown as CesiumRuntime).Sampler.NEAREST;
 
 function positionShader(source: string): string {
   for (const track of ['3D', '2D']) {
-    for (const name of [`position${track}High`, `position${track}Low`, `prevOffset${track}`, `nextOffset${track}`]) {
+    for (const name of [
+      `position${track}High`,
+      `position${track}Low`,
+      `prevOffset${track}`,
+      `nextOffset${track}`,
+    ]) {
       const declaration = `in vec3 ${name};`;
       if (source.split(declaration).length !== 2)
         throw new TypeError(`line position texture requires exactly one ${declaration}`);
@@ -93,10 +98,19 @@ ${(['3D', '2D'] as const).map(track => `
     vec3 position${track}Low = vec3(0.0);
     vec3 prevOffset${track} = vec3(0.0);
     vec3 nextOffset${track} = vec3(0.0);
-    if (czm_morphTime != ${track === '3D' ? '0.0' : '1.0'})
+    if (czm_morphTime != ${track === '3D'
+      ? '0.0'
+      : '1.0'})
     {
-        lineRecord_load(${track === '2D' ? 'lineRecord_start2D + ' : ''}int(a_lineRecord) * lineRecord_stride${track}, lineRecord_stride${track});
-${[`position${track}High`, `position${track}Low`, `prevOffset${track}`, `nextOffset${track}`].map((name, index) => `        ${name} = uintBitsToFloat(uvec3(${[0, 1, 2].map(component => `lineRecord_word(lineRecord_words${track}[${index * 3 + component}])`).join(', ')}));`).join('\n')}
+        lineRecord_load(${track === '2D'
+          ? 'lineRecord_start2D + '
+          : ''}int(a_lineRecord) * lineRecord_stride${track}, lineRecord_stride${track});
+${[
+  `position${track}High`,
+  `position${track}Low`,
+  `prevOffset${track}`,
+  `nextOffset${track}`,
+].map((name, index) => `        ${name} = uintBitsToFloat(uvec3(${[0, 1, 2].map(component => `lineRecord_word(lineRecord_words${track}[${index * 3 + component}])`).join(', ')}));`).join('\n')}
     }
 `).join('')}
 `)}`;
@@ -129,7 +143,12 @@ export class LinePositionTexture {
     this.appearance = Object.create(Object.getPrototypeOf(appearance), {
       ...Object.getOwnPropertyDescriptors(appearance),
       vertexShaderSource: { value: shader, configurable: true },
-      uniforms: { value: uniforms, writable: true, configurable: true, enumerable: true },
+      uniforms: {
+        value: uniforms,
+        writable: true,
+        configurable: true,
+        enumerable: true,
+      },
     }) as LineAppearance;
     // Allocation and bounded row writes belong to separate render admissions.
     this.texture = new Texture({
@@ -154,7 +173,15 @@ export class LinePositionTexture {
     const rows = Math.max(1, Math.floor(256 * 1024 / (width * 16)));
     for (let row = 0; row < height; row += rows) {
       const count = Math.min(rows, height - row);
-      this.texture.copyFrom({ source: { width, height: count, arrayBufferView: values.subarray(row * width * 4, (row + count) * width * 4) }, xOffset: 0, yOffset: row });
+      this.texture.copyFrom({
+        source: {
+          width,
+          height: count,
+          arrayBufferView: values.subarray(row * width * 4, (row + count) * width * 4),
+        },
+        xOffset: 0,
+        yOffset: row,
+      });
       yield;
     }
     this._values = undefined;

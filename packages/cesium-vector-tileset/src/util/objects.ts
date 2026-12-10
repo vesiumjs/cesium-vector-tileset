@@ -97,7 +97,10 @@ export function clone<T>(input: T): T {
   if (Array.isArray(input))
     return input.map(item => clone(item)) as T;
   if (isPlainObject(input)) {
-    const result = Object.fromEntries(Object.entries(input).map(([key, value]) => [key, clone(value)]));
+    const result = Object.fromEntries(Object.entries(input).map(([key, value]) => [
+      key,
+      clone(value),
+    ]));
     if (Object.getPrototypeOf(input) === null)
       Object.setPrototypeOf(result, null);
     return result as T;

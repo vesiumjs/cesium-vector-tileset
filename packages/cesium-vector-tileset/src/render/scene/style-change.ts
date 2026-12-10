@@ -35,7 +35,9 @@ export function classifyStyleChange({ previous: previousStyle, changes }: StyleS
       if (paint?.[`${spec.type}-pattern`] != null) {
         return 'pattern';
       }
-      return spec.type === 'line' && paint?.['line-dasharray'] != null ? 'dash' : spec.type;
+      return spec.type === 'line' && paint?.['line-dasharray'] != null
+        ? 'dash'
+        : spec.type;
     };
     return track(previous) === track(layer.serialize());
   });

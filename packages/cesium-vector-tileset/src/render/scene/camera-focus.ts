@@ -37,7 +37,9 @@ export function cameraBearing(camera: Pick<Camera, 'positionWC' | 'directionWC' 
   else {
     const position = camera.positionWC;
     const location = projection.unproject(new Cartesian3(position.y, position.z, position.x));
-    const northScale = projection instanceof GeographicProjection ? Math.cos(location.latitude) : 1;
+    const northScale = projection instanceof GeographicProjection
+      ? Math.cos(location.latitude)
+      : 1;
     east = direction.y;
     north = direction.z / northScale;
     vertical = direction.x;
@@ -80,7 +82,9 @@ export function columbusCameraFocus(camera: Pick<Camera, 'positionWC' | 'directi
   const altitude = altitudeFromMercatorZ(position.x / circumference, cameraCoordinate.y);
   const direction = camera.directionWC;
   const east = direction.y;
-  const north = direction.z / (projection instanceof GeographicProjection ? cosLatitude : 1);
+  const north = direction.z / (projection instanceof GeographicProjection
+    ? cosLatitude
+    : 1);
   const length = Math.hypot(east, north, direction.x);
   // Projected ground has MapLibre's flat-plane horizon. The 3D caller
   // instead classifies its actual ellipsoid ray, whose horizon varies with
@@ -124,7 +128,9 @@ export function globeCameraFocus(camera: Pick<Camera, 'positionWC' | 'directionW
     const normal = Cartesian3.divideByScalar(scaledPosition, magnitude, new Cartesian3());
     const planeDistance = 1 / magnitude;
     const distanceToPlane = -(magnitude - planeDistance) / Cartesian3.dot(normal, scaledDirection);
-    const point = Cartesian3.add(scaledPosition, Cartesian3.multiplyByScalar(scaledDirection, distanceToPlane > 0 && Number.isFinite(distanceToPlane) ? distanceToPlane : 2, new Cartesian3()), new Cartesian3());
+    const point = Cartesian3.add(scaledPosition, Cartesian3.multiplyByScalar(scaledDirection, distanceToPlane > 0 && Number.isFinite(distanceToPlane)
+      ? distanceToPlane
+      : 2, new Cartesian3()), new Cartesian3());
     // The behind-camera/parallel case follows the upstream one-diameter ray
     // projection. Its subsequent radial clamp chooses the horizon surface.
     if (!(distanceToPlane > 0 && Number.isFinite(distanceToPlane))) {
@@ -148,7 +154,13 @@ export function globeCameraFocus(camera: Pick<Camera, 'positionWC' | 'directionW
   // The upstream globe keeps its Mercator-equivalent radius at the limit.
   const latitude = Math.min(Math.abs(location.latitude), Math.atan(Math.sinh(Math.PI)));
   const zoom = Math.log2(2 * Math.PI * ellipsoid.maximumRadius * Math.cos(latitude) / (512 * pixels.x));
-  return Number.isFinite(zoom) ? { zoom, cameraToCenterDistance: distance, center: { longitude: location.longitude * 180 / Math.PI, latitude: location.latitude * 180 / Math.PI, elevation: 0 } } : undefined;
+  return Number.isFinite(zoom)
+    ? {
+        zoom,
+        cameraToCenterDistance: distance,
+        center: { longitude: location.longitude * 180 / Math.PI, latitude: location.latitude * 180 / Math.PI, elevation: 0 },
+      }
+    : undefined;
 }
 
 /** Shared pinned MapLibre physical focus and center-latitude iteration. */
@@ -177,7 +189,16 @@ function finitePhysicalFocus(cameraCoordinate: MercatorCoordinate, altitude: num
   }
   const zoom = Math.log2(height / 2 / Math.tan(fov / 2) / normalizedDistance / 512);
   const lngLat = center.toLngLat();
-  return [zoom, lngLat.lng, lngLat.lat, elevation].every(Number.isFinite)
-    ? { zoom, center: { longitude: lngLat.lng, latitude: lngLat.lat, elevation }, normalizedDistance }
+  return [
+    zoom,
+    lngLat.lng,
+    lngLat.lat,
+    elevation,
+  ].every(Number.isFinite)
+    ? {
+        zoom,
+        center: { longitude: lngLat.lng, latitude: lngLat.lat, elevation },
+        normalizedDistance,
+      }
     : undefined;
 }

@@ -40,7 +40,9 @@ export async function loadTileJson(
       requestUrl.searchParams.set('f', 'json');
     }
     const response = await getJSON<TileMetadata>(
-      arcgisService ? { ...request, url: requestUrl.href } : request,
+      arcgisService
+        ? { ...request, url: requestUrl.href }
+        : request,
       abortController,
     );
     const metadata = response.data;
@@ -53,8 +55,13 @@ export async function loadTileJson(
       : undefined;
     tileJSON = {
       ...metadata,
-      ...(metadata.tiles && { tiles: metadata.tiles.map(tile => resolveResourceUrl(tile, tileBaseUrl.href)) }),
-      ...(levels?.length && { minzoom: Math.min(...levels), maxzoom: Math.max(...levels) }),
+      ...(metadata.tiles && {
+        tiles: metadata.tiles.map(tile => resolveResourceUrl(tile, tileBaseUrl.href)),
+      }),
+      ...(levels?.length && {
+        minzoom: Math.min(...levels),
+        maxzoom: Math.max(...levels),
+      }),
     };
   }
   else {
@@ -66,7 +73,16 @@ export async function loadTileJson(
   const result = pick(
     // explicit source options take precedence over TileJSON
     Object.assign(tileJSON, options),
-    ['tiles', 'minzoom', 'maxzoom', 'attribution', 'bounds', 'scheme', 'tileSize', 'encoding'],
+    [
+      'tiles',
+      'minzoom',
+      'maxzoom',
+      'attribution',
+      'bounds',
+      'scheme',
+      'tileSize',
+      'encoding',
+    ],
   ) as LoadTileJsonResponse;
 
   if ('vector_layers' in tileJSON && tileJSON.vector_layers) {

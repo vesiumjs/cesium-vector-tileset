@@ -133,7 +133,9 @@ function createChunk(geometries: Geometry[], start: number, layout: GeometryLayo
   let bytes = 0;
   while (start + subTasks.length < geometries.length && subTasks.length < maximumCreateInstances) {
     const geometry = geometries[start + subTasks.length];
-    const end = geometryPacketEnd(geometry, bytes, layout === 'line' ? lineInputs.get(geometry) : undefined);
+    const end = geometryPacketEnd(geometry, bytes, layout === 'line'
+      ? lineInputs.get(geometry)
+      : undefined);
     // Keep indivisible Geometry intact, including Native indices and bounds.
     // Each packet later receives one independent owner before Native transfer.
     if (subTasks.length > 0 && end > maximumCreateBytes)
@@ -211,7 +213,13 @@ export class GeometryPrimitive extends RuntimePrimitive {
     // MVT covering owns tile visibility; Native retains depth testing, frustum
     // depth partitioning and shader near clipping, but must not reject the
     // expanded strip against that sphere (especially in the narrow pick view).
-    super({ ...options, allowPicking: options.allowPicking ?? false, asynchronous: true, releaseGeometryInstances: true, cull: layout === 'native' || layout === 'extrusion' || layout === 'surface-planar' || layout === 'surface-morph' });
+    super({
+      ...options,
+      allowPicking: options.allowPicking ?? false,
+      asynchronous: true,
+      releaseGeometryInstances: true,
+      cull: layout === 'native' || layout === 'extrusion' || layout === 'surface-planar' || layout === 'surface-morph',
+    });
     this._layout = layout;
     this._sourceAppearance = options.appearance;
     this._appearanceForMode = appearanceForMode;
@@ -377,18 +385,23 @@ export class GeometryPrimitive extends RuntimePrimitive {
       return cached;
     if (!this._inputInstances) {
       const instances = native.geometryInstances;
-      this._inputInstances = new Map((Array.isArray(instances) ? instances : [instances]).map(instance => [instance.id, instance]));
+      this._inputInstances = new Map((Array.isArray(instances)
+        ? instances
+        : [instances]).map(instance => [instance.id, instance]));
     }
     const instance = this._inputInstances.get(id);
     if (!instance)
       return undefined;
-    const descriptors = Object.fromEntries(Object.entries(instance.attributes as Record<string, { value: number[] | Uint8Array | Float32Array }>).map(([name, attribute]) => [name, {
-      get: () => attribute.value,
-      set: (value: ArrayLike<number>) => {
+    const descriptors = Object.fromEntries(Object.entries(instance.attributes as Record<string, { value: number[] | Uint8Array | Float32Array }>).map(([name, attribute]) => [
+      name,
+      {
+        get: () => attribute.value,
+        set: (value: ArrayLike<number>) => {
         // Copy caller scratch arrays, just as Native's batch-table setter does.
-        for (let i = 0; i < attribute.value.length; i++) attribute.value[i] = value[i];
+          for (let i = 0; i < attribute.value.length; i++) attribute.value[i] = value[i];
+        },
       },
-    }]));
+    ]));
     const attributes = Object.defineProperties({}, descriptors);
     (this._inputAttributeCache ??= new Map()).set(id, attributes);
     return attributes;
@@ -436,7 +449,9 @@ export class GeometryPrimitive extends RuntimePrimitive {
     if (nativeState !== primitiveState.FAILED && (!this._started || this._combinedResult || this._preparation)) {
       if (!budget)
         return;
-      this._preparation ??= this._combinedResult ? this._prepareCombined(frameState) : this._prepare(frameState);
+      this._preparation ??= this._combinedResult
+        ? this._prepareCombined(frameState)
+        : this._prepare(frameState);
       this.advancePreparation(frameState, budget);
       if (this._preparation || budget.exhausted)
         return;
@@ -449,8 +464,14 @@ export class GeometryPrimitive extends RuntimePrimitive {
     }
     if (this._layout === 'line' && (this._state === primitiveState.COMBINED || this._lineUploadPending)) {
       try {
-        if (rendering)
-          this._lineResourceEnvironment = { context: frameState.context, mode: frameState.mode, mapProjection: frameState.mapProjection, scene3DOnly: frameState.scene3DOnly };
+        if (rendering) {
+          this._lineResourceEnvironment = {
+            context: frameState.context,
+            mode: frameState.mode,
+            mapProjection: frameState.mapProjection,
+            scene3DOnly: frameState.scene3DOnly,
+          };
+        }
         if (!this._batchTable) {
           if (!budget || (frameState.passes && (!frameState.passes.render || frameState.passes.pick)))
             return;
@@ -503,7 +524,9 @@ export class GeometryPrimitive extends RuntimePrimitive {
         const command = commands[index] as { count: number; vertexArray: unknown };
         const count = this._lineUpload.count(command.vertexArray);
         const presented = this._lineDrawCounts[this._lineUpload.vertexArrays.indexOf(command.vertexArray as LineVertexArray)] ?? 0;
-        command.count = rendering ? count : Math.min(count, presented);
+        command.count = rendering
+          ? count
+          : Math.min(count, presented);
       }
     }
     if (this._lineUpload && rendering) {
@@ -596,8 +619,12 @@ export class GeometryPrimitive extends RuntimePrimitive {
           sphere.center.z = y;
           return sphere;
         });
-    this._boundingSphere2D = frameState.scene3DOnly ? [] : geometries.map(() => new BoundingSphere());
-    this._boundingSphereMorph = frameState.scene3DOnly ? [] : geometries.map(() => new BoundingSphere());
+    this._boundingSphere2D = frameState.scene3DOnly
+      ? []
+      : geometries.map(() => new BoundingSphere());
+    this._boundingSphereMorph = frameState.scene3DOnly
+      ? []
+      : geometries.map(() => new BoundingSphere());
     this._state = primitiveState.COMPLETE;
     // Force Native's first WC/2D/morph transformation even for identity.
     RuntimePrimitive._updateBoundingVolumes(this, frameState, this.modelMatrix, true);
@@ -612,7 +639,12 @@ export class GeometryPrimitive extends RuntimePrimitive {
     if (!(projection instanceof GeographicProjection) && !(projection instanceof WebMercatorProjection)) {
       throw new TypeError('Native asynchronous combine requires GeographicProjection or WebMercatorProjection');
     }
-    this._lineResourceEnvironment = { context: frameState.context, mode: frameState.mode, mapProjection: frameState.mapProjection, scene3DOnly: frameState.scene3DOnly };
+    this._lineResourceEnvironment = {
+      context: frameState.context,
+      mode: frameState.mode,
+      mapProjection: frameState.mapProjection,
+      scene3DOnly: frameState.scene3DOnly,
+    };
     const owner = this._geometryOwner ??= GeometryPrepareWorker.acquire(frameState.context);
     if (owner.error !== undefined) {
       this._fail(frameState, owner.error);
@@ -621,7 +653,9 @@ export class GeometryPrimitive extends RuntimePrimitive {
     const instances = (this as NativePrimitiveRuntime).geometryInstances;
     if (!instances)
       throw new TypeError('Geometry preparation requires construction instances');
-    const source = Array.isArray(instances) ? instances : [instances];
+    const source = Array.isArray(instances)
+      ? instances
+      : [instances];
     let task: Promise<GeometryPrepareResult> | undefined;
     try {
       // Do not allocate Native metadata while both dispatch slots are busy.
@@ -669,9 +703,14 @@ export class GeometryPrimitive extends RuntimePrimitive {
       }
       this._waitingForSlot = undefined;
       const packets: GeometryPacket[] = [];
-      for (const chunk of chunks)
-        packets.push(yield* createGeometryPacket(chunk.geometries, this._layout === 'line' ? lineInputs : undefined));
-      const inputs: GeometryPrepareRequest['lineInputs'] = this._layout === 'line' ? [] : undefined;
+      for (const chunk of chunks) {
+        packets.push(yield* createGeometryPacket(chunk.geometries, this._layout === 'line'
+          ? lineInputs
+          : undefined));
+      }
+      const inputs: GeometryPrepareRequest['lineInputs'] = this._layout === 'line'
+        ? []
+        : undefined;
       if (inputs) {
         for (const packet of packets) {
           if (!packet.lineInputs)
@@ -821,11 +860,15 @@ export class GeometryPrimitive extends RuntimePrimitive {
     const native = this as NativePrimitiveRuntime;
     const instances = native.geometryInstances;
     if (instances) {
-      const metadata = (Array.isArray(instances) ? instances : [instances]).map(instance => new GeometryInstance({
+      const metadata = (Array.isArray(instances)
+        ? instances
+        : [instances]).map(instance => new GeometryInstance({
         ...instance,
         geometry: new Geometry({ attributes: {} as Geometry['attributes'], boundingSphere: instance.geometry.boundingSphere, primitiveType: instance.geometry.primitiveType }),
       }));
-      native.geometryInstances = Array.isArray(instances) ? metadata : metadata[0];
+      native.geometryInstances = Array.isArray(instances)
+        ? metadata
+        : metadata[0];
       this._inputInstances = this._inputInstances && new Map(metadata.map(instance => [instance.id, instance]));
     }
     this._geometries = undefined;

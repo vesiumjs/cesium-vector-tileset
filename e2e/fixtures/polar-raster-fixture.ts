@@ -71,11 +71,26 @@ async function createPolarComparison() {
     version: 8,
     projection: { type: 'vertical-perspective' },
     sources: {
-      imagery: { type: 'raster', tiles: [`${location.origin}${import.meta.env.BASE_URL}polar-tiles/{z}/{x}/{y}.png`], tileSize: 512, minzoom: 0, maxzoom: 4 },
+      imagery: {
+        type: 'raster',
+        tiles: [`${location.origin}${import.meta.env.BASE_URL}polar-tiles/{z}/{x}/{y}.png`],
+        tileSize: 512,
+        minzoom: 0,
+        maxzoom: 4,
+      },
     },
     layers: [
-      { id: 'background', type: 'background', paint: { 'background-color': '#000000' } },
-      { id: 'imagery', type: 'raster', source: 'imagery', paint: { 'raster-fade-duration': 0 } },
+      {
+        id: 'background',
+        type: 'background',
+        paint: { 'background-color': '#000000' },
+      },
+      {
+        id: 'imagery',
+        type: 'raster',
+        source: 'imagery',
+        paint: { 'raster-fade-duration': 0 },
+      },
     ],
   };
   // Request the pole through the public Map API. Its actual center clamps to
@@ -106,14 +121,26 @@ async function createPolarComparison() {
     let detail = programs.get(program);
     if (!detail) {
       const source = (gl.getAttachedShaders(program) ?? []).map(shader => gl.getShaderSource(shader) ?? '').join('\n');
-      detail = { raster: source.includes('u_image0') && source.includes('v_pos0'), globe: /^\s*#define\s+GLOBE\b/m.test(source) };
+      detail = {
+        raster: source.includes('u_image0') && source.includes('v_pos0'),
+        globe: /^\s*#define\s+GLOBE\b/m.test(source),
+      };
       programs.set(program, detail);
     }
-    if (detail.raster)
-      draws.push({ globe: detail.globe, transition: projectionTransition(gl, program) });
+    if (detail.raster) {
+      draws.push({
+        globe: detail.globe,
+        transition: projectionTransition(gl, program),
+      });
+    }
     return originalDraw.apply(this, args);
   };
-  const roi = { x: 270, y: 310, width: 100, height: 100 };
+  const roi = {
+    x: 270,
+    y: 310,
+    width: 100,
+    height: 100,
+  };
   let referencePixels: Uint8Array | undefined;
   let referenceFrames = 0;
   reference.on('render', () => {
@@ -124,13 +151,19 @@ async function createPolarComparison() {
       errors.push(`Actual reference raster GL error: ${error}`);
     referenceDraws = draws;
     draws = [];
-    referenceFrames = reference.loaded() ? referenceFrames + 1 : 0;
+    referenceFrames = reference.loaded()
+      ? referenceFrames + 1
+      : 0;
   });
   await new Promise<void>((resolve, reject) => {
     reference.once('load', () => resolve());
     reference.once('error', event => reject(event.error));
   });
-  reference.jumpTo({ center: [0, latitude], zoom, pitch: 0 });
+  reference.jumpTo({
+    center: [0, latitude],
+    zoom,
+    pitch: 0,
+  });
   const viewer = new Viewer('native', {
     baseLayer: false,
     skyBox: false,
@@ -149,7 +182,9 @@ async function createPolarComparison() {
     useBrowserRecommendedResolution: false,
     mapProjection: new WebMercatorProjection(),
     sceneMode: SceneMode.SCENE3D,
-    contextOptions: { webgl: { antialias: false } },
+    contextOptions: {
+      webgl: { antialias: false },
+    },
     msaaSamples: 1,
   }) as unknown as TestViewer;
   viewer.scene.globe.baseColor = Color.BLACK;
@@ -176,7 +211,9 @@ async function createPolarComparison() {
   Cartesian3.clone(pose.direction, viewer.camera.direction);
   Cartesian3.clone(pose.up, viewer.camera.up);
   Cartesian3.normalize(Cartesian3.cross(pose.direction, pose.up, new Cartesian3()), viewer.camera.right);
-  const tileset = new CesiumVectorTileset({ style: structuredClone(style) }) as unknown as TestTileset;
+  const tileset = new CesiumVectorTileset({
+    style: structuredClone(style),
+  }) as unknown as TestTileset;
   tileset.errorEvent.addEventListener(error => errors.push(error.stack ?? error.message));
   await tileset.whenReady();
   viewer.scene.primitives.add(tileset);
@@ -184,7 +221,9 @@ async function createPolarComparison() {
   let nativePixels: Uint8Array | undefined;
   viewer.scene.postRender.addEventListener(() => {
     nativePixels = viewer.scene.context.readPixels(roi);
-    nativeFrames = tileset.tilesLoaded && viewer.scene.globe.tilesLoaded ? nativeFrames + 1 : 0;
+    nativeFrames = tileset.tilesLoaded && viewer.scene.globe.tilesLoaded
+      ? nativeFrames + 1
+      : 0;
     if (referenceFrames < 20)
       reference.triggerRepaint();
   });
@@ -212,14 +251,33 @@ async function createPolarComparison() {
         requestedZoom: zoom,
         center: reference.getCenter(),
         ...status(),
-        green: { native: greenPixels(nativePixels), reference: greenPixels(referencePixels) },
-        gpu: { native: gpu(viewer.scene.context._gl), reference: gpu(gl) },
+        green: {
+          native: greenPixels(nativePixels),
+          reference: greenPixels(referencePixels),
+        },
+        gpu: {
+          native: gpu(viewer.scene.context._gl),
+          reference: gpu(gl),
+        },
         mode: viewer.scene.mode,
         viewport: {
-          native: [viewer.canvas.width, viewer.canvas.height, viewer.canvas.clientWidth, viewer.canvas.clientHeight],
-          reference: [reference.getCanvas().width, reference.getCanvas().height, reference.getCanvas().clientWidth, reference.getCanvas().clientHeight],
+          native: [
+            viewer.canvas.width,
+            viewer.canvas.height,
+            viewer.canvas.clientWidth,
+            viewer.canvas.clientHeight,
+          ],
+          reference: [
+            reference.getCanvas().width,
+            reference.getCanvas().height,
+            reference.getCanvas().clientWidth,
+            reference.getCanvas().clientHeight,
+          ],
         },
-        projection: { declared: reference.getProjection(), draws: referenceDraws },
+        projection: {
+          declared: reference.getProjection(),
+          draws: referenceDraws,
+        },
         camera: {
           positionError: Cartesian3.distance(viewer.camera.positionWC, pose.position),
           directionError: Cartesian3.distance(viewer.camera.directionWC, pose.direction),

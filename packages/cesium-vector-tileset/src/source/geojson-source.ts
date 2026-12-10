@@ -106,7 +106,9 @@ export class GeoJSONSource extends Evented<SourceEventType> implements Source {
     this.channelPromise = dispatcher.getChannel();
     this.setEventedParent(eventedParent);
 
-    this._data = typeof options.data === 'string' ? { url: options.data } : { geojson: options.data };
+    this._data = typeof options.data === 'string'
+      ? { url: options.data }
+      : { geojson: options.data };
     this._options = Object.assign({}, options);
 
     this._collectResourceTiming = options.collectResourceTiming ?? false;
@@ -128,13 +130,19 @@ export class GeoJSONSource extends Evented<SourceEventType> implements Source {
     // extending with `options.workerOptions` helps to make it easy for
     // third-party sources to hack/reuse GeoJSONSource.
     const defaultGeoJSONVTOptions: PreparedGeoJSONVTOptions = {
-      buffer: this._pixelsToTileUnits(options.buffer !== undefined ? options.buffer : 128),
-      tolerance: this._pixelsToTileUnits(options.tolerance !== undefined ? options.tolerance : 0.375),
+      buffer: this._pixelsToTileUnits(options.buffer !== undefined
+        ? options.buffer
+        : 128),
+      tolerance: this._pixelsToTileUnits(options.tolerance !== undefined
+        ? options.tolerance
+        : 0.375),
       extent: EXTENT,
       maxZoom: this.maxzoom,
       lineMetrics: options.lineMetrics ?? false,
       generateId: options.generateId ?? false,
-      promoteId: typeof options.promoteId === 'string' ? options.promoteId : undefined,
+      promoteId: typeof options.promoteId === 'string'
+        ? options.promoteId
+        : undefined,
       cluster: options.cluster ?? false,
       clusterOptions: {
         maxZoom: this._getClusterMaxZoom(options.clusterMaxZoom),
@@ -184,7 +192,9 @@ export class GeoJSONSource extends Evented<SourceEventType> implements Source {
    * @internal
    */
   private _getClusterMaxZoom(clusterMaxZoom?: number): number {
-    const effectiveClusterMaxZoom = clusterMaxZoom !== undefined ? Math.round(clusterMaxZoom) : this.maxzoom - 1;
+    const effectiveClusterMaxZoom = clusterMaxZoom !== undefined
+      ? Math.round(clusterMaxZoom)
+      : this.maxzoom - 1;
     if (!(Number.isInteger(clusterMaxZoom) || clusterMaxZoom === undefined)) {
       warnOnce(`Integer expected for option 'clusterMaxZoom': provided value "${clusterMaxZoom}" rounded to "${effectiveClusterMaxZoom}"`);
     }
@@ -205,7 +215,9 @@ export class GeoJSONSource extends Evented<SourceEventType> implements Source {
    * @param data - A GeoJSON data object or a URL to one. The latter is preferable in the case of large GeoJSON files.
    */
   setData(data: GeoJSON.GeoJSON | string): Promise<void> {
-    this._data = typeof data === 'string' ? { url: data } : { geojson: data };
+    this._data = typeof data === 'string'
+      ? { url: data }
+      : { geojson: data };
     this._pendingWorkerUpdate = { data };
     return this._updateWorkerData();
   }
@@ -378,7 +390,9 @@ export class GeoJSONSource extends Evented<SourceEventType> implements Source {
         await request.wait(parseState.ready);
         if (superseded())
           continue;
-        const message = !tile.channel ? MessageType.loadTile : MessageType.reloadTile;
+        const message = !tile.channel
+          ? MessageType.loadTile
+          : MessageType.reloadTile;
         const channel = await request.wait(this.channelPromise);
         if (this._removed || tile.aborted || request.controller.signal.aborted) {
           return;
@@ -427,7 +441,10 @@ export class GeoJSONSource extends Evented<SourceEventType> implements Source {
 
   async unloadTile(tile: Tile): Promise<void> {
     tile.unloadVectorData();
-    await (await this.channelPromise).sendAsync({ type: MessageType.removeTile, data: { uid: tile.uid, type: this.type, source: this.id } });
+    await (await this.channelPromise).sendAsync({
+      type: MessageType.removeTile,
+      data: { uid: tile.uid, type: this.type, source: this.id },
+    });
   }
 
   onRemove(): void {
@@ -436,14 +453,19 @@ export class GeoJSONSource extends Evented<SourceEventType> implements Source {
     for (const request of this._tileLoads.values())
       request.controller.abort();
     void this.channelPromise
-      .then(channel => channel.sendAsync({ type: MessageType.removeSource, data: { type: this.type, source: this.id } }))
+      .then(channel => channel.sendAsync({
+        type: MessageType.removeSource,
+        data: { type: this.type, source: this.id },
+      }))
       .catch(() => {});
   }
 
   serialize(): GeoJSONSourceSpecification {
     return Object.assign({}, this._options, {
       type: this.type,
-      data: 'url' in this._data ? this._data.url : this._data.geojson,
+      data: 'url' in this._data
+        ? this._data.url
+        : this._data.geojson,
     });
   }
 

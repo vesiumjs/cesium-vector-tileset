@@ -238,12 +238,17 @@ export function projectGlyphsAlongLine(
     const legs: Leg[] = [];
     let previous = { x: anchorX, y: anchorY };
     let offsetPrevious: { x: number; y: number } | undefined;
-    let index = lineStartIndex + anchorSegment + (direction > 0 ? 1 : 0);
+    let index = lineStartIndex + anchorSegment + (direction > 0
+      ? 1
+      : 0);
     let distance = 0;
     const inRange = (index: number) => index >= lineStartIndex && index < end;
     const point = (index: number, required: number) => options.project
       ? options.project(index, previous, direction, distance, required)
-      : { x: lineX(index), y: lineY(index) };
+      : {
+          x: lineX(index),
+          y: lineY(index),
+        };
     const ensure = (required: number): Leg[] | undefined => {
       while ((legs.length === 0 || distance <= required) && inRange(index)) {
         const current = point(index, required);
@@ -284,7 +289,15 @@ export function projectGlyphsAlongLine(
         const ly = to.y - from.y;
         const segmentLength = Math.hypot(lx, ly);
         if (segmentLength > 0) {
-          legs.push({ x: from.x, y: from.y, dx: lx, dy: ly, start: distance, end: distance + segmentLength, angle: Math.atan2(dy, dx) });
+          legs.push({
+            x: from.x,
+            y: from.y,
+            dx: lx,
+            dy: ly,
+            start: distance,
+            end: distance + segmentLength,
+            angle: Math.atan2(dy, dx),
+          });
           distance += segmentLength;
         }
         previous = current;
@@ -297,36 +310,62 @@ export function projectGlyphsAlongLine(
   };
   const forward = makeLegs(1);
   const backward = makeLegs(-1);
-  const distances = glyphDistances.map(distance => (options.flip ? -distance : distance) + lineOffset);
+  const distances = glyphDistances.map(distance => (options.flip
+    ? -distance
+    : distance) + lineOffset);
   const points: Array<{ x: number; y: number; angle: number }> = [];
   for (const distance of distances) {
-    const direction = distance > 0 ? 1 : -1;
-    const branch = direction > 0 ? forward : backward;
+    const direction = distance > 0
+      ? 1
+      : -1;
+    const branch = direction > 0
+      ? forward
+      : backward;
     const travel = Math.abs(distance);
     const legs = branch.ensure(travel);
     if (!legs)
       return undefined;
-    const leg = legs.find(leg => leg.end > travel) ?? (travel === legs.at(-1)?.end ? legs.at(-1) : undefined);
+    const leg = legs.find(leg => leg.end > travel) ?? (travel === legs.at(-1)?.end
+      ? legs.at(-1)
+      : undefined);
     if (!leg)
       return undefined;
     const t = (travel - leg.start) / (leg.end - leg.start);
-    const angle = (options.flip ? Math.PI : 0) + (direction < 0 ? Math.PI : 0) + leg.angle;
-    points.push({ x: leg.x + leg.dx * t, y: leg.y + leg.dy * t, angle: options.rotateToLine ? normalizeAngle(angle) : 0 });
+    const angle = (options.flip ? Math.PI : 0) + (direction < 0
+      ? Math.PI
+      : 0) + leg.angle;
+    points.push({
+      x: leg.x + leg.dx * t,
+      y: leg.y + leg.dy * t,
+      angle: options.rotateToLine
+        ? normalizeAngle(angle)
+        : 0,
+    });
   }
   const firstDistance = distances[0];
   const lastDistance = distances[distances.length - 1];
   const minimum = Math.min(firstDistance, lastDistance);
   const maximum = Math.max(firstDistance, lastDistance);
   const intermediates: Array<{ x: number; y: number; distance: number }> = [];
-  for (const [legs, direction] of [[backward.legs, -1], [forward.legs, 1]] as const) {
+  for (const [legs, direction] of [
+    [backward.legs, -1],
+    [forward.legs, 1],
+  ] as const) {
     for (const leg of legs) {
       const distance = direction * leg.end;
       if (distance > minimum && distance < maximum)
         intermediates.push({ x: leg.x + leg.dx, y: leg.y + leg.dy, distance });
     }
   }
-  intermediates.sort((a, b) => firstDistance < lastDistance ? a.distance - b.distance : b.distance - a.distance);
-  return { points, path: [points[0], ...intermediates, points[points.length - 1]], angles: points.map(point => point.angle), flipped: options.flip };
+  intermediates.sort((a, b) => firstDistance < lastDistance
+    ? a.distance - b.distance
+    : b.distance - a.distance);
+  return {
+    points,
+    path: [points[0], ...intermediates, points[points.length - 1]],
+    angles: points.map(point => point.angle),
+    flipped: options.flip,
+  };
 }
 
 function normalizeAngle(angle: number): number {
@@ -421,7 +460,9 @@ function extractGeometry(
   // vertex shader can scale text (24px glyph em) and icons (sprite pixels)
   // differently without a per-batch vertex uniform: bit0 = text kind,
   // bit1 = SDF sampling. See the decode in symbol-renderer's vertex shader.
-  const textBit = kind === 'text' ? 1 : 0;
+  const textBit = kind === 'text'
+    ? 1
+    : 0;
   for (let i = 0; i < instances.length; i++) {
     const instance = instances.get(i);
     const horizontal = kind === 'text'
@@ -431,7 +472,9 @@ function extractGeometry(
       ? instance.numVerticalGlyphVertices
       : instance.numVerticalIconVertices;
 
-    const linePlacements = line ? linePlacedSymbols(instance, kind, line, lineVertexStarts) : [];
+    const linePlacements = line
+      ? linePlacedSymbols(instance, kind, line, lineVertexStarts)
+      : [];
     if (line && linePlacements.length) {
       // The placed-driven branch owns its vertices; the instance cursor
       // range is skipped below so nothing double-draws.
@@ -498,10 +541,16 @@ function extractGeometry(
         // Keep the worker's packed source/composite endpoints and kind bits,
         // including a zero lower endpoint. Constant/camera size is an owner uniform.
         const packed = uint16[base + 6];
-        const vertexSdf = kind === 'text' ? packed & 1 : sdf ? 1 : 0;
+        const vertexSdf = kind === 'text'
+          ? packed & 1
+          : sdf ? 1 : 0;
         const vertexOwned = size.kind === 'source' || size.kind === 'composite';
-        sizes.push(vertexOwned ? (packed << 1) + textBit : vertexSdf * 2 + textBit);
-        sizesMax.push(vertexOwned ? uint16[base + 7] : 0);
+        sizes.push(vertexOwned
+          ? (packed << 1) + textBit
+          : vertexSdf * 2 + textBit);
+        sizesMax.push(vertexOwned
+          ? uint16[base + 7]
+          : 0);
         colors.push(65535, 65535, 65535, 65535);
         halos.push(65535, 65535, 65535, 65535);
         minX = Math.min(minX, int16[base + 2] / 32);
@@ -516,12 +565,30 @@ function extractGeometry(
             anchors: Array.from({ length: instance.textAnchorOffsetEndIndex - instance.textAnchorOffsetStartIndex }, (_, index) => {
               const candidate = variables.anchors.get(instance.textAnchorOffsetStartIndex + index);
               const anchor = textAnchors.get(candidate.textAnchor)!;
-              const horizontalAlign = anchor.endsWith('left') ? 0 : anchor.endsWith('right') ? 1 : 0.5;
-              const verticalAlign = anchor.startsWith('top') ? 0 : anchor.startsWith('bottom') ? 1 : 0.5;
-              const justification = horizontalAlign === 0 ? 'left' : horizontalAlign === 1 ? 'right' : 'center';
-              const placedIndex = justification === 'left' ? instance.leftJustifiedTextSymbolIndex : justification === 'right' ? instance.rightJustifiedTextSymbolIndex : instance.centerJustifiedTextSymbolIndex;
+              const horizontalAlign = anchor.endsWith('left')
+                ? 0
+                : anchor.endsWith('right')
+                  ? 1
+                  : 0.5;
+              const verticalAlign = anchor.startsWith('top')
+                ? 0
+                : anchor.startsWith('bottom')
+                  ? 1
+                  : 0.5;
+              const justification = horizontalAlign === 0
+                ? 'left'
+                : horizontalAlign === 1
+                  ? 'right'
+                  : 'center';
+              const placedIndex = justification === 'left'
+                ? instance.leftJustifiedTextSymbolIndex
+                : justification === 'right'
+                  ? instance.rightJustifiedTextSymbolIndex
+                  : instance.centerJustifiedTextSymbolIndex;
               // Fixed justification aliases all anchors to its one worker shaping.
-              const fixedIndex = placedIndex >= 0 ? placedIndex : [instance.leftJustifiedTextSymbolIndex, instance.centerJustifiedTextSymbolIndex, instance.rightJustifiedTextSymbolIndex].find(value => value >= 0)!;
+              const fixedIndex = placedIndex >= 0
+                ? placedIndex
+                : [instance.leftJustifiedTextSymbolIndex, instance.centerJustifiedTextSymbolIndex, instance.rightJustifiedTextSymbolIndex].find(value => value >= 0)!;
               const record = variables.placed.get(fixedIndex);
               const box = collisionBox!;
               return {
@@ -543,7 +610,9 @@ function extractGeometry(
         maxX,
         maxY,
         collisionBox,
-        ...(variable ? { variable } : {}),
+        ...(variable
+          ? { variable }
+          : {}),
       });
       emittedOrdinals?.push(i);
     }
@@ -585,7 +654,9 @@ function extractGeometry(
     }
   }
   return {
-    ...(variableBounds ? { variableBounds } : {}),
+    ...(variableBounds
+      ? { variableBounds }
+      : {}),
     positions: new Float64Array(positions),
     offsets: new Float32Array(offsets),
     pxoffsets: new Float32Array(pxoffsets),
@@ -618,8 +689,12 @@ function pointCollisionBox(
   sizeData: SizeData,
   vertexStart: number,
 ): SymbolInstance['collisionBox'] {
-  const start = kind === 'text' ? instance.textBoxStartIndex : instance.iconBoxStartIndex;
-  const end = kind === 'text' ? instance.textBoxEndIndex : instance.iconBoxEndIndex;
+  const start = kind === 'text'
+    ? instance.textBoxStartIndex
+    : instance.iconBoxStartIndex;
+  const end = kind === 'text'
+    ? instance.textBoxEndIndex
+    : instance.iconBoxEndIndex;
   if (start >= end) {
     return undefined;
   }
@@ -681,7 +756,9 @@ function linePlacedSymbols(
   const ranges: LinePlacedRange[] = [];
   // One horizontal justification and its actual vertical worker shaping.
   // Keep separate vertex/paint ranges; the camera chooses the orientation.
-  const verticalIndex = kind === 'text' ? instance.verticalPlacedTextSymbolIndex : instance.verticalPlacedIconSymbolIndex;
+  const verticalIndex = kind === 'text'
+    ? instance.verticalPlacedTextSymbolIndex
+    : instance.verticalPlacedIconSymbolIndex;
   let horizontalFound = false;
   for (const placedIndex of [...candidates, verticalIndex]) {
     if (horizontalFound && placedIndex !== verticalIndex)
@@ -791,10 +868,16 @@ function emitLinePlacement(
       minfontscales.push(int16[base + 10] / 256, int16[base + 11] / 256);
       tex.push(uint16[base + 4], uint16[base + 5]);
       const packed = uint16[base + 6];
-      const vertexSdf = textBit ? packed & 1 : sdf ? 1 : 0;
+      const vertexSdf = textBit
+        ? packed & 1
+        : sdf ? 1 : 0;
       const vertexOwned = size.kind === 'source' || size.kind === 'composite';
-      sizes.push(vertexOwned ? (packed << 1) + textBit : vertexSdf * 2 + textBit);
-      sizesMax.push(vertexOwned ? uint16[base + 7] : 0);
+      sizes.push(vertexOwned
+        ? (packed << 1) + textBit
+        : vertexSdf * 2 + textBit);
+      sizesMax.push(vertexOwned
+        ? uint16[base + 7]
+        : 0);
       colors.push(65535, 65535, 65535, 65535);
       halos.push(65535, 65535, 65535, 65535);
       // Unrotated bounds: the collision pass re-derives the rotated union
@@ -864,20 +947,36 @@ function generationGeometry(extracted: ExtractedSymbolTileGeometry, bucket: Symb
     const configurations = bucket[prefix].programConfigurations;
     const config = configurations.get(layerId);
     const paint = symbolHasAttributePaint(config, prefix)
-      ? { config, prefix, revision: () => configurations.paintRevision }
+      ? {
+          config,
+          prefix,
+          revision: () => configurations.paintRevision,
+        }
       : undefined;
     return {
       ...geometry,
       paint,
       dynamics: new Float32Array(geometry.positions.length),
       opacities: new Float32Array(geometry.positions.length / 3),
-      colors: paint ? geometry.colors.slice() : geometry.colors,
-      halos: paint ? geometry.halos.slice() : geometry.halos,
+      colors: paint
+        ? geometry.colors.slice()
+        : geometry.colors,
+      halos: paint
+        ? geometry.halos.slice()
+        : geometry.halos,
       opacityDirty: true,
-      ...(prefix === 'text' && geometry.variableBounds ? { variablePlacements: Array.from<number | undefined>({ length: geometry.instances.length }) } : {}),
+      ...(prefix === 'text' && geometry.variableBounds
+        ? {
+            variablePlacements: Array.from<number | undefined>({ length: geometry.instances.length }),
+          }
+        : {}),
     };
   };
-  return { text: part(extracted.text, 'text'), icon: part(extracted.icon, 'icon'), pairs: extracted.pairs };
+  return {
+    text: part(extracted.text, 'text'),
+    icon: part(extracted.icon, 'icon'),
+    pairs: extracted.pairs,
+  };
 }
 
 export function symbolBucketGeometry(
@@ -934,7 +1033,12 @@ export function symbolBucketGeometry(
   const linePlacement = firstLayout?.get('symbol-placement') !== 'point';
   const textAlongLine = linePlacement && firstLayout?.get('text-rotation-alignment') === 'map';
   const iconAlongLine = linePlacement && firstLayout?.get('icon-rotation-alignment').constantOr('viewport') === 'map';
-  const collision = { boxes: collisionBoxArray, tilePixelRatio: bucket.tilePixelRatio, layoutZoom: bucket.zoom, textPadding: firstLayout?.get('text-padding') ?? 0 };
+  const collision = {
+    boxes: collisionBoxArray,
+    tilePixelRatio: bucket.tilePixelRatio,
+    layoutZoom: bucket.zoom,
+    textPadding: firstLayout?.get('text-padding') ?? 0,
+  };
   const text = extractGeometry(
     bucket.text as unknown as SymbolBuffersView,
     instances as unknown as { length: number; get: (index: number) => SymbolInstanceRow },
@@ -948,10 +1052,18 @@ export function symbolBucketGeometry(
     (textAlongLine || !linePlacement) && firstLayout?.get('text-pitch-alignment') === 'map',
     !bucketLayer?._unevaluatedLayout.hasValue('icon-offset'),
     collision,
-    textAlongLine ? lineDataFor(bucket.text.placedSymbolArray as unknown as LineDataView['placed'], firstLayout?.get('text-keep-upright') === true) : undefined,
+    textAlongLine
+      ? lineDataFor(bucket.text.placedSymbolArray as unknown as LineDataView['placed'], firstLayout?.get('text-keep-upright') === true)
+      : undefined,
     textOrdinals,
-    !linePlacement && firstLayout?.get('text-pitch-alignment') === 'map' ? firstLayout?.get('text-rotation-alignment') === 'map' ? 'map' : 'viewport' : undefined,
-    !linePlacement && bucket.textAnchorOffsets.length ? { anchors: bucket.textAnchorOffsets, placed: bucket.text.placedSymbolArray as unknown as PlacedSymbolView, rotateWithMap: firstLayout?.get('text-rotation-alignment') === 'map' } : undefined,
+    !linePlacement && firstLayout?.get('text-pitch-alignment') === 'map'
+      ? firstLayout?.get('text-rotation-alignment') === 'map'
+        ? 'map'
+        : 'viewport'
+      : undefined,
+    !linePlacement && bucket.textAnchorOffsets.length
+      ? { anchors: bucket.textAnchorOffsets, placed: bucket.text.placedSymbolArray as unknown as PlacedSymbolView, rotateWithMap: firstLayout?.get('text-rotation-alignment') === 'map' }
+      : undefined,
   );
   if (text) {
     result.text = text;
@@ -970,9 +1082,15 @@ export function symbolBucketGeometry(
     (iconAlongLine || !linePlacement) && firstLayout?.get('icon-pitch-alignment') === 'map',
     !bucketLayer?._unevaluatedLayout.hasValue('icon-offset'),
     collision,
-    iconAlongLine ? lineDataFor(bucket.icon.placedSymbolArray as unknown as LineDataView['placed'], firstLayout?.get('icon-keep-upright') === true) : undefined,
+    iconAlongLine
+      ? lineDataFor(bucket.icon.placedSymbolArray as unknown as LineDataView['placed'], firstLayout?.get('icon-keep-upright') === true)
+      : undefined,
     iconOrdinals,
-    !linePlacement ? firstLayout?.get('icon-rotation-alignment').constantOr('viewport') === 'map' ? 'map' : 'viewport' : undefined,
+    !linePlacement
+      ? firstLayout?.get('icon-rotation-alignment').constantOr('viewport') === 'map'
+        ? 'map'
+        : 'viewport'
+      : undefined,
   );
   if (icon) {
     result.icon = text?.variableBounds && firstLayout?.get('icon-text-fit') !== 'none'
@@ -987,13 +1105,29 @@ export function symbolBucketGeometry(
     let ti = 0;
     let ii = 0;
     while (ti < textOrdinals.length || ii < iconOrdinals.length) {
-      const t = ti < textOrdinals.length ? textOrdinals[ti] : Number.POSITIVE_INFINITY;
-      const s = ii < iconOrdinals.length ? iconOrdinals[ii] : Number.POSITIVE_INFINITY;
+      const t = ti < textOrdinals.length
+        ? textOrdinals[ti]
+        : Number.POSITIVE_INFINITY;
+      const s = ii < iconOrdinals.length
+        ? iconOrdinals[ii]
+        : Number.POSITIVE_INFINITY;
       const ordinal = Math.min(t, s);
-      const textIndex = t === ordinal ? ti++ : -1;
-      const iconIndex = s === ordinal ? ii++ : -1;
-      const textAlternative = textIndex >= 0 && textOrdinals[ti] === ordinal ? ti++ : undefined;
-      pairs.push({ text: textIndex, icon: iconIndex, ...(textAlternative !== undefined ? { textAlternative } : {}) });
+      const textIndex = t === ordinal
+        ? ti++
+        : -1;
+      const iconIndex = s === ordinal
+        ? ii++
+        : -1;
+      const textAlternative = textIndex >= 0 && textOrdinals[ti] === ordinal
+        ? ti++
+        : undefined;
+      pairs.push({
+        text: textIndex,
+        icon: iconIndex,
+        ...(textAlternative !== undefined
+          ? { textAlternative }
+          : {}),
+      });
     }
     result.pairs = pairs;
   }
@@ -1002,5 +1136,11 @@ export function symbolBucketGeometry(
 }
 
 function symbolHasAttributePaint(config: ProgramConfiguration, prefix: 'text' | 'icon'): boolean {
-  return ['color', 'opacity', 'halo-color', 'halo-width', 'halo-blur'].some(property => config.getAttributeArray(`${prefix}-${property}`));
+  return [
+    'color',
+    'opacity',
+    'halo-color',
+    'halo-width',
+    'halo-blur',
+  ].some(property => config.getAttributeArray(`${prefix}-${property}`));
 }

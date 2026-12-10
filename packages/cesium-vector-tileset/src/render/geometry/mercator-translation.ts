@@ -21,7 +21,9 @@ export function mercatorTranslationPadding(translate: Cartesian2, ellipsoid: Ell
     return planar;
   const radius = ellipsoid.maximumRadius + height;
   const globe = Math.min(2 * radius, radius * angle * (ellipsoid.maximumRadius / ellipsoid.minimumRadius) ** 2);
-  return mode === SceneMode.MORPHING ? Math.max(planar, globe) : globe;
+  return mode === SceneMode.MORPHING
+    ? Math.max(planar, globe)
+    : globe;
 }
 
 /** Difference identities retain offsets smaller than float32 ECEF spacing. */

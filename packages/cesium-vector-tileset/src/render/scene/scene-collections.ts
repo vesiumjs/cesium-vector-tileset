@@ -79,8 +79,11 @@ function readyPrimitives(collection: SceneCollection, submitted?: ReadonlySet<Pr
 
 function drawablePrimitives(collection: SceneCollection): boolean {
   const owner = primitiveResourceOwner(collection);
-  if (owner)
-    return owner instanceof GeometryPrimitive ? owner.hasDrawableGeometry : owner.ready;
+  if (owner) {
+    return owner instanceof GeometryPrimitive
+      ? owner.hasDrawableGeometry
+      : owner.ready;
+  }
   if (collection instanceof CesiumPrimitiveCollection) {
     for (let index = 0; index < collection.length; index++) {
       if (drawablePrimitives(collection.get(index)))
@@ -152,7 +155,9 @@ function renderPrimitives(collection: SceneCollection): boolean {
     // require repeatedly rendering them while a cold sibling advances.
     if (owner.ready)
       return false;
-    return owner instanceof GeometryPrimitive ? owner.needsRenderUpdate : hasRunnableGeometryUpdate(owner);
+    return owner instanceof GeometryPrimitive
+      ? owner.needsRenderUpdate
+      : hasRunnableGeometryUpdate(owner);
   }
   if (collection instanceof CesiumPrimitiveCollection) {
     for (let index = 0; index < collection.length; index++) {
@@ -199,7 +204,10 @@ export class SceneCollections {
 
   private readonly _pendingDestroy = new Set<SceneCollection>();
 
-  private readonly _firstUpdates = [new Map<SceneCollection, FirstUpdate>(), new Map<SceneCollection, FirstUpdate>()];
+  private readonly _firstUpdates = [
+    new Map<SceneCollection, FirstUpdate>(),
+    new Map<SceneCollection, FirstUpdate>(),
+  ];
 
   private _resourceUploadTurn?: object;
 
@@ -300,7 +308,9 @@ export class SceneCollections {
   }
 
   detach(collection: SceneCollection): void {
-    for (const replacement of [...this._replacementForCollection.get(collection) ?? []]) {
+    for (const replacement of [
+      ...this._replacementForCollection.get(collection) ?? [],
+    ]) {
       this._cancelReplacement(replacement);
     }
     const parent = this._parents.get(collection);
@@ -333,7 +343,9 @@ export class SceneCollections {
   applyRasterUpdate(update: RasterTileUpdate): void {
     for (const { previous, next, parent, tileIds } of update.replacedOwners ?? []) {
       this._parents.set(next, parent);
-      for (const replacement of [...this._replacementForCollection.get(previous) ?? []]) {
+      for (const replacement of [
+        ...this._replacementForCollection.get(previous) ?? [],
+      ]) {
         if (!tileIds.has(replacement.tileId)) {
           this._cancelReplacement(replacement);
           continue;
@@ -383,7 +395,9 @@ export class SceneCollections {
    */
   private _contains(collection: SceneCollection): boolean {
     const parent = this._parents.get(collection);
-    return parent ? this._root.contains(parent) && parent.contains(collection) : this._root.contains(collection);
+    return parent
+      ? this._root.contains(parent) && parent.contains(collection)
+      : this._root.contains(collection);
   }
 
   /**
@@ -549,7 +563,10 @@ export class SceneCollections {
       }
     }
     const replacing = (old.size > 0 || retained.length > 0) && (result.addedVector.length > 0 || result.retainPreviousGeneration);
-    for (const collection of [...result.previousVector, ...result.retiredVector]) {
+    for (const collection of [
+      ...result.previousVector,
+      ...result.retiredVector,
+    ]) {
       if (!replacing || !old.has(collection)) {
         collection.show = false;
         this.deferDestroy(collection);
@@ -696,7 +713,9 @@ export class SceneCollections {
           visible = covered || visible;
         }
         for (const surface of replacement.retained) {
-          const covered = [...surface.parents.keys()].some(owner => !allDrawLayersHidden(owner, hidden));
+          const covered = [
+            ...surface.parents.keys(),
+          ].some(owner => !allDrawLayersHidden(owner, hidden));
           surface.setVisible(covered, hidden);
           visible ||= covered;
         }
@@ -729,7 +748,9 @@ export class SceneCollections {
     let queued = false;
     for (const collection of collections) {
       if (!collection.isDestroyed() && !this.hasPendingFirstUpdate(collection)) {
-        this._firstUpdates[isSurface(collection) ? 0 : 1].set(collection, {
+        this._firstUpdates[isSurface(collection)
+          ? 0
+          : 1].set(collection, {
           index: 0,
           staged: stagedVector && stagedCollection(collection),
           drawable: new Set(),
@@ -910,8 +931,12 @@ export class SceneCollections {
         for (const owner of owners) {
           if (visited.has(owner) || owner.isDestroyed() || !owner.hasRunnableIdlePreparation)
             continue;
-          if (budget.exhausted && (!minimumProgress || units > 0))
-            return { units, renderNeeded: this._hasRenderFirstUpdates() };
+          if (budget.exhausted && (!minimumProgress || units > 0)) {
+            return {
+              units,
+              renderNeeded: this._hasRenderFirstUpdates(),
+            };
+          }
           visited.add(owner);
           // Native's frame has geometry context/projection fields omitted by
           // the scene collection interface; idle retains that same frame.
@@ -920,7 +945,10 @@ export class SceneCollections {
         }
       }
     }
-    return { units, renderNeeded: this._hasRenderFirstUpdates() };
+    return {
+      units,
+      renderNeeded: this._hasRenderFirstUpdates(),
+    };
   }
 
   /**
@@ -998,14 +1026,18 @@ export class SceneCollections {
       for (const [collection, upload] of queue) {
         if (collection.isDestroyed() || !this._contains(collection)) {
           queue.delete(collection);
-          for (const replacement of [...this._replacementForCollection.get(collection) ?? []]) {
+          for (const replacement of [
+            ...this._replacementForCollection.get(collection) ?? [],
+          ]) {
             this._cancelReplacement(replacement);
           }
           continue;
         }
         if (!readyPrimitives(collection) && !runnablePrimitives(collection))
           continue;
-        const length = collection instanceof CesiumPrimitiveCollection ? collection.length : 1;
+        const length = collection instanceof CesiumPrimitiveCollection
+          ? collection.length
+          : 1;
         // Native marks public ready after a frame that already submitted all
         // these children. Completing its bookkeeping needs no cold admission.
         const completed = readyPrimitives(collection) && upload.drawable.size === length;
@@ -1022,10 +1054,16 @@ export class SceneCollections {
           continue;
         let updated = false;
         do {
-          const length = collection instanceof CesiumPrimitiveCollection ? collection.length : 1;
-          const uploadTarget = upload.staged ? (collection as CesiumPrimitiveCollection).get(upload.index) : collection;
-          if ((upload.staged ? upload.drawable.has(upload.index) : upload.drawable.size === length)
-            && !pendingUploads(uploadTarget)) {
+          const length = collection instanceof CesiumPrimitiveCollection
+            ? collection.length
+            : 1;
+          const uploadTarget = upload.staged
+            ? (collection as CesiumPrimitiveCollection).get(upload.index)
+            : collection;
+          if ((upload.staged
+            ? upload.drawable.has(upload.index)
+            : upload.drawable.size === length)
+          && !pendingUploads(uploadTarget)) {
             upload.index++;
             continue;
           }
@@ -1070,7 +1108,9 @@ export class SceneCollections {
             }, { turn: resourceTurn, deferred: this.idlePreparationsEnabled });
             // Subtract only fully cold admissions. Ready draws and opaque
             // Buffer collection updates stay in the mandatory estimate.
-            const target = upload.staged ? (collection as CesiumPrimitiveCollection).get(upload.index) : collection;
+            const target = upload.staged
+              ? (collection as CesiumPrimitiveCollection).get(upload.index)
+              : collection;
             if (!drawablePrimitives(target) && (upload.staged || upload.drawable.size === 0))
               measurePreparation(update);
             else
@@ -1118,7 +1158,9 @@ export class SceneCollections {
         captureUploadedBytes(collection);
         queue.delete(collection);
         pumped.push(collection);
-        for (const replacement of [...this._replacementForCollection.get(collection) ?? []]) {
+        for (const replacement of [
+          ...this._replacementForCollection.get(collection) ?? [],
+        ]) {
           replacement.waiting.delete(collection);
           measurePreparation(() => this._finishReplacement(replacement, readyToDraw, budget));
         }

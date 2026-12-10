@@ -20,14 +20,20 @@ interface SourceLodCamera {
 /** Capture the actual ground camera once per pose, including projected CV axes. */
 export function sourceLodCamera(frame: RenderFrameState, projection: MapProjection, width: number, height: number, focus?: CameraFocus | null): SourceLodCamera | undefined {
   const finiteFocus = frame.mode === SceneMode.COLUMBUS_VIEW
-    ? focus === undefined ? columbusCameraFocus(frame.camera, projection, height) : focus
+    ? focus === undefined
+      ? columbusCameraFocus(frame.camera, projection, height)
+      : focus
     : frame.mode === SceneMode.SCENE3D
-      ? focus === undefined ? globeCameraFocus(frame.camera, projection, width, height) : focus
+      ? focus === undefined
+        ? globeCameraFocus(frame.camera, projection, width, height)
+        : focus
       : undefined;
   const fov = (frame.camera.frustum as { fovy?: number }).fovy;
   if (fov === undefined || !(fov > 0 && fov < Math.PI))
     return undefined;
-  const ray = finiteFocus ? undefined : frame.camera.getPickRay(new Cartesian2(width / 2, height / 2));
+  const ray = finiteFocus
+    ? undefined
+    : frame.camera.getPickRay(new Cartesian2(width / 2, height / 2));
   let center;
   let position;
   let normal: Cartesian3;
@@ -61,7 +67,9 @@ export function sourceLodCamera(frame: RenderFrameState, projection: MapProjecti
       // center ray would approach infinity and over-refine the nearby tiles.
       center = projection.unproject(new Cartesian3(camera.y, camera.z, 0));
       const direction = frame.camera.directionWC;
-      const north = direction.z / (projection instanceof WebMercatorProjection ? 1 : Math.cos(position.latitude));
+      const north = direction.z / (projection instanceof WebMercatorProjection
+        ? 1
+        : Math.cos(position.latitude));
       finiteCenterDistance = finiteFocus.cameraToCenterDistance * Math.hypot(direction.x, direction.y, north)
         / (2 * Math.PI * projection.ellipsoid.maximumRadius);
     }
@@ -109,7 +117,15 @@ export function sourceLodCamera(frame: RenderFrameState, projection: MapProjecti
   const zfov = fov * degrees * (Math.sqrt(1 - sinRoll ** 2) * height + sinRoll * width) / height;
   const maxConstantZoomPitch = Math.max(0, Math.min(60, 78.5 - zfov / 2));
   const globe = frame.mode === SceneMode.SCENE3D;
-  return { x, y, height: distanceZ, centerDistance, fov, variable: globe || pitch > maxConstantZoomPitch, globe };
+  return {
+    x,
+    y,
+    height: distanceZ,
+    centerDistance,
+    fov,
+    variable: globe || pitch > maxConstantZoomPitch,
+    globe,
+  };
 }
 
 function integralCos(power: number, from: number, to: number): number {
@@ -156,14 +172,22 @@ export class SourceTileLod {
     if (this._camera?.variable || other._camera?.variable)
       return this === other;
     return this._minZoom === other._minZoom && this._maxZoom === other._maxZoom && this._reparse === other._reparse
-      && (this._round ? Math.round(this._centerZoom) : Math.floor(this._centerZoom))
-      === (other._round ? Math.round(other._centerZoom) : Math.floor(other._centerZoom));
+      && (this._round
+        ? Math.round(this._centerZoom)
+        : Math.floor(this._centerZoom))
+      === (other._round
+        ? Math.round(other._centerZoom)
+        : Math.floor(other._centerZoom));
   }
 
   constructor(camera: SourceLodCamera | undefined, centerZoom: number, minZoom: number, maxZoom: number, round: boolean, reparse = false) {
     // Globe permits variable source detail above covering zoom four,
     // independently of pitch (GlobeCoveringTilesDetailsProvider).
-    this._camera = camera?.globe && (round ? Math.round(centerZoom) : Math.floor(centerZoom)) <= 4 ? { ...camera, variable: false } : camera;
+    this._camera = camera?.globe && (round
+      ? Math.round(centerZoom)
+      : Math.floor(centerZoom)) <= 4
+      ? { ...camera, variable: false }
+      : camera;
     this._centerZoom = centerZoom;
     this._minZoom = minZoom;
     this._maxZoom = maxZoom;
@@ -202,12 +226,17 @@ export class SourceTileLod {
     const { canonicalZoom, x, y } = this._clampedID(id);
     // Constant LOD first stops at its desired zoom; variable LOD must still
     // inspect every authorized ancestor, sharing work with nearby candidates.
-    const firstZoom = this._camera?.variable ? 0 : this._desiredZoom(0, 0, 0, id.wrap);
+    const firstZoom = this._camera?.variable
+      ? 0
+      : this._desiredZoom(0, 0, 0, id.wrap);
     for (let zoom = firstZoom; zoom < canonicalZoom; zoom++) {
       const ancestorX = x >> (canonicalZoom - zoom);
       const ancestorY = y >> (canonicalZoom - zoom);
-      if (zoom >= this._desiredZoom(zoom, ancestorX, ancestorY, id.wrap))
-        return zoom < this._minZoom ? undefined : new OverscaledTileID(zoom, id.wrap, zoom, ancestorX, ancestorY);
+      if (zoom >= this._desiredZoom(zoom, ancestorX, ancestorY, id.wrap)) {
+        return zoom < this._minZoom
+          ? undefined
+          : new OverscaledTileID(zoom, id.wrap, zoom, ancestorX, ancestorY);
+      }
     }
     if (canonicalZoom < this._minZoom)
       return undefined;
@@ -226,7 +255,9 @@ export class SourceTileLod {
     const { canonicalZoom, overscaledZoom, x, y } = this._clampedID(id);
     const terminal = Math.max(canonicalZoom, this._desiredZoom(canonicalZoom, x, y, id.wrap));
     if (this._reparse) {
-      const parsedZoom = canonicalZoom === this._maxZoom ? terminal : canonicalZoom;
+      const parsedZoom = canonicalZoom === this._maxZoom
+        ? terminal
+        : canonicalZoom;
       return new OverscaledTileID(parsedZoom, id.wrap, canonicalZoom, x, y);
     }
     const selectedZoom = Math.min(overscaledZoom, terminal);
@@ -246,7 +277,9 @@ export class SourceTileLod {
    */
   private _clampedID(id: OverscaledTileID): { canonicalZoom: number; overscaledZoom: number; x: number; y: number } {
     const capped = (this._reparse ? id.canonical.z : id.overscaledZ) > this._maxZoom;
-    const canonicalZoom = capped ? Math.min(id.canonical.z, this._maxZoom) : id.canonical.z;
+    const canonicalZoom = capped
+      ? Math.min(id.canonical.z, this._maxZoom)
+      : id.canonical.z;
     return {
       canonicalZoom,
       overscaledZoom: capped ? this._maxZoom : id.overscaledZ,
@@ -288,7 +321,9 @@ export class SourceTileLod {
       desired += this._pitchBehavior * Math.log2(Math.cos(Math.atan(distance / camera.height))) / 2;
       desired -= this._zoomAdjustment;
     }
-    const result = Math.max(0, Math.min(this._reparse ? MAX_TILE_ZOOM : this._maxZoom, this._round ? Math.round(desired) : Math.floor(desired)));
+    const result = Math.max(0, Math.min(this._reparse ? MAX_TILE_ZOOM : this._maxZoom, this._round
+      ? Math.round(desired)
+      : Math.floor(desired)));
     cache?.set(key, result);
     return result;
   }

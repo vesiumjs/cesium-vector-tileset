@@ -11,7 +11,9 @@ export function tileRectangle(tileID: TileID): Rectangle {
   // ECEF positions are wrap-invariant (tileLocalToMercatorFraction shifts
   // longitude by whole world widths, which sin/cos fold away), so the
   // canonical rectangle contains every world copy by construction.
-  const canonical = 'canonical' in tileID ? tileID.canonical : tileID;
+  const canonical = 'canonical' in tileID
+    ? tileID.canonical
+    : tileID;
   return tilingScheme.tileXYToRectangle(canonical.x, canonical.y, canonical.z);
 }
 
@@ -28,7 +30,9 @@ export function tileRectangle(tileID: TileID): Rectangle {
  */
 export function tileBoundingSphere(tileID: TileID): BoundingSphere {
   const sphere = BoundingSphere.fromRectangle3D(tileRectangle(tileID), Ellipsoid.WGS84, 0);
-  const canonical = 'canonical' in tileID ? tileID.canonical : tileID;
+  const canonical = 'canonical' in tileID
+    ? tileID.canonical
+    : tileID;
   // Globe tile meshes include their polar cap. Keep tileRectangle finite
   // because projected CV bounds use its Mercator footprint independently.
   if (canonical.y === 0)

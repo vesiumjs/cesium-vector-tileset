@@ -183,7 +183,15 @@ export class WorkerTile {
     if (Object.keys(stacks).length) {
       const abortController = new AbortController();
       dependencies.push(abortController);
-      getGlyphsPromise = channel.sendAsync({ type: MessageType.getGlyphs, data: { stacks, source: this.source, tileID: this.tileID, type: 'glyphs' } }, abortController);
+      getGlyphsPromise = channel.sendAsync({
+        type: MessageType.getGlyphs,
+        data: {
+          stacks,
+          source: this.source,
+          tileID: this.tileID,
+          type: 'glyphs',
+        },
+      }, abortController);
     }
 
     const icons = Object.keys(options.iconDependencies);
@@ -191,7 +199,15 @@ export class WorkerTile {
     if (icons.length) {
       const abortController = new AbortController();
       dependencies.push(abortController);
-      getIconsPromise = channel.sendAsync({ type: MessageType.getImages, data: { icons, source: this.source, tileID: this.tileID, type: 'icons' } }, abortController);
+      getIconsPromise = channel.sendAsync({
+        type: MessageType.getImages,
+        data: {
+          icons,
+          source: this.source,
+          tileID: this.tileID,
+          type: 'icons',
+        },
+      }, abortController);
     }
 
     const patterns = Object.keys(options.patternDependencies);
@@ -199,7 +215,15 @@ export class WorkerTile {
     if (patterns.length) {
       const abortController = new AbortController();
       dependencies.push(abortController);
-      getPatternsPromise = channel.sendAsync({ type: MessageType.getImages, data: { icons: patterns, source: this.source, tileID: this.tileID, type: 'patterns' } }, abortController);
+      getPatternsPromise = channel.sendAsync({
+        type: MessageType.getImages,
+        data: {
+          icons: patterns,
+          source: this.source,
+          tileID: this.tileID,
+          type: 'patterns',
+        },
+      }, abortController);
     }
 
     const dashes = options.dashDependencies;
@@ -207,10 +231,18 @@ export class WorkerTile {
     if (Object.keys(dashes).length) {
       const abortController = new AbortController();
       dependencies.push(abortController);
-      getDashesPromise = channel.sendAsync({ type: MessageType.getDashes, data: { dashes } }, abortController);
+      getDashesPromise = channel.sendAsync({
+        type: MessageType.getDashes,
+        data: { dashes },
+      }, abortController);
     }
 
-    const [glyphMap, iconMap, patternMap, dashResponse] = await Promise.all([getGlyphsPromise, getIconsPromise, getPatternsPromise, getDashesPromise]);
+    const [glyphMap, iconMap, patternMap, dashResponse] = await Promise.all([
+      getGlyphsPromise,
+      getIconsPromise,
+      getPatternsPromise,
+      getDashesPromise,
+    ]);
     throwIfAborted(controller.signal);
     const dashPositions: Record<string, DashEntry> = {};
     for (const [key, entry] of Object.entries(dashResponse)) {
@@ -296,7 +328,9 @@ export class WorkerTile {
           id,
           type: feature.type,
           properties: feature.properties,
-          geometry: needsGeometry ? loadGeometry(feature) : undefined,
+          geometry: needsGeometry
+            ? loadGeometry(feature)
+            : undefined,
         });
       }
     }

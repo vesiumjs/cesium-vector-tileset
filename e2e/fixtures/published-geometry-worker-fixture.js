@@ -2,7 +2,9 @@ import * as Cesium from 'cesium';
 
 const cdn = new URL(location.origin);
 cdn.hostname = 'localhost';
-const suffix = new URLSearchParams(location.search).get('minify') === 'true' ? '.min' : '';
+const suffix = new URLSearchParams(location.search).get('minify') === 'true'
+  ? '.min'
+  : '';
 const workerUrl = new URL(`/package/dist/geometry-worker${suffix}.mjs`, cdn);
 const bootstrap = URL.createObjectURL(new Blob([`import ${JSON.stringify(workerUrl.href)};`], { type: 'application/javascript' }));
 let processor;
@@ -12,7 +14,10 @@ async function start() {
   try {
     const api = await import(new URL(`/package/dist/index${suffix}.mjs`, cdn).href);
     Cesium.buildModuleUrl.setBaseUrl(new URL('/cesium/', location.origin).href);
-    const positions = [Cesium.Cartesian3.fromDegrees(179.98, 30), Cesium.Cartesian3.fromDegrees(179.99, 30.01)];
+    const positions = [
+      Cesium.Cartesian3.fromDegrees(179.98, 30),
+      Cesium.Cartesian3.fromDegrees(179.99, 30.01),
+    ];
     const geometry = Cesium.PolylineGeometry.createGeometry(new Cesium.PolylineGeometry({ positions, width: 12, arcType: Cesium.ArcType.NONE }));
     const source = geometry.attributes.position.values;
     const original = Array.from(source);
@@ -20,20 +25,39 @@ async function start() {
       positions: Float64Array.from(positions.flatMap(position => Cesium.Cartesian3.pack(position, []))),
       vertices: Uint32Array.from({ length: source.length / 3 }, (_, index) => {
         const point = Cesium.Cartesian3.unpack(source, index * 3);
-        return Cesium.Cartesian3.distance(point, positions[0]) < 1 ? 0 : 1;
+        return Cesium.Cartesian3.distance(point, positions[0]) < 1
+          ? 0
+          : 1;
       }),
       longitudes: Float64Array.from([179.98, 179.99], longitude => longitude * Math.PI / 180),
       closed: false,
     };
     // This consumer owns exact logical copies; the real library's bounded packet
     // copier and full Native equivalence are exercised by the source seam tests.
-    const attributes = Object.fromEntries(Object.entries(geometry.attributes).filter(([, attribute]) => attribute).map(([name, attribute]) => [name, { ...attribute, values: attribute.values.slice() }]));
-    const owned = { ...geometry, attributes, indices: geometry.indices.slice() };
-    const ownedTopology = { ...topology, positions: topology.positions.slice(), vertices: topology.vertices.slice(), longitudes: topology.longitudes.slice() };
+    const attributes = Object.fromEntries(Object.entries(geometry.attributes).filter(([, attribute]) => attribute).map(([name, attribute]) => [
+      name,
+      {
+        ...attribute,
+        values: attribute.values.slice(),
+      },
+    ]));
+    const owned = {
+      ...geometry,
+      attributes,
+      indices: geometry.indices.slice(),
+    };
+    const ownedTopology = {
+      ...topology,
+      positions: topology.positions.slice(),
+      vertices: topology.vertices.slice(),
+      longitudes: topology.longitudes.slice(),
+    };
     const transfers = [];
     const parameters = Cesium.PrimitivePipeline.packCombineGeometryParameters({
       createGeometryResults: [],
-      instances: [new Cesium.GeometryInstance({ geometry })],
+      instances: [
+        new Cesium.GeometryInstance({ geometry }),
+      ],
       ellipsoid: Cesium.Ellipsoid.WGS84,
       projection: new Cesium.WebMercatorProjection(),
       elementIndexUintSupported: true,
@@ -61,14 +85,18 @@ async function start() {
     if (!gl)
       throw new Error('published Worker consumer requires real WebGL2 capabilities');
     const maximumTextureSize = gl.getParameter(gl.MAX_TEXTURE_SIZE);
-    const batch = await processor.scheduleTask({ requests: [{
-      parameters,
-      geometries: [owned],
-      layout: 'line',
-      lineInputs: [ownedTopology],
-      scene3DOnly: false,
-      maximumTextureSize,
-    }] }, transfers);
+    const batch = await processor.scheduleTask({
+      requests: [
+        {
+          parameters,
+          geometries: [owned],
+          layout: 'line',
+          lineInputs: [ownedTopology],
+          scene3DOnly: false,
+          maximumTextureSize,
+        },
+      ],
+    }, transfers);
     const entry = batch.results[0];
     if (entry.error)
       throw new Error(entry.error.message);
@@ -93,7 +121,9 @@ async function start() {
   catch (error) {
     processor?.destroy();
     URL.revokeObjectURL(bootstrap);
-    window.publishedGeometryResult = { error: String(error.stack ?? error) };
+    window.publishedGeometryResult = {
+      error: String(error.stack ?? error),
+    };
   }
 }
 void start();

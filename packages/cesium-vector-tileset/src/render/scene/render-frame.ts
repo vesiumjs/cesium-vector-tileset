@@ -117,7 +117,9 @@ const STYLE_ZOOM_TOLERANCE = 1e-4;
 function focusForCamera(camera: RenderFrameState['camera'], mode: SceneMode, projection: MapProjection, width: number, height: number): CameraFocus | undefined {
   return mode === SceneMode.COLUMBUS_VIEW
     ? columbusCameraFocus(camera, projection, height)
-    : mode === SceneMode.SCENE3D ? globeCameraFocus(camera, projection, width, height) : undefined;
+    : mode === SceneMode.SCENE3D
+      ? globeCameraFocus(camera, projection, width, height)
+      : undefined;
 }
 
 function zoomForCamera(frame: RenderFrameState, cache: CoveringCache, sceneMode?: SceneMode): CameraCache | undefined {
@@ -137,7 +139,9 @@ function zoomForCamera(frame: RenderFrameState, cache: CoveringCache, sceneMode?
   const frustum = camera.frustum as { fovy?: number; aspectRatio?: number; width?: number; left?: number; right?: number; top?: number; bottom?: number };
   const fovY = frustum.fovy;
   const aspectRatio = frustum.aspectRatio;
-  const frustumWidth = frustum.width ?? (frustum.right !== undefined && frustum.left !== undefined ? frustum.right - frustum.left : undefined);
+  const frustumWidth = frustum.width ?? (frustum.right !== undefined && frustum.left !== undefined
+    ? frustum.right - frustum.left
+    : undefined);
   if (previous && previous.mode === mode && previous.projection === projection
     && previous.width === width && previous.height === height
     && previous.fovY === fovY && previous.aspectRatio === aspectRatio && previous.frustumWidth === frustumWidth
@@ -156,7 +160,13 @@ function zoomForCamera(frame: RenderFrameState, cache: CoveringCache, sceneMode?
     previous.frameNumber = frame.frameNumber;
     return previous;
   }
-  const input = { camera, mode, projection, width, height };
+  const input = {
+    camera,
+    mode,
+    projection,
+    width,
+    height,
+  };
   const focus = focusForCamera(camera, mode, projection, width, height);
   // Source selection uses its optical focus and coarsens distant tiles.
   const zoom = focus?.zoom ?? cameraZoom(input) ?? previous?.zoom ?? cameraZoom({ ...input, sampleY: height - 1 });
@@ -185,7 +195,9 @@ function zoomForCamera(frame: RenderFrameState, cache: CoveringCache, sceneMode?
     frustumBottom: frustum.bottom,
     frustumLeft: frustum.left,
     frustumRight: frustum.right,
-    bounds: mode === SceneMode.SCENE2D ? planarCameraBounds(camera, projection) : undefined,
+    bounds: mode === SceneMode.SCENE2D
+      ? planarCameraBounds(camera, projection)
+      : undefined,
     coverings: previous?.coverings ?? new WeakMap(),
     sourceLodCamera: undefined,
     sourceLodMeasured: false,
@@ -217,7 +229,9 @@ function cameraCenterDistance(camera: CameraCache): number | undefined {
       length = Math.hypot(camera.direction.x, camera.direction.y, camera.direction.z / cosLatitude);
     }
     const distance = 2 * Math.PI * camera.projection.ellipsoid.maximumRadius / (512 * 2 ** camera.zoom) * focal / length;
-    return Number.isFinite(distance) && distance > 0 ? distance : undefined;
+    return Number.isFinite(distance) && distance > 0
+      ? distance
+      : undefined;
   }
   return undefined;
 }
@@ -235,7 +249,9 @@ export function captureCameraForFrame(frame: RenderFrameState, cache: CoveringCa
   }
   const orthographic = mode === SceneMode.SCENE2D || projectionMatrix[15] === 1;
   if (!camera.centerDistanceMeasured) {
-    camera.cameraToCenterDistance = orthographic ? undefined : cameraCenterDistance(camera);
+    camera.cameraToCenterDistance = orthographic
+      ? undefined
+      : cameraCenterDistance(camera);
     camera.centerDistanceMeasured = true;
   }
   // Reuse the same world view while the measured pose is unchanged. Native's
@@ -296,16 +312,28 @@ export function zoomForFrame(
   const source = tilePyramid.getSource();
   const minzoom = Math.max(0, source.minzoom ?? 0);
   const maxzoom = Math.max(minzoom, source.maxzoom ?? 24);
-  const overscale = (source.type ?? 'vector') === 'vector' ? Math.max(0, zoomLevelsToOverscale) : 0;
+  const overscale = (source.type ?? 'vector') === 'vector'
+    ? Math.max(0, zoomLevelsToOverscale)
+    : 0;
   const sourceZoom = mapZoomToSourceZoom(camera.zoom, source.tileSize);
-  const zoom = Math.max(minzoom, Math.min((source.type === 'raster' ? Math.round : Math.floor)(sourceZoom), source.reparseOverscaled ? MAX_TILE_ZOOM : maxzoom + overscale));
+  const zoom = Math.max(minzoom, Math.min((source.type === 'raster'
+    ? Math.round
+    : Math.floor)(sourceZoom), source.reparseOverscaled
+    ? MAX_TILE_ZOOM
+    : maxzoom + overscale));
   const centerLng = camera.centerLng;
   const cached = cache.get(tilePyramid);
   if (cached?.zoom === zoom && cached.styleZoom === camera.styleZoom && cached.centerLng === centerLng
     && cached.width === camera.width && cached.height === camera.height) {
     return cached;
   }
-  const covering: RenderZoom = { zoom, styleZoom: camera.styleZoom, centerLng, width: camera.width, height: camera.height };
+  const covering: RenderZoom = {
+    zoom,
+    styleZoom: camera.styleZoom,
+    centerLng,
+    width: camera.width,
+    height: camera.height,
+  };
   cache.set(tilePyramid, covering);
   return covering;
 }
@@ -320,7 +348,9 @@ export function sourceTileLodForFrame(tilePyramid: CoveringTilePyramid, frame: R
   const sourceZoom = mapZoomToSourceZoom(camera.zoom, source.tileSize);
   const minZoom = Math.max(0, source.minzoom ?? 0);
   const maxZoom = Math.min(MAX_TILE_ZOOM, Math.max(minZoom, source.maxzoom ?? 24)
-    + ((source.type ?? 'vector') === 'vector' ? Math.max(0, overscale) : 0));
+    + ((source.type ?? 'vector') === 'vector'
+      ? Math.max(0, overscale)
+      : 0));
   const round = source.type === 'raster';
   const reparse = source.reparseOverscaled === true;
   const previous = camera.sourceLods.get(tilePyramid);
@@ -333,7 +363,16 @@ export function sourceTileLodForFrame(tilePyramid: CoveringTilePyramid, frame: R
     camera.sourceLodMeasured = true;
   }
   const lod = new SourceTileLod(camera.sourceLodCamera, sourceZoom, minZoom, maxZoom, round, reparse);
-  camera.sourceLods.set(tilePyramid, { camera, source, sourceZoom, minZoom, maxZoom, round, reparse, lod });
+  camera.sourceLods.set(tilePyramid, {
+    camera,
+    source,
+    sourceZoom,
+    minZoom,
+    maxZoom,
+    round,
+    reparse,
+    lod,
+  });
   return lod;
 }
 
@@ -349,17 +388,23 @@ export function planarCoveringForFrame(tilePyramid: CoveringTilePyramid, frame: 
     return previous.covering;
   const source = tilePyramid.getSource();
   const sourceZoom = mapZoomToSourceZoom(camera.zoom, source.tileSize);
-  const selectedZoom = (source.type === 'raster' ? Math.round : Math.floor)(sourceZoom);
+  const selectedZoom = (source.type === 'raster'
+    ? Math.round
+    : Math.floor)(sourceZoom);
   const selected = selectedZoom < (source.minzoom ?? 0)
     ? []
     : planarTileIDs(camera.bounds, Math.min(zoom.zoom, lod.maxZoom)).flatMap((id): OverscaledTileID[] => {
         const selected = lod.select(id);
-        return selected ? [selected] : [];
+        return selected
+          ? [selected]
+          : [];
       });
   const sameTiles = previous && previous.covering.idealTileIDs.length === selected.length
     && previous.covering.idealTileIDs.every((tile, index) => tile.key === selected[index].key);
   const idealTileIDs = sameTiles ? previous.covering.idealTileIDs : selected;
-  const covering = previous?.zoom === zoom && sameTiles ? previous.covering : { ...zoom, idealTileIDs };
+  const covering = previous?.zoom === zoom && sameTiles
+    ? previous.covering
+    : { ...zoom, idealTileIDs };
   camera.coverings.set(tilePyramid, { camera, zoom, lod, covering });
   return covering;
 }

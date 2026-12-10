@@ -30,7 +30,9 @@ function frame(vectorProvider?: VectorDrapingProvider): RenderFrameState {
     frameNumber: 1,
     commandList: [],
     afterRender: [],
-    camera: { _scene: { vectorProvider } } as RenderFrameState['camera'],
+    camera: {
+      _scene: { vectorProvider },
+    } as RenderFrameState['camera'],
   };
 }
 
@@ -41,10 +43,29 @@ async function uploadedWaterLifecycle(tileID = new OverscaledTileID(13, 0, 13, 4
   const makeStyle = (color = '#9ebdff') => ({
     version: 8 as const,
     transition: { duration: 0, delay: 0 },
-    sources: { world: { type: 'vector' as const, tiles: ['http://example.invalid/{z}/{x}/{y}.pbf'] } },
-    layers: [{ 'id': 'water', 'type': 'fill' as const, 'source': 'world', 'source-layer': 'water', 'paint': { 'fill-color': color, 'fill-antialias': false, 'fill-color-transition': { duration: 0, delay: 0 } } }],
+    sources: {
+      world: {
+        type: 'vector' as const,
+        tiles: ['http://example.invalid/{z}/{x}/{y}.pbf'],
+      },
+    },
+    layers: [
+      {
+        'id': 'water',
+        'type': 'fill' as const,
+        'source': 'world',
+        'source-layer': 'water',
+        'paint': {
+          'fill-color': color,
+          'fill-antialias': false,
+          'fill-color-transition': { duration: 0, delay: 0 },
+        },
+      },
+    ],
   });
-  const tileset = new CesiumVectorTileset({ style: makeStyle() });
+  const tileset = new CesiumVectorTileset({
+    style: makeStyle(),
+  });
   await tileset.whenReady();
   const internals = (tileset as unknown as { _renderer: { style: Style; vector: VectorTileRenderer; residency: TileResidency; collections: SceneCollections; publishQueue: TilePublishQueue; evaluation: StyleEvaluation; symbol: { hasPendingWork: boolean; hasDrawableSymbols: boolean } } })._renderer;
   const pyramid = internals.style.tilePyramids.world;
@@ -53,7 +74,13 @@ async function uploadedWaterLifecycle(tileID = new OverscaledTileID(13, 0, 13, 4
   const { z, x, y } = tileID.canonical;
   const rectangle = new WebMercatorTilingScheme().tileXYToRectangle(x, y, z);
   const center = Rectangle.center(rectangle);
-  const state: RenderFrameState = { ...cameraFrame({ mode, height: 3000 }), frameNumber: 0, commandList: [], afterRender: [], passes: { render: true, pick: false } };
+  const state: RenderFrameState = {
+    ...cameraFrame({ mode, height: 3000 }),
+    frameNumber: 0,
+    commandList: [],
+    afterRender: [],
+    passes: { render: true, pick: false },
+  };
   let renderRequested = true;
   const requestRender = vi.fn(() => {
     renderRequested = true;
@@ -66,10 +93,21 @@ async function uploadedWaterLifecycle(tileID = new OverscaledTileID(13, 0, 13, 4
     preRender: new Event(),
     postRender: new Event(),
     _frameState: state,
-    globe: { show: true, tilesLoaded: true, _surface: { _tilesToRender: [{ level: z, x, y, rectangle }] } },
+    globe: {
+      show: true,
+      tilesLoaded: true,
+      _surface: {
+        _tilesToRender: [
+          { level: z, x, y, rectangle },
+        ],
+      },
+    },
   });
   const position = (height: number, longitudeOffset = 0) => {
-    state.camera.setView({ destination: Cartesian3.fromRadians(center.longitude + longitudeOffset, center.latitude, height * heightScale), orientation: { pitch: -Math.PI / 2 } });
+    state.camera.setView({
+      destination: Cartesian3.fromRadians(center.longitude + longitudeOffset, center.latitude, height * heightScale),
+      orientation: { pitch: -Math.PI / 2 },
+    });
     state.cullingVolume = state.camera.frustum.computeCullingVolume(state.camera.positionWC, state.camera.directionWC, state.camera.upWC);
   };
   position(3000);
@@ -77,15 +115,32 @@ async function uploadedWaterLifecycle(tileID = new OverscaledTileID(13, 0, 13, 4
   internals.evaluation.evaluate(styleZoom);
   const layer = internals.style.getLayer('water') as FillStyleLayer;
   layer.recalculate(new EvaluationParameters(styleZoom), []);
-  const bucket = new FillBucket({ layers: [layer], zoom: z } as never);
-  bucket.addFeature({} as never, [[new Point(0, 0), new Point(4096, 0), new Point(4096, 4096), new Point(0, 4096)]], 0, tileID, {});
+  const bucket = new FillBucket({
+    layers: [layer],
+    zoom: z,
+  } as never);
+  bucket.addFeature({} as never, [
+    [
+      new Point(0, 0),
+      new Point(4096, 0),
+      new Point(4096, 4096),
+      new Point(0, 4096),
+    ],
+  ], 0, tileID, {});
   const data = new Tile(tileID, 512);
   data.state = 'loaded';
   data.uses = 1;
   data.buckets.water = bucket;
   pyramid._activeTiles.setTile(tileID.key, data);
   const tileId = `world/${tileID.key}`;
-  buildVectorTile(internals.vector, { mode, tileId, tileID, buckets: data.buckets, styleZoom, styleRevision: internals.style.styleRevision });
+  buildVectorTile(internals.vector, {
+    mode,
+    tileId,
+    tileID,
+    buckets: data.buckets,
+    styleZoom,
+    styleRevision: internals.style.styleRevision,
+  });
   const [surface] = internals.vector.getTileCollections(tileId);
   tileset.add(surface);
   const native = Cesium as unknown as { DrawCommand: new (options: object) => NonNullable<RenderFrameState['commandList']>[number]; Pass: { OPAQUE: number } };
@@ -97,11 +152,22 @@ async function uploadedWaterLifecycle(tileID = new OverscaledTileID(13, 0, 13, 4
     expect(drawBatchForOwner(this)?.layerId, 'The only GPU boundary in this owner fixture is the real water bucket').toBe('water');
     let gpu = uploads.get(this);
     if (!gpu) {
-      const vertexArray = { numberOfAttributes: 0, getAttribute: vi.fn(), isDestroyed: () => false, destroy: vi.fn() };
+      const vertexArray = {
+        numberOfAttributes: 0,
+        getAttribute: vi.fn(),
+        isDestroyed: () => false,
+        destroy: vi.fn(),
+      };
       const command = new native.DrawCommand({ owner: this, pass: native.Pass.OPAQUE, vertexArray });
       gpu = { vertexArray, command };
       uploads.set(this, gpu);
-      Object.assign(this, { _renderContext: { vertexArray, command, destroy: vi.fn() } });
+      Object.assign(this, {
+        _renderContext: {
+          vertexArray,
+          command,
+          destroy: vi.fn(),
+        },
+      });
     }
     if (this.show) {
       (value as RenderFrameState).commandList!.push(gpu.command);
@@ -164,7 +230,13 @@ async function uploadedWaterLifecycle(tileID = new OverscaledTileID(13, 0, 13, 4
     });
     if (rendered)
       scene.postRender.raiseEvent();
-    return { rendered, cameraChanged, callbacks, requested: renderRequested, renderError };
+    return {
+      rendered,
+      cameraChanged,
+      callbacks,
+      requested: renderRequested,
+      renderError,
+    };
   };
   const renderScene = scene as typeof scene & { render: (viewports?: number) => ReturnType<typeof tick> };
   renderScene.render = tick;
@@ -265,11 +337,15 @@ describe('primitive frame lifecycle', () => {
 
   it('waits until the placement deadline, wakes Native internally, and preserves the consumed request', async () => {
     const owner = await uploadedWaterLifecycle();
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    vi.useFakeTimers({
+      toFake: ['setTimeout', 'clearTimeout'],
+    });
     let now = 0;
     const internals = (owner.tileset as unknown as { _renderer: { symbol: SymbolTileRenderer; wake: { continuePlacement: () => boolean } } })._renderer;
     vi.mocked(performance.now).mockImplementation(() => now);
-    vi.spyOn(internals.symbol, 'nextPlacementTime', 'get').mockImplementation(() => now < 300 ? 300 : undefined);
+    vi.spyOn(internals.symbol, 'nextPlacementTime', 'get').mockImplementation(() => now < 300
+      ? 300
+      : undefined);
     vi.spyOn(internals.symbol, 'hasRunnableWork', 'get').mockImplementation(() => now >= 300);
     try {
       expect(internals.wake.continuePlacement()).toBe(false);
@@ -300,12 +376,16 @@ describe('primitive frame lifecycle', () => {
 
   it('recomputes a moved placement deadline without requesting an empty frame', async () => {
     const owner = await uploadedWaterLifecycle();
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    vi.useFakeTimers({
+      toFake: ['setTimeout', 'clearTimeout'],
+    });
     let now = 0;
     let deadline = 300;
     const internals = (owner.tileset as unknown as { _renderer: { symbol: SymbolTileRenderer; wake: { continuePlacement: () => boolean } } })._renderer;
     vi.mocked(performance.now).mockImplementation(() => now);
-    vi.spyOn(internals.symbol, 'nextPlacementTime', 'get').mockImplementation(() => now < deadline ? deadline : undefined);
+    vi.spyOn(internals.symbol, 'nextPlacementTime', 'get').mockImplementation(() => now < deadline
+      ? deadline
+      : undefined);
     vi.spyOn(internals.symbol, 'hasRunnableWork', 'get').mockImplementation(() => now >= deadline);
     try {
       internals.wake.continuePlacement();
@@ -329,11 +409,15 @@ describe('primitive frame lifecycle', () => {
 
   it('cancels the owned placement wake on destroy', async () => {
     const owner = await uploadedWaterLifecycle();
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    vi.useFakeTimers({
+      toFake: ['setTimeout', 'clearTimeout'],
+    });
     let now = 0;
     const internals = (owner.tileset as unknown as { _renderer: { symbol: SymbolTileRenderer; wake: { continuePlacement: () => boolean } } })._renderer;
     vi.mocked(performance.now).mockImplementation(() => now);
-    vi.spyOn(internals.symbol, 'nextPlacementTime', 'get').mockImplementation(() => now < 300 ? 300 : undefined);
+    vi.spyOn(internals.symbol, 'nextPlacementTime', 'get').mockImplementation(() => now < 300
+      ? 300
+      : undefined);
     vi.spyOn(internals.symbol, 'hasRunnableWork', 'get').mockImplementation(() => now >= 300);
     try {
       internals.wake.continuePlacement();
@@ -520,7 +604,14 @@ describe('primitive frame lifecycle', () => {
     const primitives = new PrimitiveCollection({ destroyPrimitives: false });
     const parent = new PrimitiveCollection({ destroyPrimitives: false });
     const state = frame();
-    const scene = { primitives, mode: SceneMode.SCENE3D, preUpdate: new Event(), preRender: new Event(), postRender: new Event(), _frameState: state };
+    const scene = {
+      primitives,
+      mode: SceneMode.SCENE3D,
+      preUpdate: new Event(),
+      preRender: new Event(),
+      postRender: new Event(),
+      _frameState: state,
+    };
     state.camera._scene = scene;
     const consume = () => state.afterRender!.splice(0).map(callback => callback());
     try {
@@ -572,7 +663,10 @@ describe('primitive frame lifecycle', () => {
   });
 
   it('wakes an idle scene when first observed and after visibility changes, then stays quiet', async () => {
-    const tileset = new CesiumVectorTileset({ style: { version: 8, sources: {}, layers: [] }, show: false });
+    const tileset = new CesiumVectorTileset({
+      style: { version: 8, sources: {}, layers: [] },
+      show: false,
+    });
     const state = frame();
     const consume = () => state.afterRender!.splice(0).map(callback => callback());
     try {
@@ -603,7 +697,9 @@ describe('primitive frame lifecycle', () => {
   });
 
   it('continues asynchronous style loading through the first frame queue', async () => {
-    const tileset = new CesiumVectorTileset({ style: { version: 8, sources: {}, layers: [] } });
+    const tileset = new CesiumVectorTileset({
+      style: { version: 8, sources: {}, layers: [] },
+    });
     const state = frame();
     try {
       // Bind the callback while style loading is still pending.
@@ -643,8 +739,14 @@ describe('primitive frame lifecycle', () => {
       style: { version: 8, sources: {}, layers: [] },
       heightReference: HeightReference.CLAMP_TO_GROUND,
     });
-    const provider = { markForFrame: vi.fn(), remove: vi.fn() };
-    const replacement = { markForFrame: vi.fn(), remove: vi.fn() };
+    const provider = {
+      markForFrame: vi.fn(),
+      remove: vi.fn(),
+    };
+    const replacement = {
+      markForFrame: vi.fn(),
+      remove: vi.fn(),
+    };
     const state = frame(provider);
     try {
       tileset.update(state);
@@ -652,27 +754,56 @@ describe('primitive frame lifecycle', () => {
       const renderer = ((tileset as unknown as { _renderer: { vector: VectorTileRenderer } })._renderer).vector;
       const sceneCollections = ((tileset as unknown as { _renderer: { collections: SceneCollections } })._renderer).collections;
       const tileID = new OverscaledTileID(0, 0, 0, 0, 0);
-      const layer = new FillStyleLayer({ id: 'land', type: 'fill', source: 'land', paint: { 'fill-antialias': false } });
+      const layer = new FillStyleLayer({
+        id: 'land',
+        type: 'fill',
+        source: 'land',
+        paint: { 'fill-antialias': false },
+      });
       layer.recalculate(new EvaluationParameters(0), []);
-      const bucket = new FillBucket({ layers: [layer], zoom: 0 } as never);
-      bucket.addFeature({} as never, [[new Point(0, 0), new Point(4096, 0), new Point(4096, 4096), new Point(0, 4096)]], 0, tileID, {});
-      buildVectorTile(renderer, { tileId: `land/${tileID.key}`, buckets: { land: bucket }, tileID });
+      const bucket = new FillBucket({
+        layers: [layer],
+        zoom: 0,
+      } as never);
+      bucket.addFeature({} as never, [
+        [
+          new Point(0, 0),
+          new Point(4096, 0),
+          new Point(4096, 4096),
+          new Point(0, 4096),
+        ],
+      ], 0, tileID, {});
+      buildVectorTile(renderer, {
+        tileId: `land/${tileID.key}`,
+        buckets: { land: bucket },
+        tileID,
+      });
       const [collection] = renderer.getTileCollections(`land/${tileID.key}`);
       expect(collection).toBeInstanceOf(BufferPolygonCollection);
       expect((collection as BufferPolygonCollection).heightReference).toBe(HeightReference.CLAMP_TO_GROUND);
       sceneCollections.add(collection!);
-      renderer.markDrapedCollections(1, new Map([['land', 0]]));
+      renderer.markDrapedCollections(1, new Map([
+        ['land', 0],
+      ]));
       expect(provider.markForFrame).toHaveBeenCalledWith(collection, 1, HeightReference.CLAMP_TO_GROUND);
 
       provider.markForFrame.mockClear();
-      sceneCollections.syncDrapedVisibility(new Map([['land', false]]));
-      renderer.markDrapedCollections(2, new Map([['land', 0]]));
+      sceneCollections.syncDrapedVisibility(new Map([
+        ['land', false],
+      ]));
+      renderer.markDrapedCollections(2, new Map([
+        ['land', 0],
+      ]));
       expect(provider.markForFrame).not.toHaveBeenCalled();
       expect(provider.remove).toHaveBeenCalledWith(collection);
       // Cesium's next Native collection pass sees show, not our provider removal.
       expect(collection!.show).toBe(false);
-      sceneCollections.syncDrapedVisibility(new Map([['land', true]]));
-      renderer.markDrapedCollections(3, new Map([['land', 0]]));
+      sceneCollections.syncDrapedVisibility(new Map([
+        ['land', true],
+      ]));
+      renderer.markDrapedCollections(3, new Map([
+        ['land', 0],
+      ]));
       expect(collection!.show).toBe(true);
       expect(provider.markForFrame).toHaveBeenCalledWith(collection, 3, HeightReference.CLAMP_TO_GROUND);
 
@@ -681,7 +812,9 @@ describe('primitive frame lifecycle', () => {
       tileset.show = false;
       tileset.update(state);
       expect(provider.remove).toHaveBeenCalledWith(collection);
-      renderer.markDrapedCollections(2, new Map([['land', 0]]));
+      renderer.markDrapedCollections(2, new Map([
+        ['land', 0],
+      ]));
       expect(replacement.markForFrame).toHaveBeenCalledWith(collection, 2, HeightReference.CLAMP_TO_GROUND);
       tileset.destroy();
       expect(replacement.remove).toHaveBeenCalledWith(collection);
@@ -702,31 +835,41 @@ describe('primitive frame lifecycle', () => {
     const nativeVisible = () => Array.from({ length: root.length }, (_, index) => root.get(index)).filter(collection => collection.show);
     try {
       scene.add(old);
-      scene.syncDrapedVisibility(new Map([['land', false]]));
+      scene.syncDrapedVisibility(new Map([
+        ['land', false],
+      ]));
       expect(nativeVisible()).toEqual([]);
 
       // Repaint while hidden still owns an upload handoff.
       scene.replaceWhenReady('land/tile', old, next);
       expect(scene.hasPendingReplacement('land/tile')).toBe(true);
-      scene.syncDrapedVisibility(new Map([['land', true]]));
+      scene.syncDrapedVisibility(new Map([
+        ['land', true],
+      ]));
       expect(nativeVisible()).toEqual([old]);
       expect(next.show).toBe(false);
 
       // Coverage may be changed again after style synchronization.
       scene.setVectorVisibility(old, false);
       scene.setVectorVisibility(next, true);
-      scene.syncDrapedVisibility(new Map([['land', true]]));
+      scene.syncDrapedVisibility(new Map([
+        ['land', true],
+      ]));
       expect(nativeVisible()).toEqual([]);
       scene.setVectorVisibility(old, true);
       expect(nativeVisible()).toEqual([old]);
 
       // A hidden first upload may finish, but cannot reveal a hidden style.
-      scene.syncDrapedVisibility(new Map([['land', false]]));
+      scene.syncDrapedVisibility(new Map([
+        ['land', false],
+      ]));
       vi.spyOn(next, 'update').mockImplementation(() => {});
       scene.pumpFirstUpdates(frame(), UNBOUNDED_BUDGET);
       expect(scene.hasPendingReplacement('land/tile')).toBe(false);
       expect(nativeVisible()).toEqual([]);
-      scene.syncDrapedVisibility(new Map([['land', true]]));
+      scene.syncDrapedVisibility(new Map([
+        ['land', true],
+      ]));
       expect(nativeVisible()).toEqual([next]);
       expect(old.show).toBe(false);
     }

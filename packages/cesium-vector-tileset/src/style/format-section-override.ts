@@ -49,5 +49,7 @@ export class FormatSectionOverride<T> implements Expression {
 }
 
 export function registerFormatSectionOverrideTransfers(registry: TransferRegistry): void {
-  registry.register('FormatSectionOverride', FormatSectionOverride, { omit: ['defaultValue'] });
+  registry.register('FormatSectionOverride', FormatSectionOverride, {
+    omit: ['defaultValue'],
+  });
 }

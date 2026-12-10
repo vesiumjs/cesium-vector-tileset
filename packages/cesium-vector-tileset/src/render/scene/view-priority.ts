@@ -15,7 +15,9 @@ export function viewPriority(frame: RenderFrameState) {
   const intersection = ray && IntersectionTests.rayEllipsoid(ray, projection.ellipsoid);
   if (!ray || !intersection)
     return fallback;
-  const distance = intersection.start > 0 ? intersection.start : intersection.stop;
+  const distance = intersection.start > 0
+    ? intersection.start
+    : intersection.stop;
   const ground = Ray.getPoint(ray, distance, new Cartesian3());
   return projection.ellipsoid.cartesianToCartographic(ground) ?? fallback;
 }

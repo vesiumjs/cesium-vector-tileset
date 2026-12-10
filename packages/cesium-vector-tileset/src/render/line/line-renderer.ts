@@ -591,7 +591,9 @@ export class LineAAAppearance extends PolylineColorAppearance {
       vertexShaderSource: lineTileShader(LINE_AA_VS),
       fragmentShaderSource: lineTileShader(LINE_AA_FS),
       // Round cap/join fans mix windings with the strip; render double-sided.
-      renderState: { cull: { enabled: false } },
+      renderState: {
+        cull: { enabled: false },
+      },
     });
   }
 }
@@ -637,7 +639,9 @@ void main()
     out_FragColor = vec4(v_color.rgb, v_color.a * coverage);
 }
 `,
-      renderState: { cull: { enabled: false } },
+      renderState: {
+        cull: { enabled: false },
+      },
     });
   }
 }
@@ -656,7 +660,9 @@ export class DashLineAppearance extends PolylineMaterialAppearance {
       material: options.material,
       vertexShaderSource: lineTileShader(LINE_STRIP_VS),
       fragmentShaderSource: lineTileShader(DASH_LINE_FS),
-      renderState: { cull: { enabled: false } },
+      renderState: {
+        cull: { enabled: false },
+      },
     });
   }
 }
@@ -691,7 +697,9 @@ void main()
     out_FragColor = vec4(material.diffuse + material.emission, material.alpha * v_color.a * coverage);
 }
 `),
-      renderState: { cull: { enabled: false } },
+      renderState: {
+        cull: { enabled: false },
+      },
     });
   }
 }
@@ -708,7 +716,13 @@ function lineFeatureStyle(bucket: Bucket, featureIndex: number, layerId: string,
   }
   if (bucket instanceof FillBucket) {
     const style = fillStyleForFeature(bucket, featureIndex, layerId, zoom);
-    return { color: style.outlineColor, widthPx: style.outlineWidthPx, gapWidthPx: 0, offsetPx: 0, blurPx: 0 };
+    return {
+      color: style.outlineColor,
+      widthPx: style.outlineWidthPx,
+      gapWidthPx: 0,
+      offsetPx: 0,
+      blurPx: 0,
+    };
   }
   throw new TypeError(`linePrimitives reference a non-line bucket for layer ${layerId}`);
 }
@@ -723,25 +737,44 @@ function lineGeometryOptions(bucket: Bucket | undefined, layerId: string, featur
     return undefined;
   const joinCap = bucket instanceof LineBucket
     ? bucket.featureLineJoinCaps[featureIndex] ?? bucket.lineJoinCap
-    : { join: 'miter', cap: 'butt', miterLimit: 2, roundLimit: 1.05 };
+    : {
+        join: 'miter',
+        cap: 'butt',
+        miterLimit: 2,
+        roundLimit: 1.05,
+      };
   if (bucket instanceof LineBucket && dashed) {
     if (!dash)
       throw new Error('A line atlas is required to render dash layers');
     const rows = resolveRows(bucket, featureIndex, layerId, dash.rows, dash.material.atlas);
     if (!rows)
       return undefined;
-    return { ...joinCap, widthPx: 255, dashFrom: rows.from, dashTo: rows.to };
+    return {
+      ...joinCap,
+      widthPx: 255,
+      dashFrom: rows.from,
+      dashTo: rows.to,
+    };
   }
-  return { ...joinCap, widthPx: bucket instanceof LineBucket ? 255 : 1 };
+  return {
+    ...joinCap,
+    widthPx: bucket instanceof LineBucket
+      ? 255
+      : 1,
+  };
 }
 
 function lineGeometryKey(bucket: Bucket | undefined, layerId: string, featureIndex: number, dash: LineDashResources | undefined, dashed: boolean, resolveRows: typeof dashRowsForFeature): string {
   const options = lineGeometryOptions(bucket, layerId, featureIndex, dash, dashed, resolveRows);
-  return options ? lineLayoutKey(options) : 'omitted';
+  return options
+    ? lineLayoutKey(options)
+    : 'omitted';
 }
 
 function lineLayout(bucket: Bucket | undefined, featureIndex: number): Pick<LineGeometryOptions, 'join' | 'cap' | 'miterLimit' | 'roundLimit'> | undefined {
-  return bucket instanceof LineBucket ? bucket.featureLineJoinCaps[featureIndex] ?? bucket.lineJoinCap : undefined;
+  return bucket instanceof LineBucket
+    ? bucket.featureLineJoinCaps[featureIndex] ?? bucket.lineJoinCap
+    : undefined;
 }
 
 /**
@@ -858,7 +891,9 @@ function* compileLineBuild(state: LineBuildState, sources: LinePrimitiveSourceLi
   for (const [layerId, layerSources] of byLayer) {
     const bucket = state.buckets[layerId];
     const dashed = bucket instanceof LineBucket && isDashStyleLayer(layerFor(bucket, layerId));
-    const family = bucket instanceof LineBucket ? families.get(bucket) : undefined;
+    const family = bucket instanceof LineBucket
+      ? families.get(bucket)
+      : undefined;
     const layer: LineBuildState['byLayer'][number] = {
       layerId,
       sources: layerSources,
@@ -866,7 +901,9 @@ function* compileLineBuild(state: LineBuildState, sources: LinePrimitiveSourceLi
       geometryInputs: [],
       paintMode: linePaintMode(bucket, layerId),
       zoomDependent: linePaintUsesZoom(bucket, layerId),
-      familyRoot: family && family.length > 1 ? family[0] : undefined,
+      familyRoot: family && family.length > 1
+        ? family[0]
+        : undefined,
     };
     state.byLayer.push(layer);
     for (const source of layerSources) {
@@ -886,7 +923,9 @@ function* compileLineBuild(state: LineBuildState, sources: LinePrimitiveSourceLi
         positions: source.positions,
         tilePositions: source.tilePositions,
         featureIndex: source.featureIndex,
-        layout: layout ? { ...layout } : undefined,
+        layout: layout
+          ? { ...layout }
+          : undefined,
         key: lineGeometryKey(bucket, layerId, source.featureIndex, state.dash, dashed, dashRowsForFeature),
       });
       if (++pendingWork === bookkeepingQuantum) {
@@ -977,7 +1016,9 @@ function* lineChunks(instances: GeometryInstance[], planar: boolean): Generator<
       }
       vertices += count;
     }
-    yield offset === 0 && end === instances.length ? instances : instances.slice(offset, end);
+    yield offset === 0 && end === instances.length
+      ? instances
+      : instances.slice(offset, end);
     offset = end;
   }
 }
@@ -1003,7 +1044,9 @@ export function* linePages(instances: GeometryInstance[]): Generator<GeometryIns
       records += count;
       end++;
     }
-    yield offset === 0 && end === instances.length ? instances : instances.slice(offset, end);
+    yield offset === 0 && end === instances.length
+      ? instances
+      : instances.slice(offset, end);
     offset = end;
   }
 }
@@ -1037,8 +1080,22 @@ function linePaintKinds(bucket: Bucket | undefined, layerId: string): Array<stri
     _transitionablePaint?: { _values?: Record<string, { value?: { expression?: { kind?: string } } }> };
   } | undefined)?._transitionablePaint?._values;
   const properties = bucket instanceof LineBucket
-    ? ['line-width', 'line-gap-width', 'line-offset', 'line-blur', 'line-color', 'line-opacity', 'line-layer-opacity']
-    : ['fill-outline-color', 'fill-color', 'fill-opacity', 'fill-layer-opacity', 'fill-antialias'];
+    ? [
+        'line-width',
+        'line-gap-width',
+        'line-offset',
+        'line-blur',
+        'line-color',
+        'line-opacity',
+        'line-layer-opacity',
+      ]
+    : [
+        'fill-outline-color',
+        'fill-color',
+        'fill-opacity',
+        'fill-layer-opacity',
+        'fill-antialias',
+      ];
   return properties.map(property => values?.[property]?.value?.expression?.kind);
 }
 
@@ -1051,10 +1108,19 @@ function linePaintMode(bucket: Bucket | undefined, layerId: string): 'uniform' |
     return 'uniform';
   }
   const properties = bucket instanceof LineBucket
-    ? ['line-width', 'line-gap-width', 'line-offset', 'line-blur', 'line-color', 'line-opacity']
+    ? [
+        'line-width',
+        'line-gap-width',
+        'line-offset',
+        'line-blur',
+        'line-color',
+        'line-opacity',
+      ]
     : ['fill-outline-color', 'fill-color', 'fill-opacity'];
   const configuration = bucket.programConfigurations.get(layerId);
-  return properties.some(property => !!configuration.getAttributeArray(property)) ? 'instance' : 'uniform';
+  return properties.some(property => !!configuration.getAttributeArray(property))
+    ? 'instance'
+    : 'uniform';
 }
 
 function lineWidth(width: number): number {
@@ -1091,7 +1157,12 @@ function* assembleLineCollection(state: LineBuildState): Generator<void> {
       fillOwners.push({ layerId: layer.layerId, paint: primitive });
       primitive.updateCameraPaint(layerFor(state.buckets[layer.layerId], layer.layerId) as FillStyleLayer, state.zoom);
       registerLinePaint(primitive, linePaintUniforms(state.clip));
-      const batch: Extract<DrawBatch, { kind: 'fill-outline' }> = { layerId: layer.layerId, tileId: state.tileId, kind: 'fill-outline', explicit: hasExplicitFillOutline(layerFor(state.buckets[layer.layerId], layer.layerId)) };
+      const batch: Extract<DrawBatch, { kind: 'fill-outline' }> = {
+        layerId: layer.layerId,
+        tileId: state.tileId,
+        kind: 'fill-outline',
+        explicit: hasExplicitFillOutline(layerFor(state.buckets[layer.layerId], layer.layerId)),
+      };
       lineGroups.set(primitive, {
         kind: 'outline',
         batch,
@@ -1103,7 +1174,9 @@ function* assembleLineCollection(state: LineBuildState): Generator<void> {
       collection.add(primitive);
       yield;
     }
-    for (const instances of state.buckets[layer.layerId] instanceof LineBucket ? linePages(layer.instances ?? []) : lineChunks(layer.instances ?? [], state.planar)) {
+    for (const instances of state.buckets[layer.layerId] instanceof LineBucket
+      ? linePages(layer.instances ?? [])
+      : lineChunks(layer.instances ?? [], state.planar)) {
       if (layer.familyRoot) {
         const layers = state.byLayer
           .filter(candidate => candidate.familyRoot === layer.layerId)
@@ -1133,13 +1206,19 @@ function* assembleLineCollection(state: LineBuildState): Generator<void> {
         continue;
       }
       const primitive = new GeometryPrimitive({
-        allowPicking: state.picking.enabled(state.buckets[layer.layerId] instanceof FillBucket ? 'fill' : 'line'),
+        allowPicking: state.picking.enabled(state.buckets[layer.layerId] instanceof FillBucket
+          ? 'fill'
+          : 'line'),
         geometryInstances: instances,
         appearance: layer.dash
           ? new DashLineAppearance({ material: state.dash!.material.material, translucent: true })
           : translucentLineAppearance,
       }, 'line', lineAppearanceForMode);
-      registerDrawBatch(primitive, { layerId: layer.layerId, tileId: state.tileId, kind: layer.dash ? 'dash' : 'line' });
+      registerDrawBatch(primitive, {
+        layerId: layer.layerId,
+        tileId: state.tileId,
+        kind: layer.dash ? 'dash' : 'line',
+      });
       const first = instances[0].id as LineInstanceId;
       const bucket = state.buckets[layer.layerId];
       const style = layer.paintMode === 'uniform' && bucket
@@ -1147,7 +1226,9 @@ function* assembleLineCollection(state: LineBuildState): Generator<void> {
         : undefined;
       const uniforms = linePaintUniforms(
         state.clip,
-        style ? lineWidth(style.widthPx) : 1,
+        style
+          ? lineWidth(style.widthPx)
+          : 1,
         style?.color,
         state.zoom,
       );
@@ -1177,7 +1258,12 @@ function* assembleLineCollection(state: LineBuildState): Generator<void> {
     }
     yield;
   }
-  lineGeometryInputs.set(collection, state.byLayer.map(({ layerId, dash, sources, geometryInputs }) => ({ layerId, dash, sources, geometryInputs })));
+  lineGeometryInputs.set(collection, state.byLayer.map(({ layerId, dash, sources, geometryInputs }) => ({
+    layerId,
+    dash,
+    sources,
+    geometryInputs,
+  })));
   state.geometryCache = undefined;
 }
 
@@ -1199,7 +1285,9 @@ function* appendFillOutlineInstances(
   const count = strip.length / 3;
   if (count < 2)
     return;
-  const indices = count < 65536 ? new Uint16Array((count - 1) * 2) : new Uint32Array((count - 1) * 2);
+  const indices = count < 65536
+    ? new Uint16Array((count - 1) * 2)
+    : new Uint32Array((count - 1) * 2);
   for (let i = 0; i < count - 1; i++) {
     indices[i * 2] = i;
     indices[i * 2 + 1] = i + 1;
@@ -1232,7 +1320,11 @@ function* appendFillOutlineInstances(
     },
     attributes: {
       color: ColorGeometryInstanceAttribute.fromColor(style.outlineColor),
-      ...(picking.enabled('fill') ? { show: new ShowGeometryInstanceAttribute(true) } : {}),
+      ...(picking.enabled('fill')
+        ? {
+            show: new ShowGeometryInstanceAttribute(true),
+          }
+        : {}),
     },
   }));
 }
@@ -1261,7 +1353,9 @@ function* appendLineLayerInstances(
   if (!(bucket instanceof LineBucket) && !(bucket instanceof FillBucket)) {
     return;
   }
-  const style = paintMode === 'instance' ? lineFeatureStyle(bucket, source.featureIndex, layerId, zoom) : undefined;
+  const style = paintMode === 'instance'
+    ? lineFeatureStyle(bucket, source.featureIndex, layerId, zoom)
+    : undefined;
   if (style && bucket instanceof LineBucket)
     cameraPaint.set(source.featureIndex, freezeLineFeaturePaint(bucket, layerId, [source.featureIndex]).get(source.featureIndex)!);
   // Keep zero paint: camera zoom and transitions can reveal the same strip.
@@ -1276,7 +1370,9 @@ function* appendLineLayerInstances(
     ? restorePreparedLineGeometry(source.prepared)
     : yield* geometryCache.compile(source, options, planar);
   if (geometry) {
-    const miterLimit = Math.fround(options.join === 'bevel' ? 1.05 : options.miterLimit);
+    const miterLimit = Math.fround(options.join === 'bevel'
+      ? 1.05
+      : options.miterLimit);
     instances.push(new GeometryInstance({
       geometry,
       id: {
@@ -1285,17 +1381,32 @@ function* appendLineLayerInstances(
         layerId,
         featureIndex: source.featureIndex,
         generationId,
-        ...(picking.enabled(bucket instanceof FillBucket ? 'fill' : 'line')
+        ...(picking.enabled(bucket instanceof FillBucket
+          ? 'fill'
+          : 'line')
           ? picking.feature(layerFor(bucket, layerId), featureIndex, source.featureIndex)
           : {}),
       },
       attributes: {
-        ...(picking.enabled(bucket instanceof FillBucket ? 'fill' : 'line') ? { show: new ShowGeometryInstanceAttribute(true) } : {}),
+        ...(picking.enabled(bucket instanceof FillBucket
+          ? 'fill'
+          : 'line')
+          ? {
+              show: new ShowGeometryInstanceAttribute(true),
+            }
+          : {}),
         color: ColorGeometryInstanceAttribute.fromColor(style ? style.color : CesiumColor.WHITE),
         lineWidth: new GeometryInstanceAttribute({
           componentDatatype: ComponentDatatype.FLOAT,
           componentsPerAttribute: 4,
-          value: style ? [lineWidth(style.widthPx), style.gapWidthPx, style.offsetPx, style.blurPx] : [1, 0, 0, 0],
+          value: style
+            ? [
+                lineWidth(style.widthPx),
+                style.gapWidthPx,
+                style.offsetPx,
+                style.blurPx,
+              ]
+            : [1, 0, 0, 0],
         }),
         lineMiterLimit: new GeometryInstanceAttribute({
           componentDatatype: ComponentDatatype.FLOAT,
@@ -1317,19 +1428,34 @@ function lineValidationDependencies(bucket: Bucket | undefined, layerId: string,
     return [bucket];
   const layer = layerFor(bucket, layerId);
   const configuration = bucket.programConfigurations.get(layerId);
-  const dependencies: unknown[] = [bucket, layer, layer.paintRevision, bucket.programConfigurations, bucket.programConfigurations.paintRevision, configuration];
+  const dependencies: unknown[] = [
+    bucket,
+    layer,
+    layer.paintRevision,
+    bucket.programConfigurations,
+    bucket.programConfigurations.paintRevision,
+    configuration,
+  ];
   if (dashed) {
     const array = configuration.getAttributeArray('line-dasharray');
     const constant = constantValue(layer, 'line-dasharray') as number[] | { from?: number[]; to?: number[] } | undefined;
-    const from = Array.isArray(constant) ? constant : constant?.from;
-    const to = Array.isArray(constant) ? constant : constant?.to;
+    const from = Array.isArray(constant)
+      ? constant
+      : constant?.from;
+    const to = Array.isArray(constant)
+      ? constant
+      : constant?.to;
     // Worker rows are normally replaced as one payload; their values remain
     // part of the proof so a row edited in place cannot reuse stale geometry.
     const rows = dash?.rows;
-    const rowValues = rows ? Object.entries(rows).map(([key, row]) => `${key}:${row.dasharray.join(',')}`).join('|') : undefined;
+    const rowValues = rows
+      ? Object.entries(rows).map(([key, row]) => `${key}:${row.dasharray.join(',')}`).join('|')
+      : undefined;
     // Worker row keys and values do not read the atlas. Appending an unrelated
     // texture row only invalidates the constant branch that looks rows up there.
-    const atlasRevision = array && rows ? undefined : dash?.material.atlas.revision;
+    const atlasRevision = array && rows
+      ? undefined
+      : dash?.material.atlas.revision;
     dependencies.push(array, array?.arrayBuffer, array?.length, array?.bytesPerElement, from?.join(','), to?.join(','), dash?.material, dash?.material.atlas, atlasRevision, rows, rowValues);
   }
   return dependencies;
@@ -1413,7 +1539,9 @@ export function canUpdateLinePaint(collection: PrimitiveCollection, buckets: { [
     const child = collection.get(index);
     const layers = child instanceof LineFamilyChunk
       ? lineFamilies.get(child)
-      : [lineGroups.get(child as Primitive)];
+      : [
+          lineGroups.get(child as Primitive),
+        ];
     if (!layers) {
       return false;
     }
@@ -1425,7 +1553,9 @@ export function canUpdateLinePaint(collection: PrimitiveCollection, buckets: { [
         continue;
       }
       const kinds = linePaintKinds(buckets[layer.layerId], layer.layerId);
-      const mode = kinds.some(kind => kind === 'source' || kind === 'composite') ? 'instance' : 'uniform';
+      const mode = kinds.some(kind => kind === 'source' || kind === 'composite')
+        ? 'instance'
+        : 'uniform';
       if (layer.paintMode !== mode) {
         return false;
       }
@@ -1458,7 +1588,12 @@ export function captureUniformLinePaint(collection: PrimitiveCollection, buckets
         appliedZoom = zoom;
         for (const [index, id] of group.instanceIds.entries()) {
           const style = committed!.get(id.featureIndex)!(zoom);
-          const value = [lineWidth(style.widthPx), style.gapWidthPx, style.offsetPx, style.blurPx];
+          const value = [
+            lineWidth(style.widthPx),
+            style.gapWidthPx,
+            style.offsetPx,
+            style.blurPx,
+          ];
           if (child.ready) {
             const attributes = child.getGeometryInstanceAttributes(id);
             attributes.lineWidth = value;
@@ -1577,7 +1712,12 @@ export function updateLinePaint(
       }
       const attributes = primitive.getGeometryInstanceAttributes(id);
       if (group.kind === 'line') {
-        const next = [lineWidth(style.widthPx), style.gapWidthPx, style.offsetPx, style.blurPx].map(Math.fround);
+        const next = [
+          lineWidth(style.widthPx),
+          style.gapWidthPx,
+          style.offsetPx,
+          style.blurPx,
+        ].map(Math.fround);
         if (next.some((value, index) => attributes.lineWidth[index] !== value)) {
           attributes.lineWidth = next;
         }

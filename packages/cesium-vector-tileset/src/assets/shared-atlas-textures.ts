@@ -36,7 +36,9 @@ const ContextLimits = (cesium as unknown as CesiumRuntime).ContextLimits;
  */
 function borrowedTexture(texture: SharedTexture): SharedTexture {
   return Object.create(texture, {
-    destroy: { value: (): void => {} },
+    destroy: {
+      value: (): void => {},
+    },
   }) as SharedTexture;
 }
 
@@ -54,7 +56,12 @@ export interface AtlasRectLike {
 export function atlasLayoutKey(positions: Record<string, AtlasRectLike>): string {
   return JSON.stringify(Object.keys(positions).sort().map((name) => {
     const position = positions[name];
-    return [name, position.tlbr, position.pixelRatio, position.version ?? 0];
+    return [
+      name,
+      position.tlbr,
+      position.pixelRatio,
+      position.version ?? 0,
+    ];
   }));
 }
 
@@ -112,7 +119,16 @@ export class SharedAtlasTextures {
   canvas(key: string, width: number, height: number, create: () => AtlasCanvas): AtlasCanvas {
     let record = this._records.get(key);
     if (!record) {
-      record = { source: { type: 'canvas', canvas: create() }, width, height, refs: 0, pending: new Set() };
+      record = {
+        source: {
+          type: 'canvas',
+          canvas: create(),
+        },
+        width,
+        height,
+        refs: 0,
+        pending: new Set(),
+      };
       this._records.set(key, record);
     }
     if (record.source.type !== 'canvas')

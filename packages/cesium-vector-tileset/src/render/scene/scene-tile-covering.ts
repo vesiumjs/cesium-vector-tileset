@@ -58,7 +58,9 @@ function loadedChildCovering(ancestor: OverscaledTileID, loaded: readonly Oversc
   // Canonical footprints are dyadic. Count each branch once, including
   // mixed depths and overscaled generations sharing a canonical footprint.
   const coverage = children.reduce((area, id) => area + 4 ** (ancestor.canonical.z - id.canonical.z), 0);
-  return coverage === 1 ? children : undefined;
+  return coverage === 1
+    ? children
+    : undefined;
 }
 
 /** Observes the complete 2D camera and rendered 3D globe for source coverage. */
@@ -89,7 +91,9 @@ export class SceneTileCovering {
 
   private _observedTiles = new Set<string>();
 
-  private _renderedGlobe: GlobeLike = { _surface: { _tilesToRender: [] } };
+  private _renderedGlobe: GlobeLike = {
+    _surface: { _tilesToRender: [] },
+  };
 
   private _revision = 0;
 
@@ -140,7 +144,9 @@ export class SceneTileCovering {
           this._deferredPyramids.clear();
         }
         const frame = scene._frameState;
-        this._cameraPose = frame ? cameraPoseForFrame(frame, this._cameraCoverings, scene.mode) : undefined;
+        this._cameraPose = frame
+          ? cameraPoseForFrame(frame, this._cameraCoverings, scene.mode)
+          : undefined;
         this._cameraFrame = frame && scene.mode !== undefined
           ? captureCameraForFrame(frame, this._cameraCoverings, scene.mode)
           : undefined;
@@ -148,11 +154,15 @@ export class SceneTileCovering {
       this._removePostRender = scene?.postRender?.addEventListener(() => {
         if (scene.mode === this._mode && (scene.mode === SceneMode.SCENE3D || scene.mode === SceneMode.COLUMBUS_VIEW)) {
           const frame = scene._frameState;
-          this._cameraPose = frame ? cameraPoseForFrame(frame, this._cameraCoverings, scene.mode) : this._cameraPose;
+          this._cameraPose = frame
+            ? cameraPoseForFrame(frame, this._cameraCoverings, scene.mode)
+            : this._cameraPose;
           const becameReady = !this._globeReady;
           const deferred = this._deferredCovering;
           this._deferredCovering = false;
-          const pending = this._deferredPyramids.size ? [...this._deferredPyramids] : undefined;
+          const pending = this._deferredPyramids.size
+            ? [...this._deferredPyramids]
+            : undefined;
           this._deferredPyramids.clear();
           const changed = this._captureGlobe();
           this._globeReady = true;
@@ -244,7 +254,9 @@ export class SceneTileCovering {
             minZoom,
             zoom.zoom,
             lod,
-            frameState.cullingVolume ? id => this._isVisible(id, frameState) : undefined,
+            frameState.cullingVolume
+              ? id => this._isVisible(id, frameState)
+              : undefined,
           );
       // Retain only Globe-authorized requests across unconfirmed poses.
       // Loaded refinements are rechecked below, never promoted into requests.
@@ -291,7 +303,9 @@ export class SceneTileCovering {
         }
       }
       selected.sort(compareTileId);
-      tileIds = cached && sameTileIDs(cached.tileIds, selected) ? cached.tileIds : selected;
+      tileIds = cached && sameTileIDs(cached.tileIds, selected)
+        ? cached.tileIds
+        : selected;
     }
     // A new pose alone needs no confirmation frame when the primary IDs
     // already sampled this Globe at its desired source zoom. Unknown or
@@ -393,7 +407,9 @@ export class SceneTileCovering {
     this._cameraCoverings = new WeakMap();
     this._observedGlobe = undefined;
     this._observedTiles.clear();
-    this._renderedGlobe = { _surface: { _tilesToRender: [] } };
+    this._renderedGlobe = {
+      _surface: { _tilesToRender: [] },
+    };
     this._globeCoverings = new WeakMap();
     this._tileBounds = new WeakMap();
     this._projectedTileBounds = new WeakMap();
@@ -425,7 +441,9 @@ export class SceneTileCovering {
       rectangle: Object.freeze({ ...tile.rectangle }),
     }));
     this._renderedGlobe = Object.freeze({
-      _surface: Object.freeze({ _tilesToRender: Object.freeze(snapshot) }),
+      _surface: Object.freeze({
+        _tilesToRender: Object.freeze(snapshot),
+      }),
     });
     this._revision++;
     return true;

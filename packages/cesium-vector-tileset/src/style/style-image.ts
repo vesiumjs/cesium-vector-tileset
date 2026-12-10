@@ -51,7 +51,7 @@ export const TextFit = {
   proportional: 'proportional',
 } as const;
 
-export type TextFit = (typeof TextFit)[keyof typeof TextFit];
+export type TextFitValue = (typeof TextFit)[keyof typeof TextFit];
 
 /**
  * The style's image metadata
@@ -80,11 +80,11 @@ export interface StyleImageMetadata {
   /**
    * If `icon-text-fit` is used in a layer with this image, this option defines constraints on the horizontal scaling of the image.
    */
-  textFitWidth?: TextFit;
+  textFitWidth?: TextFitValue;
   /**
    * If `icon-text-fit` is used in a layer with this image, this option defines constraints on the vertical scaling of the image.
    */
-  textFitHeight?: TextFit;
+  textFitHeight?: TextFitValue;
 }
 
 /**

@@ -114,7 +114,9 @@ export class RasterTextures {
         // explicit upload; a sealed generation can share a subsequently resized canvas.
         const width = image.videoWidth ?? image.naturalWidth ?? image.width;
         const height = image.videoHeight ?? image.naturalHeight ?? image.height;
-        const pixelFormat = source.type === 'bytes' ? source.pixelFormat : cesium.PixelFormat.RGBA;
+        const pixelFormat = source.type === 'bytes'
+          ? source.pixelFormat
+          : cesium.PixelFormat.RGBA;
         if (!retained.texture || retained.texture.width !== width || retained.texture.height !== height
           || retained.pixelFormat !== pixelFormat) {
           const nearest = resampling === 'nearest';
@@ -131,7 +133,11 @@ export class RasterTextures {
           });
           retained.texture?.destroy();
           retained.texture = texture;
-          retained.sampler = Object.create(texture, { destroy: { value: (): void => {} } }) as RasterTextureSampler;
+          retained.sampler = Object.create(texture, {
+            destroy: {
+              value: (): void => {},
+            },
+          }) as RasterTextureSampler;
           retained.context = context;
           retained.pixelFormat = pixelFormat;
         }

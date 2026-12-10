@@ -333,7 +333,9 @@ export class ImageSource extends Evented<SourceEventType> implements Source {
     return {
       type: 'image',
       coordinates: this.coordinates,
-      ...(this.url !== undefined ? { url: this.url } : {}),
+      ...(this.url !== undefined
+        ? { url: this.url }
+        : {}),
     };
   }
 

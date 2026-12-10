@@ -13,7 +13,11 @@ test('line gap, offset and blur reach the actual framebuffer', async ({ page, re
   await page.goto(`${renderUrl}/e2e/fixtures/line-perspective-fixture.html`);
   await expect.poll(() => page.evaluate(() => window.linePerspective?.ready()), { timeout: 90_000 }).toBe(true);
   const captures = [];
-  for (const paint of [{ gap: 8, offset: 0, blur: 0 }, { gap: 0, offset: 12, blur: 0 }, { gap: 0, offset: 0, blur: 4 }]) {
+  for (const paint of [
+    { gap: 8, offset: 0, blur: 0 },
+    { gap: 0, offset: 12, blur: 0 },
+    { gap: 0, offset: 0, blur: 4 },
+  ]) {
     await page.evaluate(paint => window.linePerspective.setLinePaint(paint), paint);
     await expect.poll(() => page.evaluate(() => window.linePerspective.ready()), { timeout: 60_000 }).toBe(true);
     captures.push({ paint, capture: await page.evaluate(() => window.linePerspective.capture()) });
@@ -67,7 +71,11 @@ test('ground line width matches actual MapLibre through near and far perspective
     assert.ok(Math.abs(capture.camera.fov - capture.camera.nativeFov) < 1e-6);
     assert.ok(Math.abs(capture.camera.pitch - capture.camera.nativePitch) < 1e-6);
     for (const line of capture.lines) {
-      for (const [native, reference] of [[line.center, line.expected], [line.start, line.referenceStart], [line.end, line.referenceEnd]])
+      for (const [native, reference] of [
+        [line.center, line.expected],
+        [line.start, line.referenceStart],
+        [line.end, line.referenceEnd],
+      ])
         assert.ok(Math.hypot(native.x - reference.x, native.y - reference.y) < 0.2, `${line.id}: same-view projection mismatch`);
       assert.ok(line.native.maximum > 0.7 && line.reference.maximum > 0.7, `${line.id}: line must actually draw`);
       assert.ok(line.center.x > 35 && line.center.x < capture.viewport.native[2] - 35 && line.center.y > 35 && line.center.y < capture.viewport.native[3] - 35, `${line.id}: profile must remain in viewport`);
@@ -82,7 +90,16 @@ test('ground line width matches actual MapLibre through near and far perspective
   const comparisons = captures.slice(1).flatMap(capture => ['east', 'north'].map((direction) => {
     const near = capture.lines.find(line => line.direction === direction && line.depth === 0)!;
     const far = capture.lines.find(line => line.direction === direction && line.depth === 2)!;
-    return { pitch: capture.camera.pitch, direction, nativeRatio: far.native.alphaWidth / near.native.alphaWidth, referenceRatio: far.reference.alphaWidth / near.reference.alphaWidth, widths: { native: [near.native.alphaWidth, far.native.alphaWidth], reference: [near.reference.alphaWidth, far.reference.alphaWidth] } };
+    return {
+      pitch: capture.camera.pitch,
+      direction,
+      nativeRatio: far.native.alphaWidth / near.native.alphaWidth,
+      referenceRatio: far.reference.alphaWidth / near.reference.alphaWidth,
+      widths: {
+        native: [near.native.alphaWidth, far.native.alphaWidth],
+        reference: [near.reference.alphaWidth, far.reference.alphaWidth],
+      },
+    };
   }));
   for (const comparison of comparisons)
     assert.ok(comparison.referenceRatio < 0.75, `reference must exhibit actual perspective: ${JSON.stringify(comparison)}`);
@@ -106,7 +123,9 @@ test('fill outlines retain tile boundary pixels and match MapLibre under tilt', 
     await page.evaluate(pitch => window.linePerspective.setPitch(pitch), pitch);
     await expect.poll(() => page.evaluate(() => window.linePerspective.ready()), { timeout: 60_000 }).toBe(true);
     captures.push(await page.evaluate(() => window.linePerspective.capture()));
-    await page.screenshot({ path: testInfo.outputPath(`fill-outline-pitch-${pitch}.png`) });
+    await page.screenshot({
+      path: testInfo.outputPath(`fill-outline-pitch-${pitch}.png`),
+    });
   }
   await writeFile(testInfo.outputPath('fill-outline-profiles.json'), JSON.stringify({ pageErrors, captures }, null, 2));
   assert.deepEqual(pageErrors, []);

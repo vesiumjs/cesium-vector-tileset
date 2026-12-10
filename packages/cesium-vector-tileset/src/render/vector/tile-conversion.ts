@@ -67,12 +67,19 @@ export interface TileRenderResult {
 }
 
 function toColor(r: number, g: number, b: number, a: number): Color {
-  const clamp = (value: number): number => Math.max(0, Math.min(1, Number.isFinite(value) ? value : 0));
+  const clamp = (value: number): number => Math.max(0, Math.min(1, Number.isFinite(value)
+    ? value
+    : 0));
   return new Color(clamp(r), clamp(g), clamp(b), clamp(a));
 }
 
 function pickObject(tileId: string, layerId: string, featureIndex: number, generationId: number): TilePickObject {
-  return { tileId, layerId, featureIndex, generationId };
+  return {
+    tileId,
+    layerId,
+    featureIndex,
+    generationId,
+  };
 }
 
 /**
@@ -125,7 +132,12 @@ export function beginTileConversion(
   picking = new FeaturePicking(),
   featureIndex?: FeatureIndex,
 ): TileConversionState {
-  const result: TileRenderResult = { polygons: [], points: [], linePrimitives: [], layerIds: [] };
+  const result: TileRenderResult = {
+    polygons: [],
+    points: [],
+    linePrimitives: [],
+    layerIds: [],
+  };
   // A worker bucket can be shared by several style-layer ids. Build the
   // reverse index once instead of searching the complete bucket map for every
   // family. With many shared families the old Object.keys(...).filter(...)
@@ -146,7 +158,9 @@ export function beginTileConversion(
   }
 
   const families: ConvertFamily[] = [];
-  const canonicalZoom = 'canonical' in tileID ? tileID.canonical.z : tileID.z;
+  const canonicalZoom = 'canonical' in tileID
+    ? tileID.canonical.z
+    : tileID.z;
   for (const [bucket, renderLayerIds] of bucketLayers) {
     // Hidden/pattern-only bucket families must not pay the ECEF conversion and
     // tessellation cost just to be discarded below.
@@ -180,7 +194,9 @@ export function beginTileConversion(
       bucket,
       renderLayerIds,
       branch,
-      tileId: sourceId ? `${sourceId}/${tileID.key}` : tileID.key,
+      tileId: sourceId
+        ? `${sourceId}/${tileID.key}`
+        : tileID.key,
       // Geometry conversion is independent of the family member's paint. Keep
       // one ECEF extraction per bucket and reuse it for every mapped layer.
       // The worker precomputes extraction when it parses the tile. Look up
@@ -189,7 +205,20 @@ export function beginTileConversion(
     });
   }
   families.sort((a, b) => Number(b.branch === 'fill') - Number(a.branch === 'fill'));
-  return { families, familyIndex: 0, layerIndex: 0, primIndex: 0, tileID, styleZoom, mode, draped, generationId, picking, featureIndex, result };
+  return {
+    families,
+    familyIndex: 0,
+    layerIndex: 0,
+    primIndex: 0,
+    tileID,
+    styleZoom,
+    mode,
+    draped,
+    generationId,
+    picking,
+    featureIndex,
+    result,
+  };
 }
 
 /**
@@ -218,7 +247,9 @@ export function advanceTileConversion(state: TileConversionState, budget: Budget
     }
     const layerId = family.renderLayerIds[state.layerIndex];
     const prims = convertFamilyPrims(state, family);
-    const outlineBucket = family.branch === 'fill' && family.bucket instanceof FillBucket ? family.bucket : undefined;
+    const outlineBucket = family.branch === 'fill' && family.bucket instanceof FillBucket
+      ? family.bucket
+      : undefined;
     if (state.primIndex >= prims.length + (outlineBucket?.polygons.length ?? 0)) {
       state.layerIndex++;
       state.primIndex = 0;
@@ -228,7 +259,9 @@ export function advanceTileConversion(state: TileConversionState, budget: Budget
     // Keep their traversal in this family's existing cooperative cursor.
     state.featureWork ??= outlineBucket && state.primIndex >= prims.length
       ? convertFillOutline(state, outlineBucket, layerId, state.primIndex - prims.length, prims.length)
-      : convertOneFeature(state, family, layerId, Array.isArray(prims) ? prims[state.primIndex] : prims.get(state.primIndex));
+      : convertOneFeature(state, family, layerId, Array.isArray(prims)
+          ? prims[state.primIndex]
+          : prims.get(state.primIndex));
     let work = state.featureWork.next();
     while (!work.done) {
       if (budget.exhausted)
@@ -251,7 +284,9 @@ function convertFamilyPrims(
     return family.fill ??= bucket instanceof FillBucket
       ? state.draped
         ? fillBucketPrimitives(bucket, state.tileID, state.mode, 'drape')
-        : ((state.mode !== undefined && state.mode !== SCENE3D && state.mode !== MORPHING ? family.workerGeometry?.fillPlanar : family.workerGeometry?.fill)
+        : ((state.mode !== undefined && state.mode !== SCENE3D && state.mode !== MORPHING
+            ? family.workerGeometry?.fillPlanar
+            : family.workerGeometry?.fill)
           ?? projectFillGeometry(fillBucketPrimitives(bucket, state.tileID, state.mode)))
       : projectFillGeometry([]);
   }
@@ -315,7 +350,9 @@ function* convertOneFeature(
       featureIndex: primitive.featureIndex,
       positions: primitive.positions,
       tilePositions: primitive.tilePositions,
-      prepared: state.mode === SCENE3D ? primitive.prepared : undefined,
+      prepared: state.mode === SCENE3D
+        ? primitive.prepared
+        : undefined,
     });
   }
   else if (family.branch === 'circle' && bucket instanceof CircleBucket) {
@@ -348,8 +385,12 @@ function* convertFillOutline(
   primitiveCount: number,
 ): Generator<void, number> {
   const polygon = bucket.polygons[polygonIndex];
-  const canonical = 'canonical' in state.tileID ? state.tileID.canonical : state.tileID;
-  const subdivision = state.mode === undefined ? 1 : surfaceGranularity('fill', canonical.z, state.mode);
+  const canonical = 'canonical' in state.tileID
+    ? state.tileID.canonical
+    : state.tileID;
+  const subdivision = state.mode === undefined
+    ? 1
+    : surfaceGranularity('fill', canonical.z, state.mode);
   let end = polygonIndex + 1;
   if (subdivision === 1) {
     while (end < bucket.polygons.length && bucket.polygons[end].polygonGroupId === polygon.polygonGroupId)
@@ -361,7 +402,12 @@ function* convertFillOutline(
       // Closed source rings already carry their final closing sample.
       if (path.positions.length < 6)
         continue;
-      state.result.linePrimitives.push({ layerId, featureIndex: polygon.featureIndex, positions: path.positions, tilePositions: path.tilePositions });
+      state.result.linePrimitives.push({
+        layerId,
+        featureIndex: polygon.featureIndex,
+        positions: path.positions,
+        tilePositions: path.tilePositions,
+      });
       yield;
     }
   }

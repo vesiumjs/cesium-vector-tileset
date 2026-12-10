@@ -4,7 +4,13 @@ import { Cartesian4, ComponentDatatype, GeometryAttribute } from 'cesium';
 type Appearance = NonNullable<NonNullable<ConstructorParameters<typeof Primitive>[0]>['appearance']> & { uniforms?: Record<string, unknown> };
 
 function positionShader(source: string, morph: boolean, lanes: number): string {
-  const names = ['position2DHigh', 'position2DLow', ...(morph ? ['a_positionHigh', 'a_positionLow'] : [])];
+  const names = [
+    'position2DHigh',
+    'position2DLow',
+    ...(morph
+      ? ['a_positionHigh', 'a_positionLow']
+      : []),
+  ];
   for (const name of names) {
     const declaration = `in vec3 ${name};`;
     if (source.split(declaration).length !== 2)
@@ -61,10 +67,18 @@ ${source.replace(main, match => `${match}\n${positions}\n`)}`;
 export function packSurfacePositions(geometries: Geometry[], appearance: Appearance, morph: boolean): Appearance {
   if (!appearance)
     throw new TypeError('surface positions require an appearance');
-  const names = ['position2DHigh', 'position2DLow', ...(morph ? ['position3DHigh', 'position3DLow'] : [])];
+  const names = [
+    'position2DHigh',
+    'position2DLow',
+    ...(morph
+      ? ['position3DHigh', 'position3DLow']
+      : []),
+  ];
   const inputs = geometries.map(geometry => names.map((name, track) => {
     const values = (geometry.attributes as Geometry['attributes'] & Record<string, GeometryAttribute>)[name].values as Float32Array;
-    return track % 2 ? new Uint32Array(values.buffer, values.byteOffset, values.length) : values;
+    return track % 2
+      ? new Uint32Array(values.buffer, values.byteOffset, values.length)
+      : values;
   }));
   const descriptors: Cartesian4[] = [];
   let bits = 0;
@@ -91,13 +105,17 @@ export function packSurfacePositions(geometries: Geometry[], appearance: Appeara
         }
       }
       const width = 32 - Math.clz32(difference);
-      const prefix = seed & (width === 32 ? 0 : -1 << width);
+      const prefix = seed & (width === 32
+        ? 0
+        : -1 << width);
       descriptors.push(new Cartesian4(bits, width, prefix & 0xFFFF, prefix >>> 16));
       bits += width;
     }
   }
   const bytes = Math.ceil(bits / 8);
-  const components = Array.from({ length: Math.ceil(bytes / 4) }, (_, lane) => Math.min(4, bytes - lane * 4));
+  const components = Array.from({
+    length: Math.ceil(bytes / 4),
+  }, (_, lane) => Math.min(4, bytes - lane * 4));
   for (const [geometryIndex, geometry] of geometries.entries()) {
     const attributes = geometry.attributes as Geometry['attributes'] & Record<string, GeometryAttribute>;
     const count = attributes.batchId.values.length;
@@ -108,10 +126,14 @@ export function packSurfacePositions(geometries: Geometry[], appearance: Appeara
       const track = Math.floor(field / 3);
       const axis = field % 3;
       const values = inputs[geometryIndex][track];
-      const mask = descriptor.y === 32 ? 0xFFFFFFFF : 2 ** descriptor.y - 1;
+      const mask = descriptor.y === 32
+        ? 0xFFFFFFFF
+        : 2 ** descriptor.y - 1;
       for (let vertex = 0; vertex < count; vertex++) {
         const value = values[vertex * 3 + axis];
-        let word = ((track % 2 ? value : value / 65536) & mask) >>> 0;
+        let word = ((track % 2
+          ? value
+          : value / 65536) & mask) >>> 0;
         let bit = descriptor.x;
         let remaining = descriptor.y;
         while (remaining > 0) {
@@ -126,7 +148,12 @@ export function packSurfacePositions(geometries: Geometry[], appearance: Appeara
         }
       }
     }
-    for (const name of ['position2DHigh', 'position2DLow', 'position3DHigh', 'position3DLow'])
+    for (const name of [
+      'position2DHigh',
+      'position2DLow',
+      'position3DHigh',
+      'position3DLow',
+    ])
       delete attributes[name];
     for (const [lane, values] of streams.entries()) {
       attributes[`a_surface${lane}`] = new GeometryAttribute({
@@ -141,6 +168,11 @@ export function packSurfacePositions(geometries: Geometry[], appearance: Appeara
   return Object.create(Object.getPrototypeOf(appearance), {
     ...Object.getOwnPropertyDescriptors(appearance),
     vertexShaderSource: { value: shader, configurable: true },
-    uniforms: { value: { ...appearance.uniforms, surface_words: descriptors }, writable: true, configurable: true, enumerable: true },
+    uniforms: {
+      value: { ...appearance.uniforms, surface_words: descriptors },
+      writable: true,
+      configurable: true,
+      enumerable: true,
+    },
   }) as Appearance;
 }

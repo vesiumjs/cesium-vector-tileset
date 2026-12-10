@@ -74,7 +74,9 @@ export function retainedStyleForBatch(batch: DrawBatch | undefined, style: Retai
   if (!style || !batch)
     return undefined;
   const sourceId = batch.sourceId ?? batch.tileId?.slice(0, batch.tileId.lastIndexOf('/'));
-  return sourceId !== undefined && style.retained.has(sourceId) ? style : undefined;
+  return sourceId !== undefined && style.retained.has(sourceId)
+    ? style
+    : undefined;
 }
 
 export function registerLinePaint(owner: object, uniforms: LinePaintUniforms, extent?: UniformLineExtent): void {

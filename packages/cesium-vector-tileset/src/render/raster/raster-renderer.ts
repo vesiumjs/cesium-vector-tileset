@@ -272,13 +272,17 @@ function spinWeights(angle: number): Cartesian3 {
 }
 
 function saturationFactor(saturation: number): number {
-  return saturation > 0 ? 1 - 1 / (1.001 - saturation) : -saturation;
+  return saturation > 0
+    ? 1 - 1 / (1.001 - saturation)
+    : -saturation;
 }
 
 const imageDataCanvasCache = new WeakMap<ImageData, HTMLCanvasElement | OffscreenCanvas>();
 
 function contrastFactor(contrast: number): number {
-  return contrast > 0 ? 1 / (1 - contrast) : 1 + contrast;
+  return contrast > 0
+    ? 1 / (1 - contrast)
+    : 1 + contrast;
 }
 
 function imageDataToCanvas(image: ImageData): HTMLCanvasElement | OffscreenCanvas {
@@ -448,7 +452,9 @@ function buildRasterPrimitive(
   const primitive = new Primitive({
     geometryInstances: new GeometryInstance({
       geometry: rasterGeometry(tileID, tileCoordinates, flippedWindingOrder, mode),
-      id: picking.enabled('raster') ? picking.raster(layer) : undefined,
+      id: picking.enabled('raster')
+        ? picking.raster(layer)
+        : undefined,
     }),
     appearance: rasterAppearance(material),
     allowPicking: picking.enabled('raster'),
@@ -521,7 +527,9 @@ export class RasterTileRenderer {
   }
 
   get tileIds(): ReadonlyArray<string> {
-    return this._tileIdsCache ??= [...this._tiles.keys()];
+    return this._tileIdsCache ??= [
+      ...this._tiles.keys(),
+    ];
   }
 
   /** Collect deleted empty parents after scene handoff releases have finished. */
@@ -599,7 +607,9 @@ export class RasterTileRenderer {
     const entries = this._tiles.get(tileId);
     if (entries) {
       for (const entry of entries) {
-        const primitive = entry.type === 'static' ? entry.primitive : entry.batch.primitive;
+        const primitive = entry.type === 'static'
+          ? entry.primitive
+          : entry.batch.primitive;
         if (primitive && predicate(primitive))
           return true;
       }
@@ -619,7 +629,9 @@ export class RasterTileRenderer {
     const parents = new Map<Primitive, PrimitiveCollection>();
     const painted = new Set<RasterPrimitiveEntry>();
     for (const entry of entries) {
-      const owner = entry.type === 'static' ? entry : entry.batch;
+      const owner = entry.type === 'static'
+        ? entry
+        : entry.batch;
       if (owner.primitive) {
         parents.set(owner.primitive, owner.collection);
         if (owner.primitive.show && (entry.type === 'static' || entry.show.value[0] !== 0))
@@ -634,7 +646,9 @@ export class RasterTileRenderer {
       parents,
       get visible() {
         return entries.some((entry) => {
-          const primitive = entry.type === 'static' ? entry.primitive : entry.batch.primitive;
+          const primitive = entry.type === 'static'
+            ? entry.primitive
+            : entry.batch.primitive;
           return primitive && !primitive.isDestroyed() && primitive.show
             && (entry.type === 'static' || entry.show.value[0] !== 0);
         });
@@ -659,7 +673,11 @@ export class RasterTileRenderer {
           }
           else {
             entry.collection.remove(entry.primitive);
-            destroyRasterResources({ removed: [entry.primitive], added: [], removedMaterials: [entry.material] });
+            destroyRasterResources({
+              removed: [entry.primitive],
+              added: [],
+              removedMaterials: [entry.material],
+            });
           }
         }
       },
@@ -732,7 +750,9 @@ export class RasterTileRenderer {
     const sameTile = existing
       && existing.length === layers.length
       && existing.every((entry, index) => entry.layerId === layers[index]?.id
-        && (entry.type === 'dynamic' ? dynamic && entry.batch.sourceIdentity === image : !dynamic && entry.sourceIdentity === image)
+        && (entry.type === 'dynamic'
+          ? dynamic && entry.batch.sourceIdentity === image
+          : !dynamic && entry.sourceIdentity === image)
         && entry.geometryKey === geometryKey && entry.source === source);
     if (sameTile) {
       return { removed: [], added, removedMaterials: [] };
@@ -814,7 +834,13 @@ export class RasterTileRenderer {
       this._tiles.set(tileId, entries);
       this._tileIdsCache = undefined;
     }
-    return { ...removed, tileId, added, retained, parents: new Map(entries.map(entry => [entry.primitive, entry.collection])) };
+    return {
+      ...removed,
+      tileId,
+      added,
+      retained,
+      parents: new Map(entries.map(entry => [entry.primitive, entry.collection])),
+    };
   }
 
   /**
@@ -877,7 +903,9 @@ export class RasterTileRenderer {
         source,
         batch,
         // Native instance attributes need a stable id even without picking.
-        instanceId: this._picking.enabled('raster') ? this._picking.raster(layer) : {},
+        instanceId: this._picking.enabled('raster')
+          ? this._picking.raster(layer)
+          : {},
         show: new ShowGeometryInstanceAttribute(true),
         layerId: layer.id,
         tileId,
@@ -934,7 +962,12 @@ export class RasterTileRenderer {
    * @internal
    */
   private _rebuildDynamicBatch(batch: DynamicRasterBatch): RasterTileUpdate {
-    const update: RasterTileUpdate = { removed: [], added: [], removedMaterials: [], fading: false };
+    const update: RasterTileUpdate = {
+      removed: [],
+      added: [],
+      removedMaterials: [],
+      fading: false,
+    };
     const previous = batch.primitive;
     if (batch.primitive) {
       batch.collection.remove(batch.primitive);
@@ -954,7 +987,9 @@ export class RasterTileRenderer {
       return update;
     }
 
-    const entries = [...batch.entries.values()];
+    const entries = [
+      ...batch.entries.values(),
+    ];
     const style = rasterStyle(batch.layer);
     const material = rasterMaterial(this._textures, batch, batch.image, style);
     const geometryInstances = entries.map(entry => new GeometryInstance({
@@ -986,8 +1021,16 @@ export class RasterTileRenderer {
     batch.resampling = style.resampling;
     batch.styleKey = rasterStyleKey(style);
     update.added.push(primitive);
-    if (previous)
-      update.replacedOwners = [{ previous, next: primitive, parent: batch.collection, tileIds: new Set(batch.entries.keys()) }];
+    if (previous) {
+      update.replacedOwners = [
+        {
+          previous,
+          next: primitive,
+          parent: batch.collection,
+          tileIds: new Set(batch.entries.keys()),
+        },
+      ];
+    }
     return update;
   }
 
@@ -1121,7 +1164,9 @@ export class RasterTileRenderer {
         refreshVideo(entry);
         if (frameOf && frame?.source !== entry.source)
           continue;
-        const material = entry.type === 'static' ? entry.material : entry.batch.material;
+        const material = entry.type === 'static'
+          ? entry.material
+          : entry.batch.material;
         const target = fade?.opacity ?? 1;
         if (material && material.uniforms.u_fade !== target) {
           material.uniforms.u_fade = target;
@@ -1130,7 +1175,9 @@ export class RasterTileRenderer {
       if (!styleChanged || !entries.every(entry => entry.type === 'static'))
         continue;
 
-      const styles = entries.map(entry => shouldUpdateLayer(entry.layerId) ? rasterStyle(entry.layer) : undefined);
+      const styles = entries.map(entry => shouldUpdateLayer(entry.layerId)
+        ? rasterStyle(entry.layer)
+        : undefined);
       if (styles.some((style, index) => style !== undefined && style.resampling !== entries[index].resampling)) {
         rebuildTiles.set(tileId, entries);
         continue;
@@ -1162,12 +1209,21 @@ export class RasterTileRenderer {
     }
     this._updateCrossfades(frameOf);
     this._lastStyleRevision = styleRevision;
-    return { removed, added, removedMaterials, fading, replacedOwners, textureChanged };
+    return {
+      removed,
+      added,
+      removedMaterials,
+      fading,
+      replacedOwners,
+      textureChanged,
+    };
   }
 
   /** Bind only this source/style's actual scene-ready generation snapshots. */
   private _updateCrossfades(frameOf?: (tileId: string) => RasterFrame | undefined): void {
-    const entries = [...this._tiles.values()].flat().filter((entry): entry is StaticRasterEntry => entry.type === 'static');
+    const entries = [
+      ...this._tiles.values(),
+    ].flat().filter((entry): entry is StaticRasterEntry => entry.type === 'static');
     const current = entries.filter(entry => !frameOf || frameOf(entry.tileId)?.source === entry.source);
     for (const entry of entries) {
       const frame = frameOf?.(entry.tileId);
@@ -1219,9 +1275,15 @@ export class RasterTileRenderer {
       first.mode,
     );
     return {
-      removed: [...removed.removed, ...replacement.removed],
+      removed: [
+        ...removed.removed,
+        ...replacement.removed,
+      ],
       added: replacement.added,
-      removedMaterials: [...removed.removedMaterials, ...replacement.removedMaterials],
+      removedMaterials: [
+        ...removed.removedMaterials,
+        ...replacement.removedMaterials,
+      ],
     };
   }
 
@@ -1229,7 +1291,9 @@ export class RasterTileRenderer {
     for (const retained of this._retained)
       retained.release();
     const result: RasterTileUpdate = { removed: [], added: [], removedMaterials: [] };
-    for (const tileId of [...this._tiles.keys()]) {
+    for (const tileId of [
+      ...this._tiles.keys(),
+    ]) {
       const update = this.removeTile(tileId);
       result.removed.push(...update.removed);
       result.removedMaterials.push(...update.removedMaterials);

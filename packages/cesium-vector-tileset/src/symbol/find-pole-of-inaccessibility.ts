@@ -126,7 +126,9 @@ function pointToPolygonDist(p: Point, polygon: Point[][]) {
     }
   }
 
-  return (inside ? 1 : -1) * Math.sqrt(minDistSq);
+  return (inside
+    ? 1
+    : -1) * Math.sqrt(minDistSq);
 }
 
 // get polygon centroid

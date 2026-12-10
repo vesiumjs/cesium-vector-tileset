@@ -129,7 +129,9 @@ export class VectorTileRenderer {
 
   constructor(pixelRatio = 1, dashAtlas?: DashAtlas, picking = new FeaturePicking()) {
     this._pixelRatio = pixelRatio;
-    this.dashMaterial = dashAtlas ? new DashMaterial(dashAtlas) : undefined;
+    this.dashMaterial = dashAtlas
+      ? new DashMaterial(dashAtlas)
+      : undefined;
     this._builder = new VectorTileBuilder(() => ({
       pixelRatio: this._pixelRatio,
       heightReference: this._heightReference,
@@ -247,7 +249,10 @@ export class VectorTileRenderer {
       // Native discovers collections before our update. Its persistent Map
       // keeps first-insertion order, so marking existing keys cannot repair
       // order after a hidden layer or a replacement becomes visible again.
-      for (const collection of new Set([...this._drapeOrder, ...owned])) {
+      for (const collection of new Set([
+        ...this._drapeOrder,
+        ...owned,
+      ])) {
         provider.remove(collection);
       }
       this._drapeOrder = ordered;
@@ -320,14 +325,18 @@ export class VectorTileRenderer {
     const collections = new Map<string, VectorCollection>();
     for (const [tileId, record] of this._records) {
       for (const [kind, collection] of record.collections) {
-        collections.set(record.collections.size === 1 ? tileId : `${tileId}:${kind}`, collection);
+        collections.set(record.collections.size === 1
+          ? tileId
+          : `${tileId}:${kind}`, collection);
       }
     }
     return collections;
   }
 
   get tileIds(): ReadonlyArray<string> {
-    return [...this._records.keys()];
+    return [
+      ...this._records.keys(),
+    ];
   }
 
   /** Live/retired tile and collection counts for diagnostics. */
@@ -345,7 +354,11 @@ export class VectorTileRenderer {
 
   /** Every collection cached by {@link retireTile}, for teardown. */
   get retiredCollections(): ReadonlyArray<VectorCollection> {
-    return [...this._retired.values()].flatMap(entry => [...entry.collections.values()]);
+    return [
+      ...this._retired.values(),
+    ].flatMap(entry => [
+      ...entry.collections.values(),
+    ]);
   }
 
   /**
@@ -389,7 +402,11 @@ export class VectorTileRenderer {
   /** Return every Cesium collection currently owned by a tile. */
   getTileCollections(tileId: string): VectorCollection[] {
     const record = this._records.get(tileId);
-    return record ? [...record.collections.values()] : [];
+    return record
+      ? [
+          ...record.collections.values(),
+        ]
+      : [];
   }
 
   /** Query live owners without copying the publication/retirement snapshot. */
@@ -441,7 +458,9 @@ export class VectorTileRenderer {
       skipLayerIds,
       // Partial surfaces do not own unfinished lines. Complete records also
       // retain hidden line sources for later paint changes.
-      linePrimitives: state.phase === 'done' || entries.some(([kind]) => kind === 'lines') ? result!.linePrimitives : [],
+      linePrimitives: state.phase === 'done' || entries.some(([kind]) => kind === 'lines')
+        ? result!.linePrimitives
+        : [],
       dashRows: state.dashRows,
       collections: new Map(entries.map(([kind, collection]) => [kind, collection])),
       standard: state.standard,
@@ -514,7 +533,16 @@ export class VectorTileRenderer {
    */
   tileBuildLayers(tileId: string): { generationId: number; layerIds: readonly string[]; skipLayerIds: ReadonlySet<string> | undefined; complete: boolean; mode: SceneMode; frozen: boolean } | undefined {
     const record = this._records.get(tileId) ?? this._retired.get(tileId);
-    return record ? { generationId: record.generationId, layerIds: record.layerIds, skipLayerIds: record.skipLayerIds, complete: record.complete, mode: record.mode, frozen: record.paint.frozen } : undefined;
+    return record
+      ? {
+          generationId: record.generationId,
+          layerIds: record.layerIds,
+          skipLayerIds: record.skipLayerIds,
+          complete: record.complete,
+          mode: record.mode,
+          frozen: record.paint.frozen,
+        }
+      : undefined;
   }
 
   /**
@@ -530,7 +558,9 @@ export class VectorTileRenderer {
     isExcluded: (layerId: string) => boolean,
   ): Array<{ tileId: string; collections: VectorCollection[] }> {
     const evicted: Array<{ tileId: string; collections: VectorCollection[] }> = [];
-    for (const [tileId, entry] of [...this._retired.entries()]) {
+    for (const [tileId, entry] of [
+      ...this._retired.entries(),
+    ]) {
       const skip = entry.skipLayerIds;
       const stale = entry.layerIds.some(layerId => flippedLayerIds.has(layerId) && !skip?.has(layerId) && !isExcluded(layerId));
       if (!stale) {
@@ -622,7 +652,9 @@ export class VectorTileRenderer {
     if (!record.complete || record.mode !== mode || record.paint.frozen) {
       for (const collection of record.collections.values())
         this._holdCollection(collection);
-      return [...record.collections.values()];
+      return [
+        ...record.collections.values(),
+      ];
     }
     // A replaced same-key entry is gone for good; the pool returns it for
     // release along with any capacity evictions.
@@ -685,7 +717,9 @@ export class VectorTileRenderer {
   /** Submit current paint for the owner about to upload or become visible. */
   refreshCollectionPaint(collection: object, frame: VectorPaintFrame): VectorPaintPreparation {
     const tileId = this._tileForCollection.get(collection);
-    const record = tileId === undefined ? undefined : this._records.get(tileId);
+    const record = tileId === undefined
+      ? undefined
+      : this._records.get(tileId);
     if (record && tileId !== undefined) {
       for (const current of record.collections.values()) {
         if (current === collection)
@@ -706,7 +740,9 @@ export class VectorTileRenderer {
     }
     for (const collection of entry.collections.values())
       this._holdCollection(collection);
-    return [...entry.collections.values()];
+    return [
+      ...entry.collections.values(),
+    ];
   }
 
   /**

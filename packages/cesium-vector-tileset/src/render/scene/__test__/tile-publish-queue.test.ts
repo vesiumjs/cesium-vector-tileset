@@ -40,13 +40,34 @@ import { TilePublishQueue } from '../tile-publish-queue';
 import { TileResidency } from '../tile-residency';
 
 const budget = { exhausted: false };
-const minimumBudget = () => ({ exhausted: true, takeMinimumProgress: vi.fn().mockReturnValueOnce(true).mockReturnValue(false) });
+function minimumBudget() {
+  return {
+    exhausted: true,
+    takeMinimumProgress: vi.fn().mockReturnValueOnce(true).mockReturnValue(false),
+  };
+}
 
 function fixture(publish?: (result: TilePublishResult) => void) {
-  const land = new FillStyleLayer({ id: 'land', type: 'fill', source: 'source', paint: { 'fill-antialias': false } });
-  const hatch = new FillStyleLayer({ id: 'hatch', type: 'fill', source: 'source', minzoom: 1, paint: { 'fill-pattern': 'hatch' } });
+  const land = new FillStyleLayer({
+    id: 'land',
+    type: 'fill',
+    source: 'source',
+    paint: { 'fill-antialias': false },
+  });
+  const hatch = new FillStyleLayer({
+    id: 'hatch',
+    type: 'fill',
+    source: 'source',
+    minzoom: 1,
+    paint: { 'fill-pattern': 'hatch' },
+  });
   const labels = new SymbolStyleLayer({ id: 'labels', type: 'symbol', source: 'source' }, {});
-  const detail = new SymbolStyleLayer({ id: 'detail', type: 'symbol', source: 'source', minzoom: 1 }, {});
+  const detail = new SymbolStyleLayer({
+    id: 'detail',
+    type: 'symbol',
+    source: 'source',
+    minzoom: 1,
+  }, {});
   const layers = new Map<string, StyleLayer>([land, hatch, labels, detail].map(layer => [layer.id, layer]));
   const tileID = new OverscaledTileID(0, 0, 0, 0, 0);
   const tile = new Tile(tileID, 512);
@@ -54,11 +75,24 @@ function fixture(publish?: (result: TilePublishResult) => void) {
   for (const layer of layers.values()) {
     layer.recalculate(new EvaluationParameters(0), []);
     if (layer.type === 'symbol') {
-      tile.buckets[layer.id] = new SymbolBucket({ layers: [layer as SymbolStyleLayer], zoom: 0 } as never);
+      tile.buckets[layer.id] = new SymbolBucket({
+        layers: [layer as SymbolStyleLayer],
+        zoom: 0,
+      } as never);
     }
     else {
-      const bucket = new FillBucket({ layers: [layer as FillStyleLayer], zoom: 0 } as never);
-      bucket.addFeature({} as never, [[new Point(0, 0), new Point(4096, 0), new Point(4096, 4096), new Point(0, 4096)]], 0, tileID, {});
+      const bucket = new FillBucket({
+        layers: [layer as FillStyleLayer],
+        zoom: 0,
+      } as never);
+      bucket.addFeature({} as never, [
+        [
+          new Point(0, 0),
+          new Point(4096, 0),
+          new Point(4096, 4096),
+          new Point(0, 4096),
+        ],
+      ], 0, tileID, {});
       tile.buckets[layer.id] = bucket;
     }
   }
@@ -68,14 +102,24 @@ function fixture(publish?: (result: TilePublishResult) => void) {
     styleRevision: 0,
     renderRevision: 0,
     getLayer: (id: string) => layers.get(id),
-    getLayerOrder: () => [...layers.keys()],
+    getLayerOrder: () => [
+      ...layers.keys(),
+    ],
     getRenderTransitionFlags: vi.fn(() => ({ any: false })),
   };
-  const inputs = { lightRevision: 0, mode: SceneMode.SCENE3D, layerOrder: new Map([...layers.keys()].map((id, index) => [id, index])) };
+  const inputs = {
+    lightRevision: 0,
+    mode: SceneMode.SCENE3D,
+    layerOrder: new Map([
+      ...layers.keys(),
+    ].map((id, index) => [id, index])),
+  };
   const requestRender = vi.fn();
   const vector = new VectorTileRenderer(1);
   const beginVector = vi.spyOn(vector, 'beginTileBuild');
-  const oldSymbols = [new PrimitiveCollection()];
+  const oldSymbols = [
+    new PrimitiveCollection(),
+  ];
   const symbol = {
     // Keep a real publish job in its independent symbol stage. Geometry
     // extraction is controlled here; vector conversion remains real.
@@ -91,7 +135,10 @@ function fixture(publish?: (result: TilePublishResult) => void) {
     getTileCollections: vi.fn<SymbolTileRenderer['getTileCollections']>(() => oldSymbols),
   };
   const pattern = new PatternTileRenderer();
-  vi.spyOn(pattern, 'beginPatternBuild').mockReturnValue({ status: 'complete', update: { removed: [], added: [], removedMaterials: [] } });
+  vi.spyOn(pattern, 'beginPatternBuild').mockReturnValue({
+    status: 'complete',
+    update: { removed: [], added: [], removedMaterials: [] },
+  });
   const published: TilePublishResult[] = [];
   const queue = new TilePublishQueue({
     vector,
@@ -103,8 +150,12 @@ function fixture(publish?: (result: TilePublishResult) => void) {
     lightRevision: () => inputs.lightRevision,
     sceneMode: () => inputs.mode,
     layerOrder: () => inputs.layerOrder,
-    symbolLayers: () => [...layers.values()].filter(layer => layer.type === 'symbol' && !layer.isHidden(style.z)),
-    patternLayers: () => [...layers.values()].filter(layer => isPatternStyleLayer(layer) && !layer.isHidden(style.z)),
+    symbolLayers: () => [
+      ...layers.values(),
+    ].filter(layer => layer.type === 'symbol' && !layer.isHidden(style.z)),
+    patternLayers: () => [
+      ...layers.values(),
+    ].filter(layer => isPatternStyleLayer(layer) && !layer.isHidden(style.z)),
     rasterLayers: () => [],
     rasterSource: () => ({ identity: {}, dynamic: false }),
     isRenderable: () => true,
@@ -117,13 +168,30 @@ function fixture(publish?: (result: TilePublishResult) => void) {
   } as unknown as TilePublishOptions);
   const close = () => {
     queue.clear();
-    for (const collection of [...vector.collections.values(), ...oldSymbols]) {
+    for (const collection of [
+      ...vector.collections.values(),
+      ...oldSymbols,
+    ]) {
       if (!collection.isDestroyed())
         collection.destroy();
     }
     vector.removeAll();
   };
-  return { queue, tile, style, layers, inputs, requestRender, vector, beginVector, symbol, published, oldSymbols, pattern, close };
+  return {
+    queue,
+    tile,
+    style,
+    layers,
+    inputs,
+    requestRender,
+    vector,
+    beginVector,
+    symbol,
+    published,
+    oldSymbols,
+    pattern,
+    close,
+  };
 }
 
 function vectorFixture(publish?: (result: TilePublishResult) => void) {
@@ -166,18 +234,37 @@ function nativeSymbols(state: ReturnType<typeof fixture>) {
     sdf: false,
     overlapMode: 'never',
     ignorePlacement: false,
-    instances: [{ vertexStart: 0, vertexCount: 4, minX: -2, minY: -2, maxX: 2, maxY: 2 }],
+    instances: [
+      {
+        vertexStart: 0,
+        vertexCount: 4,
+        minX: -2,
+        minY: -2,
+        maxX: 2,
+        maxY: 2,
+      },
+    ],
   };
   state.symbol.beginBuild.mockImplementation((input) => {
     const build = beginSymbolBuild({ ...input, layers: [] }, undefined, undefined);
-    const batch = { icon: geometry, pairs: [{ text: -1, icon: 0 }] };
+    const batch = {
+      icon: geometry,
+      pairs: [
+        { text: -1, icon: 0 },
+      ],
+    };
     build.batches.push(batch);
     build.layerIds.push('labels');
     build.halves.push(...buildSymbolHalves({
       tileId: build.input.tileId,
       layerId: 'labels',
       geometry: batch,
-      iconAtlas: { image: document.createElement('canvas'), width: 1, height: 1, shareKey: 'prepared-icons' },
+      iconAtlas: {
+        image: document.createElement('canvas'),
+        width: 1,
+        height: 1,
+        shareKey: 'prepared-icons',
+      },
       textColor: Color.WHITE,
       iconColor: Color.WHITE,
       pixelRatio: 1,
@@ -197,13 +284,55 @@ afterEach(() => vi.unstubAllGlobals());
 
 async function loadTransferredVectors(state: ReturnType<typeof vectorFixture>, points = false, surface = false): Promise<void> {
   const specifications: LayerSpecification[] = [
-    { id: 'roads', type: 'line', source: 'source', filter: ['==', ['geometry-type'], 'LineString'], paint: { 'line-width': 4, 'line-color': '#123456' } },
-    { id: 'buildings', type: 'fill-extrusion', source: 'source', filter: ['==', ['geometry-type'], 'Polygon'], paint: { 'fill-extrusion-height': 100, 'fill-extrusion-color': '#ffffff' } },
+    {
+      id: 'roads',
+      type: 'line',
+      source: 'source',
+      filter: [
+        '==',
+        ['geometry-type'],
+        'LineString',
+      ],
+      paint: { 'line-width': 4, 'line-color': '#123456' },
+    },
+    {
+      id: 'buildings',
+      type: 'fill-extrusion',
+      source: 'source',
+      filter: [
+        '==',
+        ['geometry-type'],
+        'Polygon',
+      ],
+      paint: { 'fill-extrusion-height': 100, 'fill-extrusion-color': '#ffffff' },
+    },
   ];
-  if (surface)
-    specifications.push({ id: 'land', type: 'fill', source: 'source', filter: ['==', ['get', 'surface'], true], paint: { 'fill-antialias': false, 'fill-color': '#123456' } });
-  if (points)
-    specifications.push({ id: 'points', type: 'circle', source: 'source', filter: ['==', ['geometry-type'], 'Point'], paint: { 'circle-radius': 6, 'circle-color': '#123456' } });
+  if (surface) {
+    specifications.push({
+      id: 'land',
+      type: 'fill',
+      source: 'source',
+      filter: [
+        '==',
+        ['get', 'surface'],
+        true,
+      ],
+      paint: { 'fill-antialias': false, 'fill-color': '#123456' },
+    });
+  }
+  if (points) {
+    specifications.push({
+      id: 'points',
+      type: 'circle',
+      source: 'source',
+      filter: [
+        '==',
+        ['geometry-type'],
+        'Point',
+      ],
+      paint: { 'circle-radius': 6, 'circle-color': '#123456' },
+    });
+  }
   const index = new StyleLayerIndex(specifications);
   state.layers.clear();
   state.inputs.layerOrder.clear();
@@ -213,26 +342,84 @@ async function loadTransferredVectors(state: ReturnType<typeof vectorFixture>, p
     state.layers.set(layer.id, layer);
     state.inputs.layerOrder.set(layer.id, position);
   }
-  const workerSource = new GeoJSONWorkerSource({ sendAsync: vi.fn().mockResolvedValue({}) } as unknown as WorkerMessageSender, index, []);
+  const workerSource = new GeoJSONWorkerSource({
+    sendAsync: vi.fn().mockResolvedValue({}),
+  } as unknown as WorkerMessageSender, index, []);
   const data: FeatureCollection = {
     type: 'FeatureCollection',
     features: [
-      { type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: [[-10, 20], [-8, 21], [-7, 20]] } },
+      {
+        type: 'Feature',
+        properties: {},
+        geometry: {
+          type: 'LineString',
+          coordinates: [
+            [-10, 20],
+            [-8, 21],
+            [-7, 20],
+          ],
+        },
+      },
       ...Array.from({ length: 64 }, (_, featureIndex) => {
         const x = featureIndex / 10;
-        return { type: 'Feature' as const, properties: { surface: featureIndex === 0 }, geometry: { type: 'Polygon' as const, coordinates: [[[x, 10], [x + 0.05, 10], [x + 0.05, 10.05], [x, 10.05], [x, 10]]] } };
+        return {
+          type: 'Feature' as const,
+          properties: { surface: featureIndex === 0 },
+          geometry: {
+            type: 'Polygon' as const,
+            coordinates: [
+              [
+                [x, 10],
+                [x + 0.05, 10],
+                [x + 0.05, 10.05],
+                [x, 10.05],
+                [x, 10],
+              ],
+            ],
+          },
+        };
       }),
-      ...(points ? [{ type: 'Feature' as const, properties: {}, geometry: { type: 'Point' as const, coordinates: [-8, 21] } }] : []),
+      ...(points
+        ? [
+            {
+              type: 'Feature' as const,
+              properties: {},
+              geometry: {
+                type: 'Point' as const,
+                coordinates: [-8, 21],
+              },
+            },
+          ]
+        : []),
     ],
   };
-  await workerSource.loadData({ type: 'geojson', source: 'source', data, geojsonVtOptions: { extent: 8192, tolerance: 0 } });
-  const parameters: WorkerTileParameters = { uid: 'early-lines', type: 'geojson', source: 'source', tileID: state.tile.tileID, zoom: 0, tileSize: 512, pixelRatio: 1, promoteId: undefined, request: { url: '' }, encoding: 'mvt' };
+  await workerSource.loadData({
+    type: 'geojson',
+    source: 'source',
+    data,
+    geojsonVtOptions: { extent: 8192, tolerance: 0 },
+  });
+  const parameters: WorkerTileParameters = {
+    uid: 'early-lines',
+    type: 'geojson',
+    source: 'source',
+    tileID: state.tile.tileID,
+    zoom: 0,
+    tileSize: 512,
+    pixelRatio: 1,
+    promoteId: undefined,
+    request: { url: '' },
+    encoding: 'mvt',
+  };
   const parsed = await workerSource.loadTile(parameters) as WorkerTileWithData;
   projectWorkerBuckets(parsed.buckets, state.tile.tileID);
   const transfers: Transferable[] = [];
   const serialized = createTileTransferRegistry().serialize(parsed, transfers);
   const restored = createTileTransferRegistry().deserialize(structuredClone(serialized, { transfer: transfers })) as WorkerTileWithData;
-  state.tile.loadVectorData(restored, { hasLayer: (id: string) => state.layers.has(id), getLayer: (id: string) => state.layers.get(id) } as unknown as Style);
+  state.tile.loadVectorData(restored, {
+    hasLayer: (id: string) => state.layers.has(id),
+    getLayer: (id: string) => state.layers.get(id),
+  } as unknown as Style);
   expect(state.tile.buckets.roads).toBeInstanceOf(LineBucket);
   const buildings = state.tile.buckets.buildings as FillExtrusionBucket;
   expect(buildings).toBeInstanceOf(FillExtrusionBucket);
@@ -249,7 +436,12 @@ function advanceToLines(state: ReturnType<typeof vectorFixture>) {
   const lines = publication.addedVector.find(collection => collection instanceof PrimitiveCollection
     && collection.length > 0 && collection.get(0) instanceof GeometryPrimitive) as PrimitiveCollection;
   expect(lines).toBeInstanceOf(PrimitiveCollection);
-  return { build, publication, lines, owner: lines.get(0) as GeometryPrimitive };
+  return {
+    build,
+    publication,
+    lines,
+    owner: lines.get(0) as GeometryPrimitive,
+  };
 }
 
 describe('detached vector preparation on idle ticks', () => {
@@ -283,7 +475,11 @@ describe('detached vector preparation on idle ticks', () => {
     // Only Cesium's GPU boundary is replaced. GeometryPrimitive copying,
     // admission, TaskProcessor dispatch and transferred kernel inputs stay real.
     const nativeUpdate = vi.spyOn(Primitive.prototype, 'update').mockImplementation(function () {
-      Object.assign(this, { _batchTable: { destroy: () => undefined } });
+      Object.assign(this, {
+        _batchTable: {
+          destroy: () => undefined,
+        },
+      });
     });
     try {
       const build = beginPendingVector(state);
@@ -301,7 +497,12 @@ describe('detached vector preparation on idle ticks', () => {
       const geometry = instances[0].geometry;
       const cachedPositions = geometry.attributes.position.values as Float64Array;
       const positionsBeforeAdmission = new Float64Array(cachedPositions);
-      expect(instances[0].id).toMatchObject({ type: 'line', layerId: 'roads', tileId, generationId: build.generationId });
+      expect(instances[0].id).toMatchObject({
+        type: 'line',
+        layerId: 'roads',
+        tileId,
+        generationId: build.generationId,
+      });
       expect(build.entries.some(([kind]) => kind === 'extrusions')).toBe(false);
       expect(state.queue.hasPendingSurfaces(tileId)).toBe(true);
       expect(state.published.some(result => result.progress.vector === 'complete')).toBe(false);
@@ -312,7 +513,15 @@ describe('detached vector preparation on idle ticks', () => {
       expect.soft(publication, 'finished lines must publish before extrusion completion').toBeDefined();
       expect.soft(state.vector.getTileCollections(tileId)).toContain(lines);
       expect.soft(root.contains(lines), 'the published line must reach the actual Scene first-update queue').toBe(true);
-      scene.pumpFirstUpdates({ mode: SceneMode.SCENE3D, mapProjection: new GeographicProjection(), scene3DOnly: false, context: { elementIndexUint: true, webgl2: true }, passes: { render: true, pick: false }, commandList: [], afterRender: [] } as never, UNBOUNDED_BUDGET);
+      scene.pumpFirstUpdates({
+        mode: SceneMode.SCENE3D,
+        mapProjection: new GeographicProjection(),
+        scene3DOnly: false,
+        context: { elementIndexUint: true, webgl2: true },
+        passes: { render: true, pick: false },
+        commandList: [],
+        afterRender: [],
+      } as never, UNBOUNDED_BUDGET);
       for (let turn = 0; turn < 8; turn++) await Promise.resolve();
       expect.soft(tasks).toHaveBeenCalledOnce();
       expect.soft(received).toHaveLength(1);
@@ -404,7 +613,9 @@ describe('detached vector preparation on idle ticks', () => {
       state.queue.drain(UNBOUNDED_BUDGET, 100);
       const old = state.published.find(result => result.stage === 'complete')!;
       expect(old).toBeDefined();
-      const oldOwners = [...state.vector.getTileCollections(tileId)];
+      const oldOwners = [
+        ...state.vector.getTileCollections(tileId),
+      ];
       expect(oldOwners).toHaveLength(4);
       expect(oldOwners.every(collection => root.contains(collection) && collection.show)).toBe(true);
       state.published.length = 0;

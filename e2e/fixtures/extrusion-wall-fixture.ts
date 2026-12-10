@@ -22,7 +22,9 @@ function uniformValues(gl: WebGL2RenderingContext, program: WebGLProgram, name: 
   const location = gl.getUniformLocation(program, name);
   if (location) {
     const value = gl.getUniform(program, location) as number | ArrayLike<number>;
-    return typeof value === 'number' ? [value] : Array.from(value);
+    return typeof value === 'number'
+      ? [value]
+      : Array.from(value);
   }
   const index = gl.getUniformIndices(program, [name])?.[0];
   if (index === undefined || index === gl.INVALID_INDEX)
@@ -63,30 +65,56 @@ async function createWallComparison() {
     (32 + x / 8192) / 64 * 360 - 180,
     Math.atan(Math.sinh(Math.PI * (1 - 2 * (32 + y / 8192) / 64))) * 180 / Math.PI,
   ];
-  const polygon: FeatureCollection = { type: 'FeatureCollection', features: [{
-    type: 'Feature',
-    properties: {},
-    geometry: { type: 'Polygon', coordinates: [[
-      point(2048, 0),
-      point(6144, 0),
-      point(6144, 4096),
-      point(2048, 4096),
-      point(2048, 0),
-    ]] },
-  }] };
+  const polygon: FeatureCollection = {
+    type: 'FeatureCollection',
+    features: [
+      {
+        type: 'Feature',
+        properties: {},
+        geometry: {
+          type: 'Polygon',
+          coordinates: [
+            [
+              point(2048, 0),
+              point(6144, 0),
+              point(6144, 4096),
+              point(2048, 4096),
+              point(2048, 0),
+            ],
+          ],
+        },
+      },
+    ],
+  };
   const style: StyleSpecification = {
     version: 8,
     projection: { type: 'vertical-perspective' },
     light: { intensity: 0 },
-    sources: { buildings: { type: 'geojson', data: polygon, maxzoom: 6, tolerance: 0 } },
+    sources: {
+      buildings: {
+        type: 'geojson',
+        data: polygon,
+        maxzoom: 6,
+        tolerance: 0,
+      },
+    },
     layers: [
-      { id: 'background', type: 'background', paint: { 'background-color': '#000000' } },
-      { id: 'buildings', type: 'fill-extrusion', source: 'buildings', paint: {
-        'fill-extrusion-color': '#00ff00',
-        'fill-extrusion-base': base,
-        'fill-extrusion-height': height,
-        'fill-extrusion-vertical-gradient': false,
-      } },
+      {
+        id: 'background',
+        type: 'background',
+        paint: { 'background-color': '#000000' },
+      },
+      {
+        id: 'buildings',
+        type: 'fill-extrusion',
+        source: 'buildings',
+        paint: {
+          'fill-extrusion-color': '#00ff00',
+          'fill-extrusion-base': base,
+          'fill-extrusion-height': height,
+          'fill-extrusion-vertical-gradient': false,
+        },
+      },
     ],
   };
   const reference = new MapLibre({
@@ -117,11 +145,19 @@ async function createWallComparison() {
     let detail = programs.get(program);
     if (!detail) {
       const source = (gl.getAttachedShaders(program) ?? []).map(shader => gl.getShaderSource(shader) ?? '').join('\n');
-      detail = { extrusion: gl.getAttribLocation(program, 'a_normal_ed') >= 0, globe: /^\s*#define\s+GLOBE\b/m.test(source) };
+      detail = {
+        extrusion: gl.getAttribLocation(program, 'a_normal_ed') >= 0,
+        globe: /^\s*#define\s+GLOBE\b/m.test(source),
+      };
       programs.set(program, detail);
     }
-    if (detail.extrusion)
-      draws.push({ globe: detail.globe, transition: uniformValues(gl, program, 'u_projection_transition', 1)?.[0], tileMercator: uniformValues(gl, program, 'u_projection_tile_mercator_coords', 4) });
+    if (detail.extrusion) {
+      draws.push({
+        globe: detail.globe,
+        transition: uniformValues(gl, program, 'u_projection_transition', 1)?.[0],
+        tileMercator: uniformValues(gl, program, 'u_projection_tile_mercator_coords', 4),
+      });
+    }
     return originalDraw.apply(this, args);
   };
   const roi = { x: 0, y: 0, width: 640, height: 720 };
@@ -135,13 +171,20 @@ async function createWallComparison() {
       errors.push(`Actual reference extrusion GL error: ${error}`);
     referenceDraws = draws;
     draws = [];
-    referenceFrames = reference.loaded() ? referenceFrames + 1 : 0;
+    referenceFrames = reference.loaded()
+      ? referenceFrames + 1
+      : 0;
   });
   await new Promise<void>((resolve, reject) => {
     reference.once('load', () => resolve());
     reference.once('error', event => reject(event.error));
   });
-  reference.jumpTo({ center: [2.8125, 0], zoom, pitch: 65, bearing: 180 });
+  reference.jumpTo({
+    center: [2.8125, 0],
+    zoom,
+    pitch: 65,
+    bearing: 180,
+  });
   const viewer = new Viewer('native', {
     baseLayer: false,
     skyBox: false,
@@ -160,7 +203,9 @@ async function createWallComparison() {
     useBrowserRecommendedResolution: false,
     mapProjection: new WebMercatorProjection(),
     sceneMode: SceneMode.SCENE3D,
-    contextOptions: { webgl: { antialias: false } },
+    contextOptions: {
+      webgl: { antialias: false },
+    },
     msaaSamples: 1,
   }) as unknown as TestViewer;
   viewer.scene.globe.baseColor = Color.BLACK;
@@ -184,7 +229,9 @@ async function createWallComparison() {
   Cartesian3.clone(pose.direction, viewer.camera.direction);
   Cartesian3.clone(pose.up, viewer.camera.up);
   Cartesian3.normalize(Cartesian3.cross(pose.direction, pose.up, viewer.camera.right), viewer.camera.right);
-  const tileset = new CesiumVectorTileset({ style: structuredClone(style) }) as unknown as TestTileset;
+  const tileset = new CesiumVectorTileset({
+    style: structuredClone(style),
+  }) as unknown as TestTileset;
   tileset.errorEvent.addEventListener(error => errors.push(error.stack ?? error.message));
   await tileset.whenReady();
   viewer.scene.screenSpaceCameraController.enableCollisionDetection = false;
@@ -193,7 +240,9 @@ async function createWallComparison() {
   let nativePixels: Uint8Array | undefined;
   viewer.scene.postRender.addEventListener(() => {
     nativePixels = viewer.scene.context.readPixels(roi);
-    nativeFrames = tileset.tilesLoaded && viewer.scene.globe.tilesLoaded ? nativeFrames + 1 : 0;
+    nativeFrames = tileset.tilesLoaded && viewer.scene.globe.tilesLoaded
+      ? nativeFrames + 1
+      : 0;
     if (referenceFrames < 20)
       reference.triggerRepaint();
   });
@@ -218,7 +267,11 @@ async function createWallComparison() {
       const nativeStyleZoom = tileset._renderer.evaluation.zoom;
       const profile = Array.from({ length: roi.height }, (_, y) => {
         const offset = (y * roi.width + roi.width / 2) * 4;
-        return { y: roi.height - y - 0.5, native: Array.from(nativePixels!.slice(offset, offset + 3)), reference: Array.from(referencePixels!.slice(offset, offset + 3)) };
+        return {
+          y: roi.height - y - 0.5,
+          native: Array.from(nativePixels!.slice(offset, offset + 3)),
+          reference: Array.from(referencePixels!.slice(offset, offset + 3)),
+        };
       });
       // This whole-frame mask remains a diagnostic. The two Earth models'
       // outer edges are not accepted by inventing a large pixel tolerance.
@@ -244,14 +297,43 @@ async function createWallComparison() {
         ), new Cartesian4());
         return { x: (1 + clip.x / clip.w) * roi.width / 2, y: (1 - clip.y / clip.w) * roi.height / 2 };
       };
-      const facePoints = { wallTop: project(4096, 0, height), wallBase: project(4096, 0, base), roofFar: project(4096, 4096, height) };
+      const facePoints = {
+        wallTop: project(4096, 0, height),
+        wallBase: project(4096, 0, base),
+        roofFar: project(4096, 4096, height),
+      };
       const nativeMvp = Matrix4.multiply(frustum.projectionMatrix, viewer.camera.viewMatrix, new Matrix4());
       const edgeModels = [
-        { name: 'wall-top-center', x: 4096, y: 0, elevation: height },
-        { name: 'wall-base-center', x: 4096, y: 0, elevation: base },
-        { name: 'wall-top-left', x: 2048, y: 0, elevation: height },
-        { name: 'wall-top-right', x: 6144, y: 0, elevation: height },
-        { name: 'roof-far-center', x: 4096, y: 4096, elevation: height },
+        {
+          name: 'wall-top-center',
+          x: 4096,
+          y: 0,
+          elevation: height,
+        },
+        {
+          name: 'wall-base-center',
+          x: 4096,
+          y: 0,
+          elevation: base,
+        },
+        {
+          name: 'wall-top-left',
+          x: 2048,
+          y: 0,
+          elevation: height,
+        },
+        {
+          name: 'wall-top-right',
+          x: 6144,
+          y: 0,
+          elevation: height,
+        },
+        {
+          name: 'roof-far-center',
+          x: 4096,
+          y: 4096,
+          elevation: height,
+        },
       ].map(({ name, x, y, elevation }) => {
         const [longitude, latitude] = point(x, y);
         const ecef = Cartesian3.fromDegrees(longitude, latitude, elevation);
@@ -266,7 +348,11 @@ async function createWallComparison() {
           native,
           reference,
           referenceEffectiveHeight: elevation * 6378137 / 6371008.8,
-          difference: { x: reference.x - native.x, y: reference.y - native.y, distance: Math.hypot(reference.x - native.x, reference.y - native.y) },
+          difference: {
+            x: reference.x - native.x,
+            y: reference.y - native.y,
+            distance: Math.hypot(reference.x - native.x, reference.y - native.y),
+          },
         };
       });
       const faceRows = {
@@ -276,13 +362,22 @@ async function createWallComparison() {
       const pyramid = tileset._renderer.style.tilePyramids.buildings;
       const nativeCanonical = pyramid.getRenderableIds().map((id) => {
         const tile = pyramid.getTileByID(id)!;
-        return { ...tile.tileID.canonical, buckets: Object.keys(tile.buckets) };
+        return {
+          ...tile.tileID.canonical,
+          buckets: Object.keys(tile.buckets),
+        };
       });
       const referenceCanonical = referenceDraws.flatMap((draw) => {
         if (!draw.tileMercator)
           return [];
         const z = Math.round(Math.log2(1 / (8192 * draw.tileMercator[2])));
-        return [{ z, x: Math.round(draw.tileMercator[0] * 2 ** z), y: Math.round(draw.tileMercator[1] * 2 ** z) }];
+        return [
+          {
+            z,
+            x: Math.round(draw.tileMercator[0] * 2 ** z),
+            y: Math.round(draw.tileMercator[1] * 2 ** z),
+          },
+        ];
       });
       return {
         requestedZoom: zoom,
@@ -295,13 +390,29 @@ async function createWallComparison() {
         faces: { points: facePoints, rows: faceRows },
         edgeModels,
         source: { nativeCanonical, referenceCanonical },
-        gpu: { native: gpu(viewer.scene.context._gl), reference: gpu(gl) },
+        gpu: {
+          native: gpu(viewer.scene.context._gl),
+          reference: gpu(gl),
+        },
         mode: viewer.scene.mode,
         viewport: {
-          native: [viewer.canvas.width, viewer.canvas.height, viewer.canvas.clientWidth, viewer.canvas.clientHeight],
-          reference: [reference.getCanvas().width, reference.getCanvas().height, reference.getCanvas().clientWidth, reference.getCanvas().clientHeight],
+          native: [
+            viewer.canvas.width,
+            viewer.canvas.height,
+            viewer.canvas.clientWidth,
+            viewer.canvas.clientHeight,
+          ],
+          reference: [
+            reference.getCanvas().width,
+            reference.getCanvas().height,
+            reference.getCanvas().clientWidth,
+            reference.getCanvas().clientHeight,
+          ],
         },
-        projection: { declared: reference.getProjection(), draws: referenceDraws },
+        projection: {
+          declared: reference.getProjection(),
+          draws: referenceDraws,
+        },
         camera: {
           positionError: Cartesian3.distance(viewer.camera.positionWC, pose.position),
           directionError: Cartesian3.distance(viewer.camera.directionWC, pose.direction),

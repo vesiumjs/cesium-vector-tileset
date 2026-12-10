@@ -21,31 +21,61 @@ import { cameraFrame } from './camera-helper';
 // Independent primary-source oracle: these are the recorded Shanghai poses,
 // evaluated by the installed MapLibre coveringTiles, not a copy of its formula.
 const poses = [
-  { pitch: 45, zoom: 15.122108990364378, center: [121.49636217711333, 31.237480592020166] },
-  { pitch: 75, zoom: 13.669004805773977, center: [121.53297629301522, 31.268917513243924] },
-  { pitch: 55, roll: 90, zoom: 14.819880187824133, center: [121.50208695657702, 31.24239796625697] },
+  {
+    pitch: 45,
+    zoom: 15.122108990364378,
+    center: [121.49636217711333, 31.237480592020166],
+  },
+  {
+    pitch: 75,
+    zoom: 13.669004805773977,
+    center: [121.53297629301522, 31.268917513243924],
+  },
+  {
+    pitch: 55,
+    roll: 90,
+    zoom: 14.819880187824133,
+    center: [121.50208695657702, 31.24239796625697],
+  },
 ];
 
 describe('source perspective LOD', () => {
   it('reparses a real GeoJSON source at the MapLibre desired zoom without subdividing its terminal footprint', () => {
-    const source = new GeoJSONSource('curve', { type: 'geojson', maxzoom: 13, data: { type: 'FeatureCollection', features: [] } }, {
+    const source = new GeoJSONSource('curve', {
+      type: 'geojson',
+      maxzoom: 13,
+      data: { type: 'FeatureCollection', features: [] },
+    }, {
       getChannel: () => new Promise(() => {}),
     } as unknown as WorkerDispatcher, new Evented());
     const zoom = 19.425905933;
     const span = 2 * Math.PI * Ellipsoid.WGS84.maximumRadius * 1280 / (512 * 2 ** zoom);
-    const frame = cameraFrame({ mode: SceneMode.SCENE2D, projection: new WebMercatorProjection(), longitude: -0.1276, latitude: 51.5072, height: span });
+    const frame = cameraFrame({
+      mode: SceneMode.SCENE2D,
+      projection: new WebMercatorProjection(),
+      longitude: -0.1276,
+      latitude: 51.5072,
+      height: span,
+    });
     const frustum = frame.camera.frustum as OrthographicOffCenterFrustum;
     frustum.right = span / 2;
     frustum.left = -span / 2;
     frustum.top = span * 800 / 1280 / 2;
     frustum.bottom = -frustum.top;
-    const pyramid = { getSource: () => source };
+    const pyramid = {
+      getSource: () => source,
+    };
     const cache = new WeakMap();
     const transform = new MercatorTransform({ maxZoom: 24 });
     transform.resize(1280, 800);
     transform.setZoom(zoom);
     transform.setCenter(new LngLat(-0.1276, 51.5072));
-    const oracle = coveringTiles(transform, { minzoom: source.minzoom, maxzoom: source.maxzoom, tileSize: source.tileSize, reparseOverscaled: source.reparseOverscaled });
+    const oracle = coveringTiles(transform, {
+      minzoom: source.minzoom,
+      maxzoom: source.maxzoom,
+      tileSize: source.tileSize,
+      reparseOverscaled: source.reparseOverscaled,
+    });
     expect(oracle.length).toBeGreaterThan(0);
     expect(zoomForFrame(pyramid, frame, cache)!.zoom).toBe(oracle[0].overscaledZ);
     const lod = sourceTileLodForFrame(pyramid, frame, cache, 4)!;
@@ -60,7 +90,18 @@ describe('source perspective LOD', () => {
     expect(covering.idealTileIDs.every(id => id.overscaledZ === 19)).toBe(true);
     const id = oracle[0];
     const scheme = new WebMercatorTilingScheme();
-    const globe = { _surface: { _tilesToRender: [{ level: 13, x: id.canonical.x, y: id.canonical.y, rectangle: scheme.tileXYToRectangle(id.canonical.x, id.canonical.y, 13) }] } };
+    const globe = {
+      _surface: {
+        _tilesToRender: [
+          {
+            level: 13,
+            x: id.canonical.x,
+            y: id.canonical.y,
+            rectangle: scheme.tileXYToRectangle(id.canonical.x, id.canonical.y, 13),
+          },
+        ],
+      },
+    };
     const globeIDs = globeVisibleTileIDs(globe, source.minzoom, 19, lod);
     expect(globeIDs).toHaveLength(1);
     expect(globeIDs[0].canonical).toEqual(id.canonical);
@@ -76,7 +117,16 @@ describe('source perspective LOD', () => {
   });
 
   it.each([51.5, 84.8])('uses projected world height for a real Columbus View camera at latitude %s', (latitude) => {
-    const frame = cameraFrame({ mode: SceneMode.COLUMBUS_VIEW, projection: new WebMercatorProjection(), latitude, height: 1800, pitch: -25 * Math.PI / 180, width: 1569, heightPixels: 906, fovY: 36.87511294314776 * Math.PI / 180 });
+    const frame = cameraFrame({
+      mode: SceneMode.COLUMBUS_VIEW,
+      projection: new WebMercatorProjection(),
+      latitude,
+      height: 1800,
+      pitch: -25 * Math.PI / 180,
+      width: 1569,
+      heightPixels: 906,
+      fovY: 36.87511294314776 * Math.PI / 180,
+    });
     const camera = sourceLodCamera(frame, frame.mapProjection, 1569, 906)!;
     // Native inverse projection of the center ray has sub-microdegree error.
     expect(Math.acos(camera.height / camera.centerDistance) * 180 / Math.PI).toBeCloseTo(65, 6);
@@ -84,7 +134,16 @@ describe('source perspective LOD', () => {
   });
 
   it('uses the actual rotated viewport for the variable perspective threshold', () => {
-    const options = { mode: SceneMode.COLUMBUS_VIEW, projection: new WebMercatorProjection(), latitude: 51.5, height: 1800, pitch: -35 * Math.PI / 180, width: 1569, heightPixels: 906, fovY: 36.87511294314776 * Math.PI / 180 };
+    const options = {
+      mode: SceneMode.COLUMBUS_VIEW,
+      projection: new WebMercatorProjection(),
+      latitude: 51.5,
+      height: 1800,
+      pitch: -35 * Math.PI / 180,
+      width: 1569,
+      heightPixels: 906,
+      fovY: 36.87511294314776 * Math.PI / 180,
+    };
     const upright = cameraFrame(options);
     const rotated = cameraFrame({ ...options, roll: Math.PI / 2 });
     expect(sourceLodCamera(upright, upright.mapProjection, 1569, 906)!.variable).toBe(false);
@@ -92,12 +151,31 @@ describe('source perspective LOD', () => {
   });
 
   it('uses the current sky style focus while retaining distance-based source detail', () => {
-    const frame = cameraFrame({ projection: new WebMercatorProjection(), longitude: 121.483, latitude: 31.226, height: 1800, heading: Math.PI / 4, pitch: -25 * Math.PI / 180, width: 1569, heightPixels: 906, fovY: 36.87511294314776 * Math.PI / 180 });
-    const source = { type: 'vector', minzoom: 0, maxzoom: 24, tileSize: 512 };
-    const pyramid = { getSource: () => source };
+    const frame = cameraFrame({
+      projection: new WebMercatorProjection(),
+      longitude: 121.483,
+      latitude: 31.226,
+      height: 1800,
+      heading: Math.PI / 4,
+      pitch: -25 * Math.PI / 180,
+      width: 1569,
+      heightPixels: 906,
+      fovY: 36.87511294314776 * Math.PI / 180,
+    });
+    const source = {
+      type: 'vector',
+      minzoom: 0,
+      maxzoom: 24,
+      tileSize: 512,
+    };
+    const pyramid = {
+      getSource: () => source,
+    };
     const cache = new WeakMap();
     const initial = zoomForFrame(pyramid, frame, cache)!;
-    frame.camera.setView({ orientation: { heading: Math.PI / 4, pitch: 5 * Math.PI / 180, roll: 0 } });
+    frame.camera.setView({
+      orientation: { heading: Math.PI / 4, pitch: 5 * Math.PI / 180, roll: 0 },
+    });
     expect(sourceLodCamera(frame, frame.mapProjection, 1569, 906)!.variable).toBe(true);
     const sky = sourceTileLodForFrame(pyramid, frame, cache, 0)!;
     const expected = globeCameraFocus(frame.camera, frame.mapProjection, 1569, 906)!;
@@ -106,7 +184,17 @@ describe('source perspective LOD', () => {
     expect(current.styleZoom).not.toBe(initial.styleZoom);
     expect(current.zoom).toBe(Math.floor(expected.zoom));
     expect(current.zoom).not.toBe(initial.zoom);
-    const cold = cameraFrame({ projection: new WebMercatorProjection(), longitude: 121.483, latitude: 31.226, height: 1800, heading: Math.PI / 4, pitch: 5 * Math.PI / 180, width: 1569, heightPixels: 906, fovY: 36.87511294314776 * Math.PI / 180 });
+    const cold = cameraFrame({
+      projection: new WebMercatorProjection(),
+      longitude: 121.483,
+      latitude: 31.226,
+      height: 1800,
+      heading: Math.PI / 4,
+      pitch: 5 * Math.PI / 180,
+      width: 1569,
+      heightPixels: 906,
+      fovY: 36.87511294314776 * Math.PI / 180,
+    });
     expect(zoomForFrame(pyramid, cold, new WeakMap())!.styleZoom).toBeCloseTo(current.styleZoom, 10);
     const deep = new OverscaledTileID(25, 0, 25, 13722 * 2 ** 11, 6693 * 2 ** 11);
     expect(sky.select(deep)!.canonical.z).toBeGreaterThan(current.zoom);
@@ -120,12 +208,24 @@ describe('source perspective LOD', () => {
   });
 
   it('keeps actual high-altitude horizon range out of the virtual Mercator focus', () => {
-    const frame = cameraFrame({ projection: new WebMercatorProjection(), width: 1280, heightPixels: 720 });
+    const frame = cameraFrame({
+      projection: new WebMercatorProjection(),
+      width: 1280,
+      heightPixels: 720,
+    });
     const position = Cartesian3.fromRadians(-0.5046846638637892, 0.8254161107998728, 1624731.2362690112);
     const direction = new Cartesian3(0.0011260286238370942, 0.961477206042762, -0.27488236451206305);
     const right = Cartesian3.normalize(Cartesian3.cross(direction, Cartesian3.UNIT_Z, new Cartesian3()), new Cartesian3());
-    frame.camera.setView({ destination: position, orientation: { direction, up: Cartesian3.cross(right, direction, new Cartesian3()) } });
-    const pyramid = { getSource: () => ({ type: 'vector', maxzoom: 18, reparseOverscaled: true }) };
+    frame.camera.setView({
+      destination: position,
+      orientation: {
+        direction,
+        up: Cartesian3.cross(right, direction, new Cartesian3()),
+      },
+    });
+    const pyramid = {
+      getSource: () => ({ type: 'vector', maxzoom: 18, reparseOverscaled: true }),
+    };
     const cache = new WeakMap();
     const zoom = zoomForFrame(pyramid, frame, cache)!;
     const camera = sourceLodCamera(frame, frame.mapProjection, 1280, 720)!;
@@ -141,15 +241,48 @@ describe('source perspective LOD', () => {
     expect(lod.desiredZoom(far)).toBeLessThan(5);
     // Even a full-world ground authorization has a bounded mathematical
     // covering at the actual scale; no ad hoc tile-count cap participates.
-    const ids = globeVisibleTileIDs({ _surface: { _tilesToRender: [{ level: 0, x: 0, y: 0, rectangle: { west: -Math.PI, south: -1.4, east: Math.PI, north: 1.4 } }] } }, 0, 18, lod);
+    const ids = globeVisibleTileIDs({
+      _surface: {
+        _tilesToRender: [
+          {
+            level: 0,
+            x: 0,
+            y: 0,
+            rectangle: {
+              west: -Math.PI,
+              south: -1.4,
+              east: Math.PI,
+              north: 1.4,
+            },
+          },
+        ],
+      },
+    }, 0, 18, lod);
     expect(ids.length).toBeGreaterThan(0);
     expect(ids.length).toBeLessThanOrEqual(4 ** 4);
   });
 
   it('rechecks source limits without a pose or center zoom change', () => {
-    const frame = cameraFrame({ projection: new WebMercatorProjection(), longitude: 121.483, latitude: 31.226, height: 1800, heading: Math.PI / 4, pitch: -15 * Math.PI / 180, width: 1569, heightPixels: 906, fovY: 36.87511294314776 * Math.PI / 180 });
-    const source = { type: 'vector', minzoom: 0, maxzoom: 14, tileSize: 512 };
-    const pyramid = { getSource: () => source };
+    const frame = cameraFrame({
+      projection: new WebMercatorProjection(),
+      longitude: 121.483,
+      latitude: 31.226,
+      height: 1800,
+      heading: Math.PI / 4,
+      pitch: -15 * Math.PI / 180,
+      width: 1569,
+      heightPixels: 906,
+      fovY: 36.87511294314776 * Math.PI / 180,
+    });
+    const source = {
+      type: 'vector',
+      minzoom: 0,
+      maxzoom: 14,
+      tileSize: 512,
+    };
+    const pyramid = {
+      getSource: () => source,
+    };
     const cache = new WeakMap();
     const initialZoom = zoomForFrame(pyramid, frame, cache)!;
     const initial = sourceTileLodForFrame(pyramid, frame, cache, 0)!;
@@ -200,9 +333,27 @@ describe('source perspective LOD', () => {
   });
 
   it.each([
-    { zoom: 14.7, minzoom: 12, maxzoom: 14, roundZoom: true, reparseOverscaled: false },
-    { zoom: 16.7, minzoom: 0, maxzoom: 13, roundZoom: false, reparseOverscaled: true },
-    { zoom: 25, minzoom: 0, maxzoom: 25, roundZoom: false, reparseOverscaled: false },
+    {
+      zoom: 14.7,
+      minzoom: 12,
+      maxzoom: 14,
+      roundZoom: true,
+      reparseOverscaled: false,
+    },
+    {
+      zoom: 16.7,
+      minzoom: 0,
+      maxzoom: 13,
+      roundZoom: false,
+      reparseOverscaled: true,
+    },
+    {
+      zoom: 25,
+      minzoom: 0,
+      maxzoom: 25,
+      roundZoom: false,
+      reparseOverscaled: false,
+    },
   ])('preserves wrapped MapLibre selections at source limits $minzoom–$maxzoom with zoom $zoom', ({ zoom, minzoom, maxzoom, roundZoom, reparseOverscaled }) => {
     const transform = new MercatorTransform({ maxPitch: 85, maxZoom: 25, renderWorldCopies: true });
     transform.resize(1569, 906);
@@ -221,7 +372,13 @@ describe('source perspective LOD', () => {
       fov: transform.fov * Math.PI / 180,
       variable: transform.getCoveringTilesDetailsProvider().allowVariableZoom(transform, { tileSize: 512 }),
     }, transform.zoom, minzoom, maxzoom, roundZoom, reparseOverscaled);
-    const oracle = coveringTiles(transform, { minzoom, maxzoom, tileSize: 512, roundZoom, reparseOverscaled });
+    const oracle = coveringTiles(transform, {
+      minzoom,
+      maxzoom,
+      tileSize: 512,
+      roundZoom,
+      reparseOverscaled,
+    });
     expect(oracle.length).toBeGreaterThan(0);
     expect(oracle.some(id => id.wrap !== 0)).toBe(true);
     for (const id of oracle) {

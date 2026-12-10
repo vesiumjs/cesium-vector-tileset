@@ -23,9 +23,20 @@ vi.mock('../../util/ajax', async importOriginal => ({
 type WireMessage = Parameters<WorkerChannel['receive']>[0]['data'];
 const point: FeatureCollection = {
   type: 'FeatureCollection',
-  features: [{ type: 'Feature', properties: {}, geometry: { type: 'Point', coordinates: [0, 0] } }],
+  features: [
+    {
+      type: 'Feature',
+      properties: {},
+      geometry: {
+        type: 'Point',
+        coordinates: [0, 0],
+      },
+    },
+  ],
 };
-const bytes = fromGeojsonVt({ points: new GeoJSONVT(point).getTile(0, 0, 0)! }, { version: 2 });
+const bytes = fromGeojsonVt({
+  points: new GeoJSONVT(point).getTile(0, 0, 0)!,
+}, { version: 2 });
 const vectorData = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
 const fixtures: Array<{ client: WorkerChannel; worker: TileWorker }> = [];
 
@@ -36,7 +47,9 @@ async function fixture(type: 'vector' | 'geojson', options: { source?: string; l
 
     postMessage(message: WireMessage, options?: { transfer?: Transferable[] }): void {
       const data = structuredClone(message, { transfer: options?.transfer ?? [] });
-      this.peer.dispatchEvent(new MessageEvent('message', { data: { ...data, mustQueue: true } }));
+      this.peer.dispatchEvent(new MessageEvent('message', {
+        data: { ...data, mustQueue: true },
+      }));
     }
   }
   const clientEndpoint = new Endpoint();
@@ -47,25 +60,49 @@ async function fixture(type: 'vector' | 'geojson', options: { source?: string; l
   const prepare = vi.fn();
   const worker = new TileWorker(workerEndpoint as unknown as TileWorkerScope & WorkerEndpoint, prepare);
   fixtures.push({ client, worker });
-  await client.sendAsync({ type: MessageType.setImages, data: ['marker'] });
-  const layers: LayerSpecification[] = options.layers ?? [{
-    id: 'icons',
-    type: 'symbol',
-    source: sourceId,
-    ...(type === 'vector' ? { 'source-layer': 'points' } : {}),
-    layout: { 'icon-image': 'marker' },
-  }];
+  await client.sendAsync({
+    type: MessageType.setImages,
+    data: ['marker'],
+  });
+  const layers: LayerSpecification[] = options.layers ?? [
+    {
+      id: 'icons',
+      type: 'symbol',
+      source: sourceId,
+      ...(type === 'vector'
+        ? { 'source-layer': 'points' }
+        : {}),
+      layout: { 'icon-image': 'marker' },
+    },
+  ];
   await client.sendAsync(options.updateLayers
-    ? { type: MessageType.updateLayers, data: { layers, removedIds: [] } }
+    ? {
+        type: MessageType.updateLayers,
+        data: { layers, removedIds: [] },
+      }
     : { type: MessageType.setLayers, data: layers });
   if (type === 'geojson') {
-    await client.sendAsync({ type: MessageType.loadData, data: { type, source: sourceId, data: point, geojsonVtOptions: {} } });
+    await client.sendAsync({
+      type: MessageType.loadData,
+      data: {
+        type,
+        source: sourceId,
+        data: point,
+        geojsonVtOptions: {},
+      },
+    });
   }
   const dependencies: Array<{ controller: AbortController; resolve: () => void }> = [];
   client.registerMessageHandler(MessageType.getImages, (_map, _params, controller) => new Promise((resolve) => {
     dependencies.push({
       controller: controller!,
-      resolve: () => resolve({ marker: { data: new RGBAImage({ width: 2, height: 2 }, new Uint8Array(16).fill(255)), pixelRatio: 1, sdf: false } }),
+      resolve: () => resolve({
+        marker: {
+          data: new RGBAImage({ width: 2, height: 2 }, new Uint8Array(16).fill(255)),
+          pixelRatio: 1,
+          sdf: false,
+        },
+      }),
     });
   }));
   const params: WorkerTileParameters = {
@@ -78,7 +115,13 @@ async function fixture(type: 'vector' | 'geojson', options: { source?: string; l
     promoteId: undefined,
     request: { url: 'https://example.test/0/0/0.pbf' },
   };
-  return { client, worker, prepare, dependencies, params };
+  return {
+    client,
+    worker,
+    prepare,
+    dependencies,
+    params,
+  };
 }
 
 beforeEach(() => {
@@ -115,7 +158,9 @@ describe.each(['vector', 'geojson'] as const)('%s worker tile cancellation', (ty
     expect(prepare).not.toHaveBeenCalled();
     dependencies[1].resolve();
     const result = await current;
-    expect(result && 'buckets' in result ? result.buckets : []).toHaveLength(1);
+    expect(result && 'buckets' in result
+      ? result.buckets
+      : []).toHaveLength(1);
     expect(prepare).toHaveBeenCalledOnce();
     expect(source.tileState.loaded.tile.status).toBe('done');
     expect(source.tileState.loaded.tile.inFlightDependencies).toEqual([]);
@@ -136,7 +181,10 @@ describe.each(['vector', 'geojson'] as const)('%s worker tile cancellation', (ty
     const load = client.sendAsync({ type: MessageType.loadTile, data: params });
     const rejected = expect(load).rejects.toMatchObject({ name: 'AbortError' });
     await vi.waitFor(() => expect(dependencies).toHaveLength(1));
-    await client.sendAsync({ type: MessageType.removeSource, data: { type, source: 'source' } });
+    await client.sendAsync({
+      type: MessageType.removeSource,
+      data: { type, source: 'source' },
+    });
     await rejected;
     await vi.waitFor(() => expect(dependencies[0].controller.signal.aborted).toBe(true));
     dependencies[0].resolve();
@@ -151,32 +199,72 @@ describe.each(['vector', 'geojson'] as const)('%s worker tile cancellation', (ty
 describe('vector worker network cancellation', () => {
   it('preserves prototype-named MVT source layers and shared families through overzoom and source cache removal', async () => {
     const radius = (value: number) => {
-      const data: FeatureCollection = { type: 'FeatureCollection', features: [{ type: 'Feature', properties: { radius: value }, geometry: { type: 'Point', coordinates: [-90, 45] } }] };
+      const data: FeatureCollection = {
+        type: 'FeatureCollection',
+        features: [
+          {
+            type: 'Feature',
+            properties: { radius: value },
+            geometry: {
+              type: 'Point',
+              coordinates: [-90, 45],
+            },
+          },
+        ],
+      };
       const tile = new GeoJSONVT(data).getTile(0, 0, 0)!;
       // fromGeojsonVt's wrapper dictionary itself loses __proto__. Use the
       // public raw encoder so the network bytes contain both literal names.
-      const encoded = fromVectorTileJs({ layers: Object.fromEntries(['__proto__', 'constructor'].map((name) => {
-        const layer = new GeoJSONWrapper(tile.features as ConstructorParameters<typeof GeoJSONWrapper>[0], { version: 2, extent: 4096 });
-        layer.name = name;
-        return [name, layer];
-      })) });
+      const encoded = fromVectorTileJs({
+        layers: Object.fromEntries(['__proto__', 'constructor'].map((name) => {
+          const layer = new GeoJSONWrapper(tile.features as ConstructorParameters<typeof GeoJSONWrapper>[0], { version: 2, extent: 4096 });
+          layer.name = name;
+          return [name, layer];
+        })),
+      });
       return encoded.buffer.slice(encoded.byteOffset, encoded.byteOffset + encoded.byteLength) as ArrayBuffer;
     };
-    vi.mocked(getArrayBuffer).mockResolvedValue({ data: radius(13), cacheControl: 'max-age=3600' });
+    vi.mocked(getArrayBuffer).mockResolvedValue({
+      data: radius(13),
+      cacheControl: 'max-age=3600',
+    });
     const { client, worker, params } = await fixture('vector', {
       source: '__proto__',
       updateLayers: true,
       layers: [
-        { 'id': '__proto__', 'type': 'circle', 'source': '__proto__', 'source-layer': '__proto__', 'paint': { 'circle-radius': ['get', 'radius'] } },
-        { 'id': 'constructor', 'type': 'circle', 'source': '__proto__', 'source-layer': '__proto__', 'paint': { 'circle-radius': 3 } },
-        { 'id': 'valueOf', 'type': 'circle', 'source': '__proto__', 'source-layer': 'constructor', 'paint': { 'circle-radius': 5 } },
+        {
+          'id': '__proto__',
+          'type': 'circle',
+          'source': '__proto__',
+          'source-layer': '__proto__',
+          'paint': {
+            'circle-radius': ['get', 'radius'],
+          },
+        },
+        {
+          'id': 'constructor',
+          'type': 'circle',
+          'source': '__proto__',
+          'source-layer': '__proto__',
+          'paint': { 'circle-radius': 3 },
+        },
+        {
+          'id': 'valueOf',
+          'type': 'circle',
+          'source': '__proto__',
+          'source-layer': 'constructor',
+          'paint': { 'circle-radius': 5 },
+        },
       ],
     });
     const assertTile = (result: Awaited<ReturnType<typeof client.sendAsync>>, expected: number) => {
       if (!result || !('buckets' in result))
         throw new Error('The actual parser must produce vector buckets');
       expect(result.buckets).toHaveLength(2);
-      expect(result.buckets.map(bucket => bucket.layerIds)).toEqual([['__proto__', 'constructor'], ['valueOf']]);
+      expect(result.buckets.map(bucket => bucket.layerIds)).toEqual([
+        ['__proto__', 'constructor'],
+        ['valueOf'],
+      ]);
       expect(result.buckets.every(bucket => !bucket.isEmpty())).toBe(true);
       expect(result.featureIndex.sourceLayerIds).toEqual(['__proto__', 'constructor']);
       expect(result.featureIndex.features.getFeature('__proto__', 0)?.properties).toEqual({ radius: expected });
@@ -187,16 +275,25 @@ describe('vector worker network cancellation', () => {
       uid: 'overzoom-child',
       tileID: new OverscaledTileID(1, 0, 1, 0, 0),
       zoom: 1,
-      overzoomParameters: { maxZoomTileID: new CanonicalTileID(0, 0, 0), overzoomRequest: params.request },
+      overzoomParameters: {
+        maxZoomTileID: new CanonicalTileID(0, 0, 0),
+        overzoomRequest: params.request,
+      },
     };
     assertTile(await client.sendAsync({ type: MessageType.loadTile, data: child }), 13);
     const old = worker.workerSources.map.vector[params.source];
-    await client.sendAsync({ type: MessageType.removeSource, data: { type: 'vector', source: '__proto__' } });
+    await client.sendAsync({
+      type: MessageType.removeSource,
+      data: { type: 'vector', source: '__proto__' },
+    });
     expect(Object.hasOwn(worker.workerSources.map.vector, '__proto__')).toBe(false);
     await client.sendAsync({ type: MessageType.abortTile, data: params });
     await client.sendAsync({ type: MessageType.removeTile, data: params });
     expect(Object.hasOwn(worker.workerSources.map.vector, '__proto__')).toBe(false);
-    vi.mocked(getArrayBuffer).mockResolvedValue({ data: radius(37), cacheControl: 'max-age=3600' });
+    vi.mocked(getArrayBuffer).mockResolvedValue({
+      data: radius(37),
+      cacheControl: 'max-age=3600',
+    });
     assertTile(await client.sendAsync({ type: MessageType.loadTile, data: child }), 37);
     expect(worker.workerSources.map.vector[params.source]).not.toBe(old);
   });

@@ -70,7 +70,10 @@ export class WorkerTileState {
 
   /** Cancel network and parse dependencies before releasing all tile data. */
   clear(): void {
-    for (const tile of new Set([...Object.values(this.loading), ...Object.values(this.loaded)])) {
+    for (const tile of new Set([
+      ...Object.values(this.loading),
+      ...Object.values(this.loaded),
+    ])) {
       tile.abort?.abort();
       for (const dependency of tile.inFlightDependencies) {
         dependency.abort();

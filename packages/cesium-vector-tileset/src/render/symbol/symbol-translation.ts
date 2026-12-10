@@ -10,7 +10,10 @@ export interface SymbolTranslation {
   readonly anchor: 'map' | 'viewport';
 }
 
-export const NO_SYMBOL_TRANSLATION: SymbolTranslation = Object.freeze({ pixels: Object.freeze(new Cartesian2()), anchor: 'map' });
+export const NO_SYMBOL_TRANSLATION: SymbolTranslation = Object.freeze({
+  pixels: Object.freeze(new Cartesian2()),
+  anchor: 'map',
+});
 
 /** Preserve input identity until evaluated paint actually changes. */
 export function readSymbolTranslation(paint: SymbolStyleLayer['paint'], part: 'text' | 'icon', previous = NO_SYMBOL_TRANSLATION): SymbolTranslation {
@@ -20,7 +23,10 @@ export function readSymbolTranslation(paint: SymbolStyleLayer['paint'], part: 't
   const anchor = paint.get(`${part}-translate-anchor`);
   return previous.pixels.x === pixels[0] && previous.pixels.y === pixels[1] && previous.anchor === anchor
     ? previous
-    : Object.freeze({ pixels: Object.freeze(new Cartesian2(pixels[0], pixels[1])), anchor });
+    : Object.freeze({
+        pixels: Object.freeze(new Cartesian2(pixels[0], pixels[1])),
+        anchor,
+      });
 }
 
 /** Symbol draw and collision both translate in tile units before projection. */

@@ -35,14 +35,18 @@ export function mergeLines(features: SymbolFeature[]): SymbolFeature[] {
   }
 
   function getKey(text: string, geom: Point[][], onRight = false) {
-    const point = onRight ? geom[0][geom[0].length - 1] : geom[0][0];
+    const point = onRight
+      ? geom[0][geom[0].length - 1]
+      : geom[0][0];
     return `${text}:${point.x}:${point.y}`;
   }
 
   for (let k = 0; k < features.length; k++) {
     const feature = features[k];
     const geom = feature.geometry;
-    const text = feature.text ? feature.text.toString() : null;
+    const text = feature.text
+      ? feature.text.toString()
+      : null;
 
     if (!text) {
       add(k);

@@ -39,14 +39,19 @@ export function readDemoSelection(parameters: URLSearchParams): DemoSelection {
     source: source?.id ?? selection.source,
     mode: mode?.id ?? selection.mode,
     style,
-    resolutionRatio: Number.isFinite(resolutionRatio) && resolutionRatio > 0 ? resolutionRatio : selection.resolutionRatio,
+    resolutionRatio: Number.isFinite(resolutionRatio) && resolutionRatio > 0
+      ? resolutionRatio
+      : selection.resolutionRatio,
     highDpi: parameters.get('hd') !== '0',
   };
 }
 
 export function demoMapConfig(selection: Pick<DemoSelection, 'source' | 'style'>) {
   const source = stylePresets.find(source => source.id === selection.source)!;
-  return { url: selection.style || source.url, credit: selection.style ? '' : source.credit };
+  return {
+    url: selection.style || source.url,
+    credit: selection.style ? '' : source.credit,
+  };
 }
 
 export function demoSearchParameters(selection: DemoSelection): URLSearchParams {

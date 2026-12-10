@@ -431,7 +431,12 @@ async function readPresentationForms(): Promise<{
 
     if (bases.length === 1 || carried) {
       const base = carried ? bases[1] : bases[0];
-      const existing = forms.get(base) ?? { isolated: 0, final: 0, initial: 0, medial: 0 };
+      const existing = forms.get(base) ?? {
+        isolated: 0,
+        final: 0,
+        initial: 0,
+        medial: 0,
+      };
       existing[shape] = codePoint;
       forms.set(base, existing);
     }
@@ -491,7 +496,9 @@ async function encodedJoiningTypes(): Promise<string> {
 
 /** Each Arabic letter's four presentation forms, ready to print as an object literal. */
 async function encodedPresentationForms(): Promise<string> {
-  return [...(await readPresentationForms()).forms]
+  return [
+    ...(await readPresentationForms()).forms,
+  ]
     .sort(([a], [b]) => a - b)
     .map(([base, { isolated, final, initial, medial }]) =>
       `    ${base}: [${isolated}, ${final}, ${initial}, ${medial}],`)
@@ -500,7 +507,9 @@ async function encodedPresentationForms(): Promise<string> {
 
 /** The lam-alef ligatures, ready to print as an object literal. */
 async function encodedLigatures(): Promise<string> {
-  return [...(await readPresentationForms()).ligatures]
+  return [
+    ...(await readPresentationForms()).ligatures,
+  ]
     .sort(([a], [b]) => a.localeCompare(b))
     .map(([pair, { isolated, final }]) => {
       const escaped = [...pair]

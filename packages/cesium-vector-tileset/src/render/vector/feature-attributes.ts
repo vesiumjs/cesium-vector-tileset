@@ -122,7 +122,9 @@ function readAttribute(config: FeaturePaintConfiguration, property: string, rang
 
 function decodeColorComponent(value: number, highByte: boolean): number {
   const packed = Math.round(value);
-  return highByte ? Math.floor(packed / 256) / 255 : (packed % 256) / 255;
+  return highByte
+    ? Math.floor(packed / 256) / 255
+    : (packed % 256) / 255;
 }
 
 /**
@@ -214,7 +216,9 @@ function readNumber(config: FeaturePaintConfiguration, property: string, range: 
 export function constantValue(layer: { paint: Pick<StyleLayer['paint'], 'get'> }, property: string): unknown {
   const value = layer.paint.get(property);
   if (value instanceof PossiblyEvaluatedPropertyValue) {
-    return value.isConstant() ? value.constantOr(undefined) : undefined;
+    return value.isConstant()
+      ? value.constantOr(undefined)
+      : undefined;
   }
   return value;
 }
@@ -237,7 +241,9 @@ function numberFor(config: FeaturePaintConfiguration, layer: PaintLayer, propert
     return fromAttribute;
   }
   const value = constantValue(layer, property);
-  return typeof value === 'number' && Number.isFinite(value) ? value : 0;
+  return typeof value === 'number' && Number.isFinite(value)
+    ? value
+    : 0;
 }
 
 export function layerFor<T extends { layers: Array<{ id: string }> }>(bucket: T, layerId?: string): T['layers'][number] {
@@ -252,7 +258,9 @@ export function layerFor<T extends { layers: Array<{ id: string }> }>(bucket: T,
     layers = new Map(bucket.layers.map(layer => [layer.id, layer]));
     layerById.set(bucket, layers);
   }
-  const layer = layerId ? layers.get(layerId) : bucket.layers[0];
+  const layer = layerId
+    ? layers.get(layerId)
+    : bucket.layers[0];
   if (!layer) {
     throw new Error(`No style layer ${layerId ?? '<first>'} found in bucket`);
   }
@@ -261,7 +269,9 @@ export function layerFor<T extends { layers: Array<{ id: string }> }>(bucket: T,
 
 function layerOpacity(layer: PaintLayer, property: string): number {
   const value = constantValue(layer, property);
-  return typeof value === 'number' && Number.isFinite(value) ? value : 1;
+  return typeof value === 'number' && Number.isFinite(value)
+    ? value
+    : 1;
 }
 
 export function fillPatternOpacityForFeature(bucket: FillBucket, featureIndex: number, layerId?: string, zoom = bucket.zoom): number {

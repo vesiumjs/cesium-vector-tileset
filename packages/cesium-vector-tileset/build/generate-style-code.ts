@@ -135,7 +135,9 @@ function nativeType(property: SpecValue): string {
       if (property.length) {
         return `[${Array.from({ length: property.length }).fill(inner).join(', ')}]`;
       }
-      return inner.includes('|') ? `Array<${inner}>` : `${inner}[]`;
+      return inner.includes('|')
+        ? `Array<${inner}>`
+        : `${inner}[]`;
     }
     // Unreachable per the union above, but the spec is JSON: this still fires if it grows a type.
     default: {
@@ -198,7 +200,9 @@ function runtimeType(property: SpecValue): string {
       return 'FormattedType';
     case 'array': {
       const inner = runtimeType(elementOf(property));
-      return property.length ? `array(${inner}, ${property.length})` : `array(${inner})`;
+      return property.length
+        ? `array(${inner}, ${property.length})`
+        : `array(${inner})`;
     }
     default: throw new Error(`unknown type "${property.type}" for "${property.name}"`);
   }
@@ -254,7 +258,11 @@ function propertyValue(property: SpecProperty, type: string): string {
  */
 function specProperties(specKey: string, tag: Pick<SpecProperty, 'layerType'> | Pick<SpecProperty, 'root'>): SpecProperty[] {
   const spec = latest[specKey as keyof typeof latest] as unknown as Record<string, SpecProperty>;
-  return Object.keys(spec).map(name => ({ ...spec[name], ...tag, name }));
+  return Object.keys(spec).map(name => ({
+    ...spec[name],
+    ...tag,
+    name,
+  }));
 }
 
 /** The style-spec type import needed for each spec scalar type used by a property. */
@@ -303,7 +311,9 @@ import {
     CrossFadedProperty,
 } from '${propertiesPath}';
 
-import type {StylePropertySpecification${typeImports.length ? `, ${typeImports.join(', ')}` : ''}} from '@maplibre/maplibre-gl-style-spec';
+import type {StylePropertySpecification${typeImports.length
+  ? `, ${typeImports.join(', ')}`
+  : ''}} from '@maplibre/maplibre-gl-style-spec';
 `;
 }
 
@@ -338,7 +348,12 @@ ${exportGetter ? 'export ' : ''}const ${getter} = (): Properties<${typeName}Prop
 
 function emitLayerProperties({ type, layoutProperties, paintProperties }: LayerProperties): string {
   const layerType = pascalCase(type);
-  const output: string[] = [emitHeader('../properties', [...layoutProperties, ...paintProperties])];
+  const output: string[] = [
+    emitHeader('../properties', [
+      ...layoutProperties,
+      ...paintProperties,
+    ]),
+  ];
 
   const overridables = paintProperties.filter(p => p.overridable);
   if (overridables.length) {
@@ -371,7 +386,9 @@ function emitLayerProperties({ type, layoutProperties, paintProperties }: LayerP
   output.push(`
 export default ({
   get paint(): Properties<${layerType}PaintProps> { return getPaint(); },
-  ${layoutProperties.length ? `get layout(): Properties<${layerType}LayoutProps> { return getLayout(); },` : ''}
+  ${layoutProperties.length
+    ? `get layout(): Properties<${layerType}LayoutProps> { return getLayout(); },`
+    : ''}
 });`);
 
   return output.join('\n');
@@ -391,7 +408,15 @@ function emitRootProperties({ root, properties }: RootProperties): string {
   ].join('\n');
 }
 
-const supportedLayerTypes = new Set(['background', 'circle', 'fill', 'fill-extrusion', 'line', 'raster', 'symbol']);
+const supportedLayerTypes = new Set([
+  'background',
+  'circle',
+  'fill',
+  'fill-extrusion',
+  'line',
+  'raster',
+  'symbol',
+]);
 const layers: LayerProperties[] = Object.keys(latest.layer.type.values)
   .filter(type => supportedLayerTypes.has(type))
   .map((type: string) => ({

@@ -70,7 +70,11 @@ function projectionSnapshot(view: PlacementView): PlacementView {
     && Array.prototype.every.call(previous.viewProjection, (value: number, index: number) => value === view.viewProjection[index])) {
     return previous;
   }
-  const snapshot = { ...view, viewProjection: new Float64Array(view.viewProjection), viewport: view.viewport && { ...view.viewport } };
+  const snapshot = {
+    ...view,
+    viewProjection: new Float64Array(view.viewProjection),
+    viewport: view.viewport && { ...view.viewport },
+  };
   projectionSnapshots.set(view, snapshot);
   projectionSnapshots.set(snapshot, snapshot);
   return snapshot;
@@ -79,7 +83,11 @@ function projectionSnapshot(view: PlacementView): PlacementView {
 /** Own the frozen inputs while preserving the original snapshot's projection identity. */
 export function copyPlacementView(view: PlacementView): PlacementView {
   const snapshot = projectionSnapshot(view);
-  const copy = { ...snapshot, viewProjection: new Float64Array(snapshot.viewProjection), viewport: snapshot.viewport && { ...snapshot.viewport } };
+  const copy = {
+    ...snapshot,
+    viewProjection: new Float64Array(snapshot.viewProjection),
+    viewport: snapshot.viewport && { ...snapshot.viewport },
+  };
   projectionSnapshots.set(copy, snapshot);
   return copy;
 }
@@ -90,7 +98,10 @@ const evaluatedSizes = new WeakMap<SymbolPrimitiveGeometry, { zoom: number; valu
 export function evaluateSymbolSize(geometry: SymbolPrimitiveGeometry, vertex: number, zoom: number): number {
   let evaluated = evaluatedSizes.get(geometry);
   if (!evaluated || evaluated.zoom !== zoom) {
-    evaluated = { zoom, value: evaluateSizeForZoom(geometry.sizeData, zoom) };
+    evaluated = {
+      zoom,
+      value: evaluateSizeForZoom(geometry.sizeData, zoom),
+    };
     evaluatedSizes.set(geometry, evaluated);
   }
   return evaluateSizeForFeature(geometry.sizeData, evaluated.value, {
@@ -167,7 +178,9 @@ function lineCollisionCircles(path: readonly { x: number; y: number }[], radius:
   const padding = 100;
   const points = path.map(point => new Point(point.x, point.y));
   const inside = points.every(point => point.x >= -padding && point.x <= width + padding && point.y >= -padding && point.y <= height + padding);
-  const segments = inside ? [points] : clipLine([points], -padding, -padding, width + padding, height + padding);
+  const segments = inside
+    ? [points]
+    : clipLine([points], -padding, -padding, width + padding, height + padding);
   const circles: Circle[] = [];
   for (const segment of segments) {
     if (segment.length === 0)
@@ -178,7 +191,9 @@ function lineCollisionCircles(path: readonly { x: number; y: number }[], radius:
     const length = distances[distances.length - 1];
     const inset = Math.min(radius * 0.25, length * 0.5);
     const paddedLength = length - 2 * inset;
-    const count = length <= 0.5 * radius ? 1 : Math.ceil(paddedLength / (radius * 2.5)) + 1;
+    const count = length <= 0.5 * radius
+      ? 1
+      : Math.ceil(paddedLength / (radius * 2.5)) + 1;
     let leg = 1;
     for (let index = 0; index < count; index++) {
       const distance = inset + index / Math.max(count - 1, 1) * paddedLength;
@@ -187,7 +202,9 @@ function lineCollisionCircles(path: readonly { x: number; y: number }[], radius:
       const before = segment[Math.max(0, leg - 1)];
       const after = segment[Math.min(leg, segment.length - 1)];
       const span = distances[Math.min(leg, segment.length - 1)] - distances[Math.max(0, leg - 1)];
-      const t = span > 0 ? (distance - distances[leg - 1]) / span : 0;
+      const t = span > 0
+        ? (distance - distances[leg - 1]) / span
+        : 0;
       circles.push({ x: before.x + (after.x - before.x) * t, y: before.y + (after.y - before.y) * t, radius });
     }
   }
@@ -371,7 +388,12 @@ export class SymbolTileSelection {
     // A complete logical candidate retains both worker writing orientations.
     // Drawable opacity still belongs to the one selected in the current view.
     const alternatives = options.pairs.some(pair => pair.textAlternative !== undefined);
-    this._visibility = alternatives ? { ...visibility, text: visibility.text.slice() } : visibility;
+    this._visibility = alternatives
+      ? {
+          ...visibility,
+          text: visibility.text.slice(),
+        }
+      : visibility;
     if (alternatives) {
       for (const pair of options.pairs) {
         if (pair.textAlternative !== undefined && (visibility.text[pair.text] || visibility.text[pair.textAlternative])) {
@@ -489,7 +511,15 @@ export class SymbolTilePlacement {
     if (!this._done) {
       throw new Error('Cannot select unfinished symbol placement');
     }
-    return this._selection ??= new SymbolTileSelection(this._text, this._icon, this._view, this._options, { text: this._textVisibility, icon: this._iconVisibility, ...(this._variablePlacements ? { variables: this._variablePlacements.slice() } : {}) });
+    return this._selection ??= new SymbolTileSelection(this._text, this._icon, this._view, this._options, {
+      text: this._textVisibility,
+      icon: this._iconVisibility,
+      ...(this._variablePlacements
+        ? {
+            variables: this._variablePlacements.slice(),
+          }
+        : {}),
+    });
   }
 
   /** Restart only the reusable current-view filter, never a target generation. */
@@ -519,13 +549,19 @@ export class SymbolTilePlacement {
    * @internal
    */
   private _placePair(pair: SymbolTileGeometry['pairs'][number], projections: SymbolProjectionContext): void {
-    const text = pair.text === -1 ? undefined : this._text!;
-    const icon = pair.icon === -1 ? undefined : this._icon!;
+    const text = pair.text === -1
+      ? undefined
+      : this._text!;
+    const icon = pair.icon === -1
+      ? undefined
+      : this._icon!;
     const textAlwaysShow = text?.overlapMode === 'always' && (icon?.overlapMode === 'always' || !icon || this._options.iconOptional === true);
     const iconAlwaysShow = icon?.overlapMode === 'always' && (text?.overlapMode === 'always' || !text || this._options.textOptional === true);
     const textTranslation = this._options.textTranslation ?? NO_SYMBOL_TRANSLATION;
     const iconTranslation = this._options.iconTranslation ?? NO_SYMBOL_TRANSLATION;
-    const textIndex = text && pair.textAlternative !== undefined && !projections.line(text, pair.text, this._view, textTranslation) ? pair.textAlternative : pair.text;
+    const textIndex = text && pair.textAlternative !== undefined && !projections.line(text, pair.text, this._view, textTranslation)
+      ? pair.textAlternative
+      : pair.text;
     const textEligible = text && (!this._eligibility || this._eligibility.text[textIndex]);
     const iconEligible = icon && (!this._eligibility || this._eligibility.icon[pair.icon]);
     const variable = textEligible && text!.instances[textIndex].variable;
@@ -556,7 +592,9 @@ export class SymbolTilePlacement {
       // Keep a previously selected anchor while it remains free, then follow style order.
       if (previous !== undefined)
         placeText = attempt(previous, 'never');
-      const modes: OverlapMode[] = text!.overlapMode === 'never' ? ['never'] : ['never', text!.overlapMode];
+      const modes: OverlapMode[] = text!.overlapMode === 'never'
+        ? ['never']
+        : ['never', text!.overlapMode];
       for (const mode of modes) {
         if (placeText)
           break;
@@ -569,10 +607,14 @@ export class SymbolTilePlacement {
       }
     }
     else {
-      textBox = textEligible ? symbolBox(text!, this._view, textIndex, projections, textAlwaysShow, textTranslation) : undefined;
+      textBox = textEligible
+        ? symbolBox(text!, this._view, textIndex, projections, textAlwaysShow, textTranslation)
+        : undefined;
       placeText = !!textBox && !this._index.collides(textBox, text!.overlapMode);
     }
-    iconBox ??= iconEligible ? symbolBox(icon!, this._view, pair.icon, projections, iconAlwaysShow, iconTranslation) : undefined;
+    iconBox ??= iconEligible
+      ? symbolBox(icon!, this._view, pair.icon, projections, iconAlwaysShow, iconTranslation)
+      : undefined;
     let placeIcon = !!iconBox && !this._index.collides(iconBox, icon!.overlapMode);
     const iconWithoutText = this._options.textOptional || !text;
     const textWithoutIcon = this._options.iconOptional || !icon;
@@ -588,9 +630,14 @@ export class SymbolTilePlacement {
     // Reserve only after BOTH verdicts, so a pair never blocks its own peer.
     if (text) {
       const visible = placeText ? 1 : 0;
-      this._setVisibility(this._textVisibility, pair.text, textIndex === pair.text ? visible : 0);
-      if (pair.textAlternative !== undefined)
-        this._setVisibility(this._textVisibility, pair.textAlternative, textIndex === pair.textAlternative ? visible : 0);
+      this._setVisibility(this._textVisibility, pair.text, textIndex === pair.text
+        ? visible
+        : 0);
+      if (pair.textAlternative !== undefined) {
+        this._setVisibility(this._textVisibility, pair.textAlternative, textIndex === pair.textAlternative
+          ? visible
+          : 0);
+      }
       if (placeText && textBox && !text.ignorePlacement) {
         this._index.reserve(textBox, text.overlapMode);
       }
@@ -640,10 +687,14 @@ function commitInstanceVisibility(geometry: SymbolPrimitiveGeometry, index: numb
   const instance = geometry.instances[index];
   if (instance.variable) {
     const candidate = geometry.variablePlacements![index];
-    const selected = candidate === undefined ? undefined : instance.variable.anchors[candidate];
+    const selected = candidate === undefined
+      ? undefined
+      : instance.variable.anchors[candidate];
     let changed = false;
     for (let vertex = instance.vertexStart; vertex < instance.vertexStart + instance.vertexCount; vertex++) {
-      const value = opacity && selected && vertex >= selected.vertexStart && vertex < selected.vertexStart + selected.vertexCount ? 1 : 0;
+      const value = opacity && selected && vertex >= selected.vertexStart && vertex < selected.vertexStart + selected.vertexCount
+        ? 1
+        : 0;
       if (geometry.opacities[vertex] !== value) {
         geometry.opacities[vertex] = value;
         changed = true;
@@ -825,7 +876,9 @@ export class SymbolProjectionContext {
         selected = project(instanceIndex);
       }
       else {
-        const horizontal = line.writingMode === 2 ? line.alternate : instanceIndex;
+        const horizontal = line.writingMode === 2
+          ? line.alternate
+          : instanceIndex;
         const primary = project(horizontal);
         if (primary && !!primary.useVertical === (instanceIndex !== horizontal)) {
           selected = project(instanceIndex);
@@ -845,25 +898,37 @@ function projectLineInstance(geometry: SymbolPrimitiveGeometry, instanceIndex: n
   if (line.pathECEF.length < 6)
     return undefined;
   const translated = !!(metres.x || metres.y);
-  const translatedWorld: TranslatedSymbolPosition | undefined = translated ? translatedSymbolPosition(line.anchorECEF.x, line.anchorECEF.y, line.anchorECEF.z, metres) : line.anchorECEF;
+  const translatedWorld: TranslatedSymbolPosition | undefined = translated
+    ? translatedSymbolPosition(line.anchorECEF.x, line.anchorECEF.y, line.anchorECEF.z, metres)
+    : line.anchorECEF;
   if (!translatedWorld || (view.isPointVisible && !view.isPointVisible(translatedWorld.x, translatedWorld.y, translatedWorld.z)))
     return undefined;
   const anchor = projectToScreen(view.viewProjection, view.width, view.height, line.anchorECEF.x, line.anchorECEF.y, line.anchorECEF.z, view.projectPosition, view.viewport);
   if (!anchor)
     return undefined;
-  const translatedAnchor = translated ? projectToScreen(view.viewProjection, view.width, view.height, translatedWorld.x, translatedWorld.y, translatedWorld.z, view.projectPosition, view.viewport, translatedWorld.labelPlane) : anchor;
+  const translatedAnchor = translated
+    ? projectToScreen(view.viewProjection, view.width, view.height, translatedWorld.x, translatedWorld.y, translatedWorld.z, view.projectPosition, view.viewport, translatedWorld.labelPlane)
+    : anchor;
   if (!translatedAnchor)
     return undefined;
   const vertex = geometry.instances[instanceIndex].vertexStart;
   const size = evaluateSymbolSize(geometry, vertex, view.cameraZoom);
-  const ratio = geometry.viewportPerspective || geometry.mapPitch ? symbolPerspectiveRatio(view.cameraToCenterDistance, anchor.clipW, view.orthographic) : 1;
+  const ratio = geometry.viewportPerspective || geometry.mapPitch
+    ? symbolPerspectiveRatio(view.cameraToCenterDistance, anchor.clipW, view.orthographic)
+    : 1;
   if (ratio === undefined)
     return undefined;
-  const plane = geometry.mapPitch ? linePlane(line) : undefined;
-  const metresPerPixel = geometry.mapPitch ? symbolMetersPerPixel(view.cameraZoom) : 1;
+  const plane = geometry.mapPitch
+    ? linePlane(line)
+    : undefined;
+  const metresPerPixel = geometry.mapPitch
+    ? symbolMetersPerPixel(view.cameraZoom)
+    : 1;
   if ((geometry.mapPitch && !plane) || !Number.isFinite(metresPerPixel) || metresPerPixel <= 0)
     return undefined;
-  const scale = size / 24 * (geometry.mapPitch ? metresPerPixel / ratio : view.pixelRatio * ratio);
+  const scale = size / 24 * (geometry.mapPitch
+    ? metresPerPixel / ratio
+    : view.pixelRatio * ratio);
   const length = line.pathECEF.length / 3;
   const projections = new Map<number, { x: number; y: number }>();
   const screenVertex = (index: number, previous: { x: number; y: number }, direction: 1 | -1, travelled: number, required: number): { x: number; y: number } | undefined => {
@@ -873,7 +938,9 @@ function projectLineInstance(geometry: SymbolPrimitiveGeometry, instanceIndex: n
     if (index < 0 || index >= length)
       return undefined;
     const base = index * 3;
-    const world = translated ? translatedSymbolPosition(line.pathECEF[base], line.pathECEF[base + 1], line.pathECEF[base + 2], metres) : undefined;
+    const world = translated
+      ? translatedSymbolPosition(line.pathECEF[base], line.pathECEF[base + 1], line.pathECEF[base + 2], metres)
+      : undefined;
     const point = translated
       ? world && projectToScreen(view.viewProjection, view.width, view.height, world.x, world.y, world.z, view.projectPosition, view.viewport, world.labelPlane)
       : projectToScreen(view.viewProjection, view.width, view.height, line.pathECEF[base], line.pathECEF[base + 1], line.pathECEF[base + 2], view.projectPosition, view.viewport);
@@ -888,7 +955,9 @@ function projectLineInstance(geometry: SymbolPrimitiveGeometry, instanceIndex: n
     // direction using the actual Native world projection, without dividing
     // a behind-camera point or projecting unrelated road vertices.
     const previousIndex = index - direction;
-    const from = travelled === 0 ? line.anchorECEF : { x: line.pathECEF[previousIndex * 3], y: line.pathECEF[previousIndex * 3 + 1], z: line.pathECEF[previousIndex * 3 + 2] };
+    const from = travelled === 0
+      ? line.anchorECEF
+      : { x: line.pathECEF[previousIndex * 3], y: line.pathECEF[previousIndex * 3 + 1], z: line.pathECEF[previousIndex * 3 + 2] };
     const fromPlane = symbolMercatorPosition(from.x, from.y, from.z);
     const toPlane = symbolMercatorPosition(line.pathECEF[base], line.pathECEF[base + 1], line.pathECEF[base + 2]);
     if (!fromPlane || !toPlane)
@@ -901,7 +970,9 @@ function projectLineInstance(geometry: SymbolPrimitiveGeometry, instanceIndex: n
     const labelX = fromPlane.x + metres.x + dx / distance;
     const labelY = fromPlane.y + metres.y + dy / distance;
     const unit = symbolGroundPosition(labelX, labelY);
-    const projected = projectToScreen(view.viewProjection, view.width, view.height, unit.x, unit.y, unit.z, view.projectPosition, view.viewport, translated ? { x: labelX, y: labelY } : undefined);
+    const projected = projectToScreen(view.viewProjection, view.width, view.height, unit.x, unit.y, unit.z, view.projectPosition, view.viewport, translated
+      ? { x: labelX, y: labelY }
+      : undefined);
     if (!projected)
       return undefined;
     const sx = previous.x - projected.sx;
@@ -912,7 +983,9 @@ function projectLineInstance(geometry: SymbolPrimitiveGeometry, instanceIndex: n
     const minimumLength = required - travelled + 1;
     return { x: previous.x + sx * minimumLength / screenDistance, y: previous.y + sy * minimumLength / screenDistance };
   };
-  const labelAnchor = plane ? { x: plane.anchor.x + metres.x, y: plane.anchor.y + metres.y } : { x: translatedAnchor.sx, y: translatedAnchor.sy };
+  const labelAnchor = plane
+    ? { x: plane.anchor.x + metres.x, y: plane.anchor.y + metres.y }
+    : { x: translatedAnchor.sx, y: translatedAnchor.sy };
   const walk = (flip: boolean) => projectGlyphsAlongLine(
     index => plane!.path[index].x + metres.x,
     index => plane!.path[index].y + metres.y,
@@ -923,7 +996,12 @@ function projectLineInstance(geometry: SymbolPrimitiveGeometry, instanceIndex: n
     line.segment,
     Array.from(line.glyphOffsets, offset => offset * scale),
     line.lineOffsetX * scale,
-    { flip, lineOffsetY: line.lineOffsetY * scale, rotateToLine: line.rotateToLine, project: geometry.mapPitch ? undefined : screenVertex },
+    {
+      flip,
+      lineOffsetY: line.lineOffsetY * scale,
+      rotateToLine: line.rotateToLine,
+      project: geometry.mapPitch ? undefined : screenVertex,
+    },
   );
   const groundProjections = new WeakMap<{ x: number; y: number }, { x: number; y: number }>();
   const groundScreen = (point: { x: number; y: number }) => {
@@ -940,7 +1018,9 @@ function projectLineInstance(geometry: SymbolPrimitiveGeometry, instanceIndex: n
     groundProjections.set(point, screen);
     return screen;
   };
-  const toScreen = (point: { x: number; y: number }) => geometry.mapPitch ? groundScreen(point) : point;
+  const toScreen = (point: { x: number; y: number }) => geometry.mapPitch
+    ? groundScreen(point)
+    : point;
   let placement = walk(false);
   let useVertical = false;
   if (!placement)
@@ -970,7 +1050,9 @@ function projectLineInstance(geometry: SymbolPrimitiveGeometry, instanceIndex: n
     useVertical = line.writingMode === 1 && Math.abs(last.y - first.y) > Math.abs(last.x - first.x);
     // Primary orientation is determined after world projection, even for
     // map-pitched labels. Screen Y is opposite MapLibre's clip-space Y.
-    if (line.writingMode === 2 ? first.y > last.y : first.x > last.x) {
+    if (line.writingMode === 2
+      ? first.y > last.y
+      : first.x > last.x) {
       placement = walk(true);
       if (!placement)
         return undefined;
@@ -981,20 +1063,41 @@ function projectLineInstance(geometry: SymbolPrimitiveGeometry, instanceIndex: n
     bakedProjections ??= new Map();
     if (!bakedProjections.has(glyph)) {
       const source = (vertex + glyph * 4) * 3;
-      const world = translated ? translatedSymbolPosition(geometry.positions[source], geometry.positions[source + 1], geometry.positions[source + 2], metres) : undefined;
+      const world = translated
+        ? translatedSymbolPosition(geometry.positions[source], geometry.positions[source + 1], geometry.positions[source + 2], metres)
+        : undefined;
       bakedProjections.set(glyph, translated
         ? world && projectToScreen(view.viewProjection, view.width, view.height, world.x, world.y, world.z, view.projectPosition, view.viewport, world.labelPlane)
         : projectToScreen(view.viewProjection, view.width, view.height, geometry.positions[source], geometry.positions[source + 1], geometry.positions[source + 2], view.projectPosition, view.viewport));
     }
     return bakedProjections.get(glyph);
   };
-  if (!geometry.mapPitch)
-    return { ...placement, anchor, translatedAnchor, perspective: ratio, baked, useVertical, path: collisionPath };
+  if (!geometry.mapPitch) {
+    return {
+      ...placement,
+      anchor,
+      translatedAnchor,
+      perspective: ratio,
+      baked,
+      useVertical,
+      path: collisionPath,
+    };
+  }
   const points = placement.points.map(groundScreen);
   const path = collisionPath.map(groundScreen);
   if (points.some(point => !point) || path.some(point => !point))
     return undefined;
-  return { ...placement, anchor, translatedAnchor, perspective: ratio, baked, useVertical, points: points.filter((point): point is { x: number; y: number } => point !== undefined), path: path.filter((point): point is { x: number; y: number } => point !== undefined), labelPoints: placement.points };
+  return {
+    ...placement,
+    anchor,
+    translatedAnchor,
+    perspective: ratio,
+    baked,
+    useVertical,
+    points: points.filter((point): point is { x: number; y: number } => point !== undefined),
+    path: path.filter((point): point is { x: number; y: number } => point !== undefined),
+    labelPoints: placement.points,
+  };
 }
 
 /** Project selected line glyphs along the current screen path. */
@@ -1030,8 +1133,12 @@ export function updateLineSymbolGeometry(geometry: SymbolPrimitiveGeometry, view
         changed = hideLineInstance(geometry, i) || changed;
         break;
       }
-      const dx = Math.fround(labelPoint ? symbolMercatorDelta(labelPoint.x, labelBaked!.x + metres.x) : point.x - baked.sx);
-      const dy = Math.fround(labelPoint ? labelPoint.y - labelBaked!.y - metres.y : point.y - baked.sy);
+      const dx = Math.fround(labelPoint
+        ? symbolMercatorDelta(labelPoint.x, labelBaked!.x + metres.x)
+        : point.x - baked.sx);
+      const dy = Math.fround(labelPoint
+        ? labelPoint.y - labelBaked!.y - metres.y
+        : point.y - baked.sy);
       const angle = Math.fround(placement.angles[glyph]);
       for (let q = 0; q < 4; q++) {
         const offset = (vertex + glyph * 4 + q) * 3;
@@ -1067,8 +1174,12 @@ function pointMapAngle(world: TranslatedSymbolPosition, view: PlacementView): nu
     return undefined;
   const origin = projectToScreen(view.viewProjection, view.width, view.height, world.x, world.y, world.z, view.projectPosition, view.viewport, world.labelPlane);
   const east = symbolGroundPosition(plane.x + 1, plane.y);
-  const point = projectToScreen(view.viewProjection, view.width, view.height, east.x, east.y, east.z, view.projectPosition, view.viewport, world.labelPlane ? { x: plane.x + 1, y: plane.y } : undefined);
-  return origin && point ? Math.atan2(point.sy - origin.sy, point.sx - origin.sx) : undefined;
+  const point = projectToScreen(view.viewProjection, view.width, view.height, east.x, east.y, east.z, view.projectPosition, view.viewport, world.labelPlane
+    ? { x: plane.x + 1, y: plane.y }
+    : undefined);
+  return origin && point
+    ? Math.atan2(point.sy - origin.sy, point.sx - origin.sx)
+    : undefined;
 }
 
 /** The same ground label axes feed collision corners and fitted icon shifts. */
@@ -1079,7 +1190,9 @@ function pointGroundAxes(worldAnchor: TranslatedSymbolPosition, view: PlacementV
   if (!anchor)
     return undefined;
   const world = symbolGroundPosition(anchor.x, anchor.y);
-  const origin = view.projectPosition ? view.projectPosition(world.x, world.y, world.z, worldAnchor.labelPlane ? anchor : undefined) : [world.x, world.y, world.z];
+  const origin = view.projectPosition
+    ? view.projectPosition(world.x, world.y, world.z, worldAnchor.labelPlane ? anchor : undefined)
+    : [world.x, world.y, world.z];
   if (!origin)
     return undefined;
   // A frame projector reuses its tuple; preserve the origin before the
@@ -1087,7 +1200,11 @@ function pointGroundAxes(worldAnchor: TranslatedSymbolPosition, view: PlacementV
   const [originX, originY, originZ] = origin;
   const groundAxis = (x: number, y: number) => {
     const world = symbolGroundPosition(x, y);
-    const point = view.projectPosition ? view.projectPosition(world.x, world.y, world.z, worldAnchor.labelPlane ? { x, y } : undefined) : [world.x, world.y, world.z];
+    const point = view.projectPosition
+      ? view.projectPosition(world.x, world.y, world.z, worldAnchor.labelPlane
+          ? { x, y }
+          : undefined)
+      : [world.x, world.y, world.z];
     if (!point)
       return undefined;
     const dx = point[0] - originX;
@@ -1120,7 +1237,9 @@ export function updateVariableSymbolGeometry(geometry: SymbolTileGeometry, view:
     if (!instance.variable)
       continue;
     const choice = text.variablePlacements[pair.text];
-    const candidate = choice === undefined ? undefined : instance.variable.anchors[choice];
+    const candidate = choice === undefined
+      ? undefined
+      : instance.variable.anchors[choice];
     if (!candidate) {
       if (pair.icon >= 0 && geometry.icon?.variableTextFit && writePointDynamics(geometry.icon, pair.icon, 0, 0, INVALID_LINE_ANGLE))
         changed.add('icon');
@@ -1146,7 +1265,9 @@ export function updateVariableSymbolGeometry(geometry: SymbolTileGeometry, view:
       angle = projectedAngle;
       ({ x, y } = rotateOffsetYDown(x, y, angle));
     }
-    const scale = text.mapPitch ? symbolMetersPerPixel(view.cameraZoom) : view.pixelRatio;
+    const scale = text.mapPitch
+      ? symbolMetersPerPixel(view.cameraZoom)
+      : view.pixelRatio;
     if (writePointDynamics(text, pair.text, x * scale, y * scale, angle))
       changed.add('text');
     const icon = geometry.icon;
@@ -1158,8 +1279,12 @@ export function updateVariableSymbolGeometry(geometry: SymbolTileGeometry, view:
     const iconWorld = translatedSymbolPosition(icon.positions[iconVertex], icon.positions[iconVertex + 1], icon.positions[iconVertex + 2], iconMetres);
     if (!iconWorld)
       continue;
-    let iconX = x * (icon.mapPitch ? symbolMetersPerPixel(view.cameraZoom) : view.pixelRatio);
-    let iconY = y * (icon.mapPitch ? symbolMetersPerPixel(view.cameraZoom) : view.pixelRatio);
+    let iconX = x * (icon.mapPitch
+      ? symbolMetersPerPixel(view.cameraZoom)
+      : view.pixelRatio);
+    let iconY = y * (icon.mapPitch
+      ? symbolMetersPerPixel(view.cameraZoom)
+      : view.pixelRatio);
     if (!icon.mapPitch) {
       const iconAnchor = projectToScreen(view.viewProjection, view.width, view.height, iconWorld.x, iconWorld.y, iconWorld.z, view.projectPosition, view.viewport, iconWorld.labelPlane);
       if (!iconAnchor)
@@ -1185,7 +1310,9 @@ export function updateVariableSymbolGeometry(geometry: SymbolTileGeometry, view:
         iconY += deltaY;
       }
     }
-    const iconAngle = !icon.mapPitch && icon.pointMapRotation === 'map' ? pointMapAngle(iconWorld, view) : 0;
+    const iconAngle = !icon.mapPitch && icon.pointMapRotation === 'map'
+      ? pointMapAngle(iconWorld, view)
+      : 0;
     if (iconAngle !== undefined && writePointDynamics(icon, pair.icon, iconX, iconY, iconAngle))
       changed.add('icon');
   }
@@ -1237,7 +1364,9 @@ function symbolBox(
   if (!translatedAnchorWorld || (view.isPointVisible && !view.isPointVisible(translatedAnchorWorld.x, translatedAnchorWorld.y, translatedAnchorWorld.z))) {
     return undefined;
   }
-  const linePlacement = instance.line ? projections.line(geometry, instanceIndex, view, translation) : undefined;
+  const linePlacement = instance.line
+    ? projections.line(geometry, instanceIndex, view, translation)
+    : undefined;
   if (instance.line && !linePlacement) {
     return undefined;
   }
@@ -1246,13 +1375,21 @@ function symbolBox(
   let rawRatio = 1;
   let pointAnchor: ReturnType<typeof projectToScreen>;
   if (geometry.viewportPerspective || geometry.mapPitch) {
-    const anchor = linePlacement ? instance.collisionCircles ? linePlacement.anchor : linePlacement.translatedAnchor : projectToScreen(m, width, height, translatedAnchorWorld.x, translatedAnchorWorld.y, translatedAnchorWorld.z, view.projectPosition, view.viewport, translatedAnchorWorld.labelPlane);
-    const perspective = linePlacement && instance.collisionCircles ? linePlacement.perspective : anchor && symbolPerspectiveRatio(view.cameraToCenterDistance, anchor.clipW, view.orthographic);
+    const anchor = linePlacement
+      ? instance.collisionCircles ? linePlacement.anchor : linePlacement.translatedAnchor
+      : projectToScreen(m, width, height, translatedAnchorWorld.x, translatedAnchorWorld.y, translatedAnchorWorld.z, view.projectPosition, view.viewport, translatedAnchorWorld.labelPlane);
+    const perspective = linePlacement && instance.collisionCircles
+      ? linePlacement.perspective
+      : anchor && symbolPerspectiveRatio(view.cameraToCenterDistance, anchor.clipW, view.orthographic);
     if (perspective === undefined || (!alwaysShow && perspective < 0.6)) {
       return undefined;
     }
     rawRatio = perspective;
-    ratio = geometry.mapPitch ? variableShift ? 1 : symbolMapPerspectiveRatio(view.cameraToCenterDistance, anchor!.clipW, view.orthographic)! : perspective;
+    ratio = geometry.mapPitch
+      ? variableShift
+        ? 1
+        : symbolMapPerspectiveRatio(view.cameraToCenterDistance, anchor!.clipW, view.orthographic)!
+      : perspective;
     if (!instance.line && !geometry.mapPitch) {
       pointAnchor = anchor;
     }
@@ -1263,7 +1400,9 @@ function symbolBox(
     return lineCollisionCircles(linePlacement.path, radius, width, height);
   }
   const collisionSize = size * ratio;
-  const fontScale = isText ? collisionSize / 24 : collisionSize;
+  const fontScale = isText
+    ? collisionSize / 24
+    : collisionSize;
   // Combined quad corner in y-down screen pixels, matching the vertex
   // shader (offset * max(minFontScale, fontScale) + pxoffset) before its
   // y flip to NDC. Collision stays in y-down space (sy from the top), so
@@ -1287,17 +1426,26 @@ function symbolBox(
     let angle = 0;
     if (!geometry.mapPitch) {
       const worldEast = symbolGroundPosition(plane.anchor.x + metres.x + 1, plane.anchor.y + metres.y);
-      const east = project(worldEast.x, worldEast.y, worldEast.z, translatedAnchorWorld.labelPlane ? { x: plane.anchor.x + metres.x + 1, y: plane.anchor.y + metres.y } : undefined);
+      const east = project(worldEast.x, worldEast.y, worldEast.z, translatedAnchorWorld.labelPlane
+        ? { x: plane.anchor.x + metres.x + 1, y: plane.anchor.y + metres.y }
+        : undefined);
       if (!east)
         return undefined;
       angle = Math.atan2(east.sy - anchor.sy, east.sx - anchor.sx);
     }
     const points: Array<{ sx: number; sy: number }> = [];
-    for (const [x, y] of [[box.x1, box.y1], [box.x2, box.y1], [box.x1, box.y2], [box.x2, box.y2]]) {
+    for (const [x, y] of [
+      [box.x1, box.y1],
+      [box.x2, box.y1],
+      [box.x1, box.y2],
+      [box.x2, box.y2],
+    ]) {
       if (geometry.mapPitch) {
         const scale = ratio * symbolMetersPerPixel(view.cameraZoom);
         const world = symbolGroundPosition(plane.anchor.x + metres.x + x * scale, plane.anchor.y + metres.y + y * scale);
-        const corner = project(world.x, world.y, world.z, translatedAnchorWorld.labelPlane ? { x: plane.anchor.x + metres.x + x * scale, y: plane.anchor.y + metres.y + y * scale } : undefined);
+        const corner = project(world.x, world.y, world.z, translatedAnchorWorld.labelPlane
+          ? { x: plane.anchor.x + metres.x + x * scale, y: plane.anchor.y + metres.y + y * scale }
+          : undefined);
         if (!corner)
           return undefined;
         points.push(corner);
@@ -1307,20 +1455,35 @@ function symbolBox(
         points.push({ sx: anchor.sx + corner.x, sy: anchor.sy + corner.y });
       }
     }
-    return { x1: Math.min(...points.map(point => point.sx)), y1: Math.min(...points.map(point => point.sy)), x2: Math.max(...points.map(point => point.sx)), y2: Math.max(...points.map(point => point.sy)) };
+    return {
+      x1: Math.min(...points.map(point => point.sx)),
+      y1: Math.min(...points.map(point => point.sy)),
+      x2: Math.max(...points.map(point => point.sx)),
+      y2: Math.max(...points.map(point => point.sy)),
+    };
   }
   if (geometry.mapPitch && !instance.line) {
     const anchor = translatedAnchorWorld.labelPlane ?? symbolMercatorPosition(translatedAnchorWorld.x, translatedAnchorWorld.y, translatedAnchorWorld.z);
     if (!anchor)
       return undefined;
-    const axes = geometry.pointMapRotation === 'viewport' ? pointGroundAxes(translatedAnchorWorld, view) : { east: { x: 1, y: 0 }, south: { x: 0, y: 1 } };
+    const axes = geometry.pointMapRotation === 'viewport'
+      ? pointGroundAxes(translatedAnchorWorld, view)
+      : {
+          east: { x: 1, y: 0 },
+          south: { x: 0, y: 1 },
+        };
     if (!axes)
       return undefined;
     const corners = instance.collisionBox
       ? (() => {
           const box = instance.collisionBox!;
           const scale = ratio;
-          return [[box.x1, box.y1], [box.x2, box.y1], [box.x1, box.y2], [box.x2, box.y2]].map(([x, y]) => ({ x: x * scale, y: y * scale }));
+          return [
+            [box.x1, box.y1],
+            [box.x2, box.y1],
+            [box.x1, box.y2],
+            [box.x2, box.y2],
+          ].map(([x, y]) => ({ x: x * scale, y: y * scale }));
         })()
       : Array.from({ length: instance.vertexCount }, (_, index) => {
           const vertex = instance.vertexStart + index;
@@ -1335,12 +1498,21 @@ function symbolBox(
       const x = (axes.east.x * offsetX + axes.south.x * offsetY) * scale;
       const y = (axes.east.y * offsetX + axes.south.y * offsetY) * scale;
       const world = symbolGroundPosition(anchor.x + x, anchor.y + y);
-      const point = project(world.x, world.y, world.z, translatedAnchorWorld.labelPlane ? { x: anchor.x + x, y: anchor.y + y } : undefined);
+      const point = project(world.x, world.y, world.z, translatedAnchorWorld.labelPlane
+        ? { x: anchor.x + x, y: anchor.y + y }
+        : undefined);
       if (!point)
         return undefined;
       points.push(point);
     }
-    return points.length ? { x1: Math.min(...points.map(point => point.sx)), y1: Math.min(...points.map(point => point.sy)), x2: Math.max(...points.map(point => point.sx)), y2: Math.max(...points.map(point => point.sy)) } : undefined;
+    return points.length
+      ? {
+          x1: Math.min(...points.map(point => point.sx)),
+          y1: Math.min(...points.map(point => point.sy)),
+          x2: Math.max(...points.map(point => point.sx)),
+          y2: Math.max(...points.map(point => point.sy)),
+        }
+      : undefined;
   }
   // Line-placed symbols rotate per quad: union the rotated quad boxes.
   // Point symbols share one anchor and zero angles (fast path).
@@ -1358,13 +1530,28 @@ function symbolBox(
         const angle = pointMapAngle(translatedAnchorWorld, view);
         if (angle === undefined)
           return undefined;
-        const corners = [[box.x1, box.y1], [box.x2, box.y1], [box.x1, box.y2], [box.x2, box.y2]].map(([x, y]) => rotateOffsetYDown((x + variableShift.x) * scale, (y + variableShift.y) * scale, angle));
-        projectedBox = { x1: projected.sx + Math.min(...corners.map(point => point.x)), y1: projected.sy + Math.min(...corners.map(point => point.y)), x2: projected.sx + Math.max(...corners.map(point => point.x)), y2: projected.sy + Math.max(...corners.map(point => point.y)) };
+        const corners = [
+          [box.x1, box.y1],
+          [box.x2, box.y1],
+          [box.x1, box.y2],
+          [box.x2, box.y2],
+        ].map(([x, y]) => rotateOffsetYDown((x + variableShift.x) * scale, (y + variableShift.y) * scale, angle));
+        projectedBox = {
+          x1: projected.sx + Math.min(...corners.map(point => point.x)),
+          y1: projected.sy + Math.min(...corners.map(point => point.y)),
+          x2: projected.sx + Math.max(...corners.map(point => point.x)),
+          y2: projected.sy + Math.max(...corners.map(point => point.y)),
+        };
       }
       else {
         const x = projected.sx + (variableShift?.x ?? 0) * scale;
         const y = projected.sy + (variableShift?.y ?? 0) * scale;
-        projectedBox = { x1: x + box.x1 * scale, y1: y + box.y1 * scale, x2: x + box.x2 * scale, y2: y + box.y2 * scale };
+        projectedBox = {
+          x1: x + box.x1 * scale,
+          y1: y + box.y1 * scale,
+          x2: x + box.x2 * scale,
+          y2: y + box.y2 * scale,
+        };
       }
       // MapLibre draws an allow-overlap half even when its worker collision
       // box cannot be placed in the grid. Visibility still requires a valid
@@ -1415,9 +1602,15 @@ function symbolBox(
     }
     const dynamic = (instance.vertexStart + q) * 3;
     const glyph = q / 4;
-    const angle = linePlacement ? linePlacement.angles[glyph] : dynamics[dynamic + 2];
-    const centerX = linePlacement ? linePlacement.points[glyph].x : projected.sx + dynamics[dynamic];
-    const centerY = linePlacement ? linePlacement.points[glyph].y : projected.sy + dynamics[dynamic + 1];
+    const angle = linePlacement
+      ? linePlacement.angles[glyph]
+      : dynamics[dynamic + 2];
+    const centerX = linePlacement
+      ? linePlacement.points[glyph].x
+      : projected.sx + dynamics[dynamic];
+    const centerY = linePlacement
+      ? linePlacement.points[glyph].y
+      : projected.sy + dynamics[dynamic + 1];
     for (let v = 0; v < 4; v++) {
       const point = combined(instance.vertexStart + q + v);
       // R_ydown (MapLibre's effective on-screen rotation): x' = x*cos - y*sin,
@@ -1429,7 +1622,9 @@ function symbolBox(
         const label = linePlacement.labelPoints[glyph];
         const scale = symbolMetersPerPixel(view.cameraZoom) / pixelRatio;
         const world = symbolGroundPosition(label.x + rotatedPoint.x * scale, label.y + rotatedPoint.y * scale);
-        const projectedCorner = project(world.x, world.y, world.z, translatedAnchorWorld.labelPlane ? { x: label.x + rotatedPoint.x * scale, y: label.y + rotatedPoint.y * scale } : undefined);
+        const projectedCorner = project(world.x, world.y, world.z, translatedAnchorWorld.labelPlane
+          ? { x: label.x + rotatedPoint.x * scale, y: label.y + rotatedPoint.y * scale }
+          : undefined);
         if (!projectedCorner)
           return undefined;
         sx = projectedCorner.sx;
@@ -1441,7 +1636,9 @@ function symbolBox(
       y2 = Math.max(y2, sy);
     }
   }
-  return x1 === Infinity ? undefined : { x1, y1, x2, y2 };
+  return x1 === Infinity
+    ? undefined
+    : { x1, y1, x2, y2 };
 }
 
 function hasRotation(dynamics: Float32Array, start: number, count: number): boolean {

@@ -35,7 +35,10 @@ export class WorkerPool {
         const worker = config.WORKER_URL
           ? new Worker(config.WORKER_URL, { type: 'module' })
           : new Worker(new URL('./tile.worker.ts', import.meta.url), { type: 'module' });
-        const state: WorkerState = { listeners: new Set(), subscriptions: [] };
+        const state: WorkerState = {
+          listeners: new Set(),
+          subscriptions: [],
+        };
         this.workerStates.set(worker, state);
         const fail = (error: Error): void => {
           if (state.failure) {

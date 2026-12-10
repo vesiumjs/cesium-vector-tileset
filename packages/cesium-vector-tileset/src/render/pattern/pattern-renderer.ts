@@ -376,7 +376,9 @@ function rectForFeature(
 
   const name = constantPatternName(layer);
   const position = patternPosition(atlas.patternPositions, name ?? null);
-  return position ? { tlbr: position.tlbr, pixelRatio: position.pixelRatio } : undefined;
+  return position
+    ? { tlbr: position.tlbr, pixelRatio: position.pixelRatio }
+    : undefined;
 }
 
 function patternStyleSignature(
@@ -495,7 +497,11 @@ function surfaceGeometry(
 function patternExtrusionGeometry(geometry: ExtrusionPrimitiveGeometry, rect: PatternAtlasRect, tileID: TileID): Geometry {
   const attributes: Geometry['attributes'] & Record<string, GeometryAttribute | undefined> = {
     position: new GeometryAttribute({ componentDatatype: ComponentDatatype.DOUBLE, componentsPerAttribute: 3, values: geometry.positions }),
-    st: new GeometryAttribute({ componentDatatype: ComponentDatatype.FLOAT, componentsPerAttribute: 2, values: extrusionPatternUVs(geometry, rect, tileID) }),
+    st: new GeometryAttribute({
+      componentDatatype: ComponentDatatype.FLOAT,
+      componentsPerAttribute: 2,
+      values: extrusionPatternUVs(geometry, rect, tileID),
+    }),
     a_extrusionNormal: new GeometryAttribute({ componentDatatype: ComponentDatatype.FLOAT, componentsPerAttribute: 3, values: geometry.normals }),
     a_extrusionTop: new GeometryAttribute({ componentDatatype: ComponentDatatype.FLOAT, componentsPerAttribute: 1, values: geometry.topWeights }),
     normal: undefined,
@@ -623,7 +629,9 @@ export class PatternTileRenderer {
   }
 
   get tileIds(): ReadonlyArray<string> {
-    return this._tileIdsCache ??= [...this._tiles.keys()];
+    return this._tileIdsCache ??= [
+      ...this._tiles.keys(),
+    ];
   }
 
   /** Detached cache entries and staged builds still need their layer parents. */
@@ -706,12 +714,21 @@ export class PatternTileRenderer {
       for (const { primitive } of entries) {
         if (primitive instanceof FillGeometryPrimitive) {
           const fill = this._fillPaint.get(primitive);
-          if (fill && !fill.translation && !snapshot.has(primitive))
-            snapshot.set(primitive, { kind: 'fill', translation: primitive.captureCameraPaint(fill.layer) });
+          if (fill && !fill.translation && !snapshot.has(primitive)) {
+            snapshot.set(primitive, {
+              kind: 'fill',
+              translation: primitive.captureCameraPaint(fill.layer),
+            });
+          }
         }
         const paint = this._extrusionPaint.get(primitive);
-        if (paint && !paint.frozen && !snapshot.has(primitive))
-          snapshot.set(primitive, { kind: 'extrusion', lighting: paint.appearance.captureLighting(), translation: freezeExtrusionTranslation(paint.layer) });
+        if (paint && !paint.frozen && !snapshot.has(primitive)) {
+          snapshot.set(primitive, {
+            kind: 'extrusion',
+            lighting: paint.appearance.captureLighting(),
+            translation: freezeExtrusionTranslation(paint.layer),
+          });
+        }
       }
     }
     return snapshot;
@@ -838,7 +855,9 @@ export class PatternTileRenderer {
   }
 
   getTilePrimitives(tileId: string): readonly Primitive[] {
-    return [...new Set(this._tiles.get(tileId)?.map(entry => entry.primitive) ?? [])];
+    return [
+      ...new Set(this._tiles.get(tileId)?.map(entry => entry.primitive) ?? []),
+    ];
   }
 
   /** Read-only query; shared primitives may be visited more than once. */
@@ -912,14 +931,30 @@ export class PatternTileRenderer {
       const properties = bucket instanceof FillBucket
         ? ['fill-pattern', 'fill-opacity', 'fill-layer-opacity']
         : bucket instanceof LineBucket
-          ? ['line-pattern', 'line-width', 'line-gap-width', 'line-offset', 'line-blur', 'line-opacity', 'line-layer-opacity']
-          : ['fill-extrusion-pattern', 'fill-extrusion-height', 'fill-extrusion-base', 'fill-extrusion-vertical-gradient', 'fill-extrusion-opacity'];
+          ? [
+              'line-pattern',
+              'line-width',
+              'line-gap-width',
+              'line-offset',
+              'line-blur',
+              'line-opacity',
+              'line-layer-opacity',
+            ]
+          : [
+              'fill-extrusion-pattern',
+              'fill-extrusion-height',
+              'fill-extrusion-base',
+              'fill-extrusion-vertical-gradient',
+              'fill-extrusion-opacity',
+            ];
       // Constant geometry paint is held by the layer, including omitted
       // transparent features. Source/composite paint changes are represented
       // by the binder revision; composite interpolation also depends on zoom.
       inputs.set(layer.id, JSON.stringify([
         bucket.programConfigurations.paintRevision,
-        bucket.programConfigurations.hasCompositeProperties() ? zoom : undefined,
+        bucket.programConfigurations.hasCompositeProperties()
+          ? zoom
+          : undefined,
         ...properties.map(property => constantValue(layer as Parameters<typeof constantValue>[0], property)),
       ]));
     }
@@ -1004,7 +1039,9 @@ export class PatternTileRenderer {
   }: PatternBuildInput): PatternBuildBegun {
     // Geometry stores local repeats; owner uniforms apply the live map zoom.
     const layerKey = layers.map(layer => layer.id).join('|');
-    const atlasVersion = atlas ? String(atlas.revision ?? 0) : '';
+    const atlasVersion = atlas
+      ? String(atlas.revision ?? 0)
+      : '';
     const existing = this._tiles.get(tileId);
     const tileState = this._tileStates.get(tileId);
     const patternGeometry = this._patternGeometryInputs(buckets, layers, styleZoom);
@@ -1016,7 +1053,10 @@ export class PatternTileRenderer {
       && (!tileState.zoomDependentPaint || tileState.styleZoom === styleZoom)) {
       this._thawPaint(existing ?? [], layers);
       this._updateTileState(tileState, styleRevision, styleMutationRevision, styleZoom);
-      return { status: 'complete', update: { removed: [], added: [], removedMaterials: [] } };
+      return {
+        status: 'complete',
+        update: { removed: [], added: [], removedMaterials: [] },
+      };
     }
     // Hashed on demand below (see the content-keyed reuse comment): steady
     // frames leave through the fast path above without paying for it.
@@ -1029,7 +1069,9 @@ export class PatternTileRenderer {
       // Reuse geometry only for the same source buckets. Equal atlas bytes
       // and paint signatures do not imply equal feature positions after a
       // worker reload. Hash the atlas lazily after the fast path above.
-        atlasKey ??= atlas ? patternAtlasKey(atlas) : '';
+        atlasKey ??= atlas
+          ? patternAtlasKey(atlas)
+          : '';
         if (entry.atlasKey !== atlasKey) {
           return false;
         }
@@ -1064,7 +1106,10 @@ export class PatternTileRenderer {
         entry.paintRevision = bucket.programConfigurations.paintRevision;
       }
       this._tileStates.set(tileId, this._createTileState(tileFeatureIndex, buckets, layers, atlas, mode, layerKey, atlasVersion, styleRevision, styleMutationRevision, styleZoom, patternGeometry));
-      return { status: 'complete', update: { removed: [], added: [], removedMaterials: [] } };
+      return {
+        status: 'complete',
+        update: { removed: [], added: [], removedMaterials: [] },
+      };
     }
 
     // A build owns only staged resources. The live tile stays registered and
@@ -1144,7 +1189,10 @@ export class PatternTileRenderer {
         // moves them into the shared layer collections (PrimitiveCollection
         // removes destroy the primitive when destroyPrimitives is set, and
         // the default differs per construction site, so state it).
-        staged = { layerId: layer.id, staging: new PrimitiveCollection({ destroyPrimitives: false }) };
+        staged = {
+          layerId: layer.id,
+          staging: new PrimitiveCollection({ destroyPrimitives: false }),
+        };
         state.staged.push(staged);
       }
       if (!state.patternGeometry.has(layer.id)) {
@@ -1329,9 +1377,16 @@ export class PatternTileRenderer {
     budget?: Budget,
   ): { entries: PatternPrimitiveEntry[]; resume?: PatternFillResume } {
     const entries: PatternPrimitiveEntry[] = [];
-    const lineLayer = bucket instanceof LineBucket ? bucket.layers.find(candidate => candidate.id === layer.id) : undefined;
+    const lineLayer = bucket instanceof LineBucket
+      ? bucket.layers.find(candidate => candidate.id === layer.id)
+      : undefined;
     const cameraShape = lineLayer
-      ? (['line-width', 'line-gap-width', 'line-offset', 'line-blur'] as const).map((property) => {
+      ? ([
+          'line-width',
+          'line-gap-width',
+          'line-offset',
+          'line-blur',
+        ] as const).map((property) => {
           const kind = lineLayer._transitionablePaint._values[property]?.value.expression.kind;
           return kind === 'camera' || kind === 'composite';
         })
@@ -1343,7 +1398,10 @@ export class PatternTileRenderer {
       const key = patternMaterialKey(rect, opacity);
       let entry = atlasState.materials.get(key);
       if (!entry) {
-        entry = { material: patternMaterial(atlasState.source, rect, opacity, atlas), refs: 0 };
+        entry = {
+          material: patternMaterial(atlasState.source, rect, opacity, atlas),
+          refs: 0,
+        };
         atlasState.materials.set(key, entry);
         // One GPU texture per atlas content: every material sampling this
         // canvas adopts the shared texture (which Cesium uses verbatim)
@@ -1374,7 +1432,10 @@ export class PatternTileRenderer {
     };
     const allowPicking = this._picking.enabled(layer.type as PatternPrimitiveID['type']);
     const makeId = (featureIndex: number): PatternFeatureID => allowPicking
-      ? { ...this._picking.feature(layer, tileFeatureIndex, featureIndex), featureIndex }
+      ? {
+          ...this._picking.feature(layer, tileFeatureIndex, featureIndex),
+          featureIndex,
+        }
       : { featureIndex };
 
     if (bucket instanceof FillBucket) {
@@ -1387,7 +1448,10 @@ export class PatternTileRenderer {
       let first = resume === undefined;
       for (let gi = startIndex; gi < geometries.length; gi++) {
         if (!first && budget?.exhausted) {
-          return { entries, resume: { fillIndex: gi, groups } };
+          return {
+            entries,
+            resume: { fillIndex: gi, groups },
+          };
         }
         first = false;
         const geometry = geometries[gi];
@@ -1411,7 +1475,11 @@ export class PatternTileRenderer {
               rect,
             ),
             id,
-            attributes: allowPicking ? { show: new ShowGeometryInstanceAttribute(true) } : undefined,
+            attributes: allowPicking
+              ? {
+                  show: new ShowGeometryInstanceAttribute(true),
+                }
+              : undefined,
           }),
           material: material.material,
           materialKey: material.key,
@@ -1434,17 +1502,25 @@ export class PatternTileRenderer {
           continue;
         }
         const layout = bucket.featureLineJoinCaps[geometry.featureIndex] ?? bucket.lineJoinCap;
-        const canonical = 'canonical' in tileID ? tileID.canonical : tileID;
+        const canonical = 'canonical' in tileID
+          ? tileID.canonical
+          : tileID;
         const lineGeometry = createLineGeometry(geometry.positions, {
           ...layout,
-          widthPx: radiusUsesZoom ? 255 : style.gapWidthPx > 0 ? style.gapWidthPx + style.widthPx * 2 : style.widthPx,
+          widthPx: radiusUsesZoom
+            ? 255
+            : style.gapWidthPx > 0
+              ? style.gapWidthPx + style.widthPx * 2
+              : style.widthPx,
           textureDistance: true,
         }, planar, { tileID: canonical, tilePositions: geometry.tilePositions });
         if (!lineGeometry) {
           continue;
         }
         const patternWidth = (rect.tlbr[2] - rect.tlbr[0]) / rect.pixelRatio;
-        const zoom = 'overscaledZ' in tileID ? tileID.overscaledZ : tileID.z;
+        const zoom = 'overscaledZ' in tileID
+          ? tileID.overscaledZ
+          : tileID.z;
         const distances = (lineGeometry.attributes as Geometry['attributes'] & { a_linesofar: GeometryAttribute }).a_linesofar.values as Float32Array;
         const scale = TILE_SIZE_PX * 2 ** zoom / patternWidth;
         for (let index = 0; index < distances.length; index++) distances[index] *= scale;
@@ -1455,10 +1531,31 @@ export class PatternTileRenderer {
             geometry: lineGeometry,
             id,
             attributes: {
-              ...(allowPicking ? { show: new ShowGeometryInstanceAttribute(true) } : {}),
+              ...(allowPicking
+                ? {
+                    show: new ShowGeometryInstanceAttribute(true),
+                  }
+                : {}),
               color: ColorGeometryInstanceAttribute.fromColor(Color.WHITE),
-              lineWidth: new GeometryInstanceAttribute({ componentDatatype: ComponentDatatype.FLOAT, componentsPerAttribute: 4, value: [style.widthPx, style.gapWidthPx, style.offsetPx, style.blurPx] }),
-              lineMiterLimit: new GeometryInstanceAttribute({ componentDatatype: ComponentDatatype.FLOAT, componentsPerAttribute: 1, value: [layout.join === 'bevel' ? 1.05 : layout.miterLimit] }),
+              lineWidth: new GeometryInstanceAttribute({
+                componentDatatype: ComponentDatatype.FLOAT,
+                componentsPerAttribute: 4,
+                value: [
+                  style.widthPx,
+                  style.gapWidthPx,
+                  style.offsetPx,
+                  style.blurPx,
+                ],
+              }),
+              lineMiterLimit: new GeometryInstanceAttribute({
+                componentDatatype: ComponentDatatype.FLOAT,
+                componentsPerAttribute: 1,
+                value: [
+                  layout.join === 'bevel'
+                    ? 1.05
+                    : layout.miterLimit,
+                ],
+              }),
             },
           }),
           material: material.material,
@@ -1487,11 +1584,19 @@ export class PatternTileRenderer {
             geometry: patternExtrusionGeometry(geometry, rect, tileID),
             id,
             attributes: {
-              ...(allowPicking ? { show: new ShowGeometryInstanceAttribute(true) } : {}),
+              ...(allowPicking
+                ? {
+                    show: new ShowGeometryInstanceAttribute(true),
+                  }
+                : {}),
               extrusionShape: new GeometryInstanceAttribute({
                 componentDatatype: ComponentDatatype.FLOAT,
                 componentsPerAttribute: 3,
-                value: [geometry.style.base, geometry.style.height, geometry.style.verticalGradient ? 1 : 0],
+                value: [
+                  geometry.style.base,
+                  geometry.style.height,
+                  geometry.style.verticalGradient ? 1 : 0,
+                ],
               }),
             },
           }),
@@ -1506,9 +1611,13 @@ export class PatternTileRenderer {
 
     const paintRevision = bucket.programConfigurations.paintRevision;
     const zoomDependentPaint = bucket.programConfigurations.hasCompositeProperties();
-    const clip = bucket instanceof LineBucket || bucket instanceof FillBucket ? new LineTileClip(tileID) : undefined;
+    const clip = bucket instanceof LineBucket || bucket instanceof FillBucket
+      ? new LineTileClip(tileID)
+      : undefined;
     for (const group of groups.values()) {
-      const pages = bucket instanceof LineBucket ? linePages(group.geometryInstances) : [group.geometryInstances];
+      const pages = bucket instanceof LineBucket
+        ? linePages(group.geometryInstances)
+        : [group.geometryInstances];
       let first = true;
       let pendingOffset = 0;
       for (const instances of pages) {
@@ -1530,9 +1639,18 @@ export class PatternTileRenderer {
           };
         }
         const primitive = bucket instanceof LineBucket
-          ? new GeometryPrimitive({ geometryInstances: instances, appearance: new PatternLineAppearance(group.material), allowPicking }, 'line', lineAppearanceForMode)
+          ? new GeometryPrimitive({
+              geometryInstances: instances,
+              appearance: new PatternLineAppearance(group.material),
+              allowPicking,
+            }, 'line', lineAppearanceForMode)
           : bucket instanceof FillExtrusionBucket
-            ? new ExtrusionGeometryPrimitive({ geometryInstances: instances, appearance: new PatternExtrusionAppearance(group.material, surfaceCoordinates!.uniforms, this.lighting), compressVertices: false, allowPicking })
+            ? new ExtrusionGeometryPrimitive({
+                geometryInstances: instances,
+                appearance: new PatternExtrusionAppearance(group.material, surfaceCoordinates!.uniforms, this.lighting),
+                compressVertices: false,
+                allowPicking,
+              })
             : patternPrimitive(instances, group.material, surfaceCoordinates!.uniforms, allowPicking);
         if (primitive instanceof FillGeometryPrimitive) {
           const fillLayer = layer as FillStyleLayer;
@@ -1547,7 +1665,12 @@ export class PatternTileRenderer {
           const extrusionLayer = layer as FillExtrusionStyleLayer;
           const appearance = primitive.appearance as PatternExtrusionAppearance;
           appearance.setTranslation(extrusionLayer.paint.get('fill-extrusion-translate'), extrusionLayer.paint.get('fill-extrusion-translate-anchor') === 'viewport', styleZoom ?? bucket.zoom, this._cameraBearing);
-          this._extrusionPaint.set(primitive, { appearance, layer: extrusionLayer, lighting: this.lighting, frozen: false });
+          this._extrusionPaint.set(primitive, {
+            appearance,
+            layer: extrusionLayer,
+            lighting: this.lighting,
+            frozen: false,
+          });
         }
         if (surfaceCoordinates)
           this._surfaceCoordinates.set(primitive, surfaceCoordinates);
@@ -1564,7 +1687,9 @@ export class PatternTileRenderer {
         registerDrawBatch(primitive, {
           layerId: layer.id,
           tileId,
-          kind: bucket instanceof FillExtrusionBucket ? 'extrusion' : 'pattern',
+          kind: bucket instanceof FillExtrusionBucket
+            ? 'extrusion'
+            : 'pattern',
         });
         collection.add(primitive);
         const groupBytes = instances.reduce((bytes, instance) => bytes + geometryBytes(instance.geometry), 0);
@@ -1614,7 +1739,10 @@ export class PatternTileRenderer {
     return {
       removed: released.removed,
       added: [],
-      removedMaterials: [...released.removedMaterials, ...evictedMaterials],
+      removedMaterials: [
+        ...released.removedMaterials,
+        ...evictedMaterials,
+      ],
     };
   }
 
@@ -1634,7 +1762,9 @@ export class PatternTileRenderer {
    */
   private _evictRetiredEntry(tileId: string): Material[] {
     const retired = this._retired.take(tileId);
-    return retired ? this._evictRetiredEntries(tileId, retired) : [];
+    return retired
+      ? this._evictRetiredEntries(tileId, retired)
+      : [];
   }
 
   /**
@@ -1662,7 +1792,11 @@ export class PatternTileRenderer {
     if (!entries) {
       // No live entries: a leftover retired entry is gone for good, release
       // it instead of dropping its refs silently.
-      return { removed: [], added: [], removedMaterials: this._evictRetiredEntry(tileId) };
+      return {
+        removed: [],
+        added: [],
+        removedMaterials: this._evictRetiredEntry(tileId),
+      };
     }
     this.setTileVisible(tileId, true);
     const seen = new Set<Primitive>();
@@ -1802,7 +1936,9 @@ export class PatternTileRenderer {
     }
     return {
       removed,
-      removedMaterials: [...new Set(removedMaterials)],
+      removedMaterials: [
+        ...new Set(removedMaterials),
+      ],
     };
   }
 
@@ -1824,7 +1960,10 @@ export class PatternTileRenderer {
           continue;
         const translation = paint.frozen
           ? paint.translation!(zoom)
-          : { pixels: paint.layer.paint.get('fill-extrusion-translate'), viewport: paint.layer.paint.get('fill-extrusion-translate-anchor') === 'viewport' };
+          : {
+              pixels: paint.layer.paint.get('fill-extrusion-translate'),
+              viewport: paint.layer.paint.get('fill-extrusion-translate-anchor') === 'viewport',
+            };
         paint.appearance.setTranslation(translation.pixels, translation.viewport, zoom, bearing);
       }
     }
@@ -1846,7 +1985,12 @@ export class PatternTileRenderer {
         if (line && line.zoom !== zoom) {
           for (const instance of line.instances) {
             const style = line.evaluate.get((instance.id as PatternFeatureID).featureIndex)!(zoom);
-            const value = [Math.max(0, style.widthPx), style.gapWidthPx, style.offsetPx, style.blurPx];
+            const value = [
+              Math.max(0, style.widthPx),
+              style.gapWidthPx,
+              style.offsetPx,
+              style.blurPx,
+            ];
             if (primitive.ready)
               primitive.getGeometryInstanceAttributes(instance.id).lineWidth = value;
             else instance.attributes.lineWidth.value = value;
@@ -1875,7 +2019,9 @@ export class PatternTileRenderer {
     for (const retained of this._retainedSurfaces)
       retained.release();
     const result: PatternTileUpdate = { removed: [], added: [], removedMaterials: [] };
-    for (const tileId of [...this._tiles.keys()]) {
+    for (const tileId of [
+      ...this._tiles.keys(),
+    ]) {
       const update = this.removeTile(tileId);
       result.removed.push(...update.removed);
       result.removedMaterials.push(...update.removedMaterials);

@@ -56,7 +56,9 @@ export class LineGeometryUpload {
 
   count(vertexArray: unknown): number {
     const index = this.vertexArrays.indexOf(vertexArray as LineVertexArray);
-    return index < 0 ? 0 : this.counts[index];
+    return index < 0
+      ? 0
+      : this.counts[index];
   }
 
   /**
@@ -76,7 +78,13 @@ export class LineGeometryUpload {
         const bytes = new Uint8Array(values.buffer, values.byteOffset, values.byteLength);
         const buffer = runtime.Buffer.createVertexBuffer({ context, sizeInBytes: bytes.byteLength, usage: runtime.BufferUsage.STATIC_DRAW });
         this._buffers.push(buffer);
-        attributes.push({ index: locations[name], vertexBuffer: buffer, componentDatatype: attribute.componentDatatype, componentsPerAttribute: attribute.componentsPerAttribute, normalize: attribute.normalize });
+        attributes.push({
+          index: locations[name],
+          vertexBuffer: buffer,
+          componentDatatype: attribute.componentDatatype,
+          componentsPerAttribute: attribute.componentsPerAttribute,
+          normalize: attribute.normalize,
+        });
         for (let offset = 0; offset < bytes.length; offset += uploadBytes) {
           buffer.copyFromArrayView(bytes.subarray(offset, Math.min(bytes.length, offset + uploadBytes)), offset);
           yield;
@@ -87,8 +95,15 @@ export class LineGeometryUpload {
       if (indexKind !== '[object Uint16Array]' && indexKind !== '[object Uint32Array]')
         throw new TypeError('prepared line indices require unsigned typed storage');
       const indices = storedIndices as Uint16Array | Uint32Array;
-      const indexDatatype = indexKind === '[object Uint32Array]' ? IndexDatatype.UNSIGNED_INT : IndexDatatype.UNSIGNED_SHORT;
-      const indexBuffer = runtime.Buffer.createIndexBuffer({ context, sizeInBytes: indices.byteLength, indexDatatype, usage: runtime.BufferUsage.STATIC_DRAW });
+      const indexDatatype = indexKind === '[object Uint32Array]'
+        ? IndexDatatype.UNSIGNED_INT
+        : IndexDatatype.UNSIGNED_SHORT;
+      const indexBuffer = runtime.Buffer.createIndexBuffer({
+        context,
+        sizeInBytes: indices.byteLength,
+        indexDatatype,
+        usage: runtime.BufferUsage.STATIC_DRAW,
+      });
       this._buffers.push(indexBuffer);
       this.vertexArrays.push(new runtime.VertexArray({ context, attributes, indexBuffer }));
       const ends = ranges.filter(range => range.index === geometryIndex).map(range => range.offset + range.count);

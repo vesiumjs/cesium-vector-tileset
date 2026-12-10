@@ -7,7 +7,9 @@ const appearances = new WeakMap<Appearance, Map<string, Appearance>>();
 export function lineAppearanceForMode(source: Appearance, mode: SceneMode): Appearance {
   if (mode === SceneMode.MORPHING)
     return source;
-  const literal = mode === SceneMode.SCENE3D ? '1.0' : '0.0';
+  const literal = mode === SceneMode.SCENE3D
+    ? '1.0'
+    : '0.0';
   let variants = appearances.get(source);
   if (!variants) {
     variants = new Map();
@@ -17,8 +19,14 @@ export function lineAppearanceForMode(source: Appearance, mode: SceneMode): Appe
   if (!appearance) {
     appearance = Object.create(Object.getPrototypeOf(source), {
       ...Object.getOwnPropertyDescriptors(source),
-      vertexShaderSource: { value: source.vertexShaderSource.replaceAll('czm_morphTime', literal), configurable: true },
-      fragmentShaderSource: { value: source.fragmentShaderSource.replaceAll('czm_morphTime', literal), configurable: true },
+      vertexShaderSource: {
+        value: source.vertexShaderSource.replaceAll('czm_morphTime', literal),
+        configurable: true,
+      },
+      fragmentShaderSource: {
+        value: source.fragmentShaderSource.replaceAll('czm_morphTime', literal),
+        configurable: true,
+      },
     }) as Appearance;
     variants.set(literal, appearance);
   }

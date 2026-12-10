@@ -116,7 +116,12 @@ export class SourceRenderSync {
       patternStyleRevision: input.styleRevision,
       imageUpdateRevision: input.imageUpdateRevision,
     });
-    return { renderableCount: renderableIds.length, changed: !sameRenderableSet || residentChanged, memoryChanged, featureStateChanged };
+    return {
+      renderableCount: renderableIds.length,
+      changed: !sameRenderableSet || residentChanged,
+      memoryChanged,
+      featureStateChanged,
+    };
   }
 
   /**

@@ -23,9 +23,14 @@ export const fromGeojsonVt = encodeTile as (
 export const test = base.extend<{ cpuThrottle: void }, { renderUrl: string }>({
   cpuThrottle: [
     async ({ page }, use) => {
-      const session = process.env.E2E_CPU_RATE ? await page.context().newCDPSession(page) : undefined;
-      if (session)
-        await session.send('Emulation.setCPUThrottlingRate', { rate: Number(process.env.E2E_CPU_RATE) });
+      const session = process.env.E2E_CPU_RATE
+        ? await page.context().newCDPSession(page)
+        : undefined;
+      if (session) {
+        await session.send('Emulation.setCPUThrottlingRate', {
+          rate: Number(process.env.E2E_CPU_RATE),
+        });
+      }
       try {
         await use();
       }
@@ -46,7 +51,12 @@ export const test = base.extend<{ cpuThrottle: void }, { renderUrl: string }>({
       const server = await createServer({
         resolve: {
           alias: process.env.E2E_CESIUM_BUILD === 'production'
-            ? [{ find: /^cesium$/, replacement: path.join(path.dirname(createRequire(import.meta.url).resolve('cesium/package.json')), 'Build/Cesium/index.js') }]
+            ? [
+                {
+                  find: /^cesium$/,
+                  replacement: path.join(path.dirname(createRequire(import.meta.url).resolve('cesium/package.json')), 'Build/Cesium/index.js'),
+                },
+              ]
             : [],
         },
         cacheDir: path.resolve('node_modules/.cache/playwright/vite', `${process.pid}-${workerInfo.workerIndex}`),
@@ -58,44 +68,46 @@ export const test = base.extend<{ cpuThrottle: void }, { renderUrl: string }>({
           ],
         },
         plugins: process.env.E2E_BASELINE_DIR
-          ? [{
-              name: 'captured-performance-baseline',
-              enforce: 'pre',
-              async resolveId(source, importer) {
-                if (!importer || !source.startsWith('.'))
-                  return;
-                const resolved = path.resolve(path.dirname(importer.split('?')[0]), source);
-                const relative = path.relative(process.cwd(), resolved);
-                if (!relative.startsWith('packages/cesium-vector-tileset/src/'))
-                  return;
-                for (const extension of ['.ts', '/index.ts', '']) {
-                  try {
-                    await readFile(path.join(process.env.E2E_BASELINE_DIR!, relative + extension), 'utf8');
-                    return resolved + extension;
+          ? [
+              {
+                name: 'captured-performance-baseline',
+                enforce: 'pre',
+                async resolveId(source, importer) {
+                  if (!importer || !source.startsWith('.'))
+                    return;
+                  const resolved = path.resolve(path.dirname(importer.split('?')[0]), source);
+                  const relative = path.relative(process.cwd(), resolved);
+                  if (!relative.startsWith('packages/cesium-vector-tileset/src/'))
+                    return;
+                  for (const extension of ['.ts', '/index.ts', '']) {
+                    try {
+                      await readFile(path.join(process.env.E2E_BASELINE_DIR!, relative + extension), 'utf8');
+                      return resolved + extension;
+                    }
+                    catch (error) {
+                      if (!['ENOENT', 'EISDIR'].includes((error as NodeJS.ErrnoException).code ?? ''))
+                        throw error;
+                    }
                   }
-                  catch (error) {
-                    if (!['ENOENT', 'EISDIR'].includes((error as NodeJS.ErrnoException).code ?? ''))
-                      throw error;
-                  }
-                }
-              },
-              async load(id) {
+                },
+                async load(id) {
                 // Vite generates the URL wrapper; freeze the worker module
                 // itself when its worker_file request reaches this loader.
-                if (new URLSearchParams(id.split('?')[1]).has('worker'))
-                  return;
-                const relative = path.relative(process.cwd(), id.split('?')[0]);
-                if (!relative.startsWith('packages/cesium-vector-tileset/src/'))
-                  return;
-                try {
-                  return await readFile(path.join(process.env.E2E_BASELINE_DIR!, relative), 'utf8');
-                }
-                catch (error) {
-                  if ((error as NodeJS.ErrnoException).code !== 'ENOENT')
-                    throw error;
-                }
+                  if (new URLSearchParams(id.split('?')[1]).has('worker'))
+                    return;
+                  const relative = path.relative(process.cwd(), id.split('?')[0]);
+                  if (!relative.startsWith('packages/cesium-vector-tileset/src/'))
+                    return;
+                  try {
+                    return await readFile(path.join(process.env.E2E_BASELINE_DIR!, relative), 'utf8');
+                  }
+                  catch (error) {
+                    if ((error as NodeJS.ErrnoException).code !== 'ENOENT')
+                      throw error;
+                  }
+                },
               },
-            }]
+            ]
           : [],
         server: { host: '127.0.0.1', port: 0, hmr: false },
       });

@@ -33,7 +33,9 @@ export async function loadSprite(
   abortController: AbortController,
 ): Promise<LoadSpriteResult> {
   const spriteArray = normalizeSprite(originalSprite);
-  const format = pixelRatio > 1 ? '@2x' : '';
+  const format = pixelRatio > 1
+    ? '@2x'
+    : '';
 
   const sprites = await Promise.all(spriteArray.map(async ({ id: spriteName, url }) => {
     const [jsonResponse, imageResponse] = await Promise.all([
@@ -52,7 +54,17 @@ export async function loadSprite(
     for (const id in json) {
       const { width, height, x, y, sdf, pixelRatio, stretchX, stretchY, content, textFitWidth, textFitHeight } = json[id];
       const spriteData = { width, height, x, y, context };
-      images[id] = { data: undefined, pixelRatio, sdf, stretchX, stretchY, content, textFitWidth, textFitHeight, spriteData };
+      images[id] = {
+        data: undefined,
+        pixelRatio,
+        sdf,
+        stretchX,
+        stretchY,
+        content,
+        textFitWidth,
+        textFitHeight,
+        spriteData,
+      };
     }
     return [spriteName, images];
   }));

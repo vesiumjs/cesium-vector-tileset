@@ -104,7 +104,9 @@ export class StyleEvaluation {
     })) ?? style.getRenderTransitionFlags();
 
     const currentVisibility = this._layers.visibility();
-    const visibility = currentVisibility === this._visibility ? undefined : diffVisibility(this._visibility, currentVisibility);
+    const visibility = currentVisibility === this._visibility
+      ? undefined
+      : diffVisibility(this._visibility, currentVisibility);
     this._visibility = currentVisibility;
 
     const light = style.light;
@@ -112,7 +114,9 @@ export class StyleEvaluation {
       const position = light.getCartesianPosition();
       const color = light.properties.get('color');
       const intensity = light.properties.get('intensity');
-      const viewportRotation = light.properties.get('anchor') === 'viewport' ? this._viewportRotation : undefined;
+      const viewportRotation = light.properties.get('anchor') === 'viewport'
+        ? this._viewportRotation
+        : undefined;
       const previous = this._lighting;
       if (!previous || previous.position[0] !== position.x || previous.position[1] !== position.y || previous.position[2] !== position.z
         || previous.color.red !== color.r || previous.color.green !== color.g || previous.color.blue !== color.b || previous.intensity !== intensity
@@ -132,6 +136,13 @@ export class StyleEvaluation {
     }
     const retiredPaintChanged = this._retiredStyleRevision !== style.styleRevision;
     this._retiredStyleRevision = style.styleRevision;
-    return { evaluationId: this._evaluationId, transitions, visibility, lighting: this._lighting, lightRevision: this._lightRevision, retiredPaintChanged };
+    return {
+      evaluationId: this._evaluationId,
+      transitions,
+      visibility,
+      lighting: this._lighting,
+      lightRevision: this._lightRevision,
+      retiredPaintChanged,
+    };
   }
 }

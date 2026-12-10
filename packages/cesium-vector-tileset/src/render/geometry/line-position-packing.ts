@@ -18,7 +18,9 @@ function* recordLayout(records: Float32Array): Generator<void, RecordLayout> {
   for (let field = 0; field < 12; field++) {
     const seed = words[field];
     const width = 32 - Math.clz32(differences[field]);
-    const mask = width === 32 ? -1 : 2 ** width - 1;
+    const mask = width === 32
+      ? -1
+      : 2 ** width - 1;
     // Native ivec4[] caches signed int32. Preserve the original FLOAT bits,
     // including sign-zero, in that representation and cast back in GLSL.
     descriptors.push(new Cartesian4(bits, width, seed & ~mask, mask | 0));
@@ -77,7 +79,10 @@ export function* compileLinePositionTexture(records: LinePositionRecords, maximu
   // Its inactive planar track is all-prefix zero, without stored records.
   const planar: RecordLayout = records.planar
     ? yield* recordLayout(records.planar)
-    : { descriptors: Array.from({ length: 12 }, () => new Cartesian4(0, 0, 0, 0)), stride: 0 };
+    : {
+        descriptors: Array.from({ length: 12 }, () => new Cartesian4(0, 0, 0, 0)),
+        stride: 0,
+      };
     // Each track starts on a texel boundary, so its records retain the same
     // maximum of three texel reads as an independently packed texture.
   const planarStart = Math.ceil(recordCount * spatial.stride / 4) * 4;
@@ -90,5 +95,12 @@ export function* compileLinePositionTexture(records: LinePositionRecords, maximu
   yield* packRecords(values, records.spatial, spatial, 0);
   if (records.planar)
     yield* packRecords(values, records.planar, planar, planarStart);
-  return { spatial, planar, planarStart, width, height, values };
+  return {
+    spatial,
+    planar,
+    planarStart,
+    width,
+    height,
+    values,
+  };
 }

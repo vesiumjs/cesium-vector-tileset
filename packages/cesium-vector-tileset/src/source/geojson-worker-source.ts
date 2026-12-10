@@ -200,7 +200,9 @@ export class GeoJSONWorkerSource implements WorkerSource {
 
     // it's necessary to eval the result of getEntriesByName() here via parse/stringify
     // late evaluation in the main thread causes TypeError: illegal invocation
-    result.resourceTiming = { [params.source]: JSON.parse(JSON.stringify(timingData)) };
+    result.resourceTiming = {
+      [params.source]: JSON.parse(JSON.stringify(timingData)),
+    };
   }
 
   /**
@@ -256,7 +258,10 @@ export class GeoJSONWorkerSource implements WorkerSource {
     if (!predicate)
       return data;
 
-    return { type: 'FeatureCollection', features: data.features.filter(feature => predicate(feature)) };
+    return {
+      type: 'FeatureCollection',
+      features: data.features.filter(feature => predicate(feature)),
+    };
   }
 
   /**
@@ -278,7 +283,9 @@ export class GeoJSONWorkerSource implements WorkerSource {
         ? 1
         : geometry === 'LineString' || geometry === 'MultiLineString'
           ? 2
-          : geometry === 'Polygon' || geometry === 'MultiPolygon' ? 3 : 0;
+          : geometry === 'Polygon' || geometry === 'MultiPolygon'
+            ? 3
+            : 0;
       return Boolean(compiled.value.evaluate({ zoom: 0 }, { type, id: feature.id, properties: feature.properties ?? {} }));
     };
   }
@@ -315,7 +322,13 @@ function getSuperclusterOptions({ geojsonVtOptions, clusterProperties, source }:
 
     const mapExpressionParsed = createExpression(mapExpression, `sources.${source}.clusterProperties.${key}[1]`);
     const reduceExpressionParsed = createExpression(
-      typeof operator === 'string' ? [operator, ['accumulated'], ['get', key]] : operator,
+      typeof operator === 'string'
+        ? [
+            operator,
+            ['accumulated'],
+            ['get', key],
+          ]
+        : operator,
       `sources.${source}.clusterProperties.${key}[0]`,
     );
     if (mapExpressionParsed.result === 'error')

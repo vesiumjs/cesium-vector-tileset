@@ -46,11 +46,18 @@ function compact(ring: TilePoint[]): TilePoint[] {
 /** Clip source edges in their traversal order without quantizing intersections. */
 function clipTriangle(triangle: TilePoint[]): TilePoint[] {
   let polygon = triangle;
-  for (const [axis, boundary, greater] of [[0, 0, true], [0, EXTENT, false], [1, 0, true], [1, EXTENT, false]] as const) {
+  for (const [axis, boundary, greater] of [
+    [0, 0, true],
+    [0, EXTENT, false],
+    [1, 0, true],
+    [1, EXTENT, false],
+  ] as const) {
     if (!polygon.length)
       break;
     const clipped: TilePoint[] = [];
-    const inside = (point: TilePoint) => greater ? point[axis] >= boundary : point[axis] <= boundary;
+    const inside = (point: TilePoint) => greater
+      ? point[axis] >= boundary
+      : point[axis] <= boundary;
     let previous = polygon[polygon.length - 1];
     let previousInside = inside(previous);
     for (const point of polygon) {
@@ -59,7 +66,9 @@ function clipTriangle(triangle: TilePoint[]): TilePoint[] {
         // Shared source edges can be walked in opposite directions. Evaluate
         // their crossing in one canonical direction so both faces share the
         // exact same vertex, including duplicated source vertices in chunks.
-        const [from, to] = previous[0] < point[0] || (previous[0] === point[0] && previous[1] < point[1]) ? [previous, point] : [point, previous];
+        const [from, to] = previous[0] < point[0] || (previous[0] === point[0] && previous[1] < point[1])
+          ? [previous, point]
+          : [point, previous];
         const t = (boundary - from[axis]) / (to[axis] - from[axis]);
         const intersection: TilePoint = [from[0] + (to[0] - from[0]) * t, from[1] + (to[1] - from[1]) * t];
         intersection[axis] = boundary;
@@ -158,7 +167,9 @@ export function clipPlanarFill(points: TilePoint[], triangles: number[], options
       };
       // At a point contact, keep walking the face on the left of the edge
       // rather than joining otherwise disconnected clipped components.
-      edge = candidates.reduce((best, candidate) => turn(candidate) < turn(best) ? candidate : best);
+      edge = candidates.reduce((best, candidate) => turn(candidate) < turn(best)
+        ? candidate
+        : best);
     } while (edge !== first);
     const reduced = compact(ring);
     if (reduced.length >= 3 && area(reduced) !== 0)
@@ -175,7 +186,10 @@ export function clipPlanarFill(points: TilePoint[], triangles: number[], options
   const indices: number[] = [];
   const polygons: ClippedPolygon[] = [];
   for (const { ring, holes } of outers) {
-    const flattened = [...ring, ...holes.flat()];
+    const flattened = [
+      ...ring,
+      ...holes.flat(),
+    ];
     const starts: number[] = [];
     let count = ring.length;
     for (const hole of holes) {

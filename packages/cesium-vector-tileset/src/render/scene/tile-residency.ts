@@ -151,7 +151,10 @@ export class TileResidency {
     for (const tileId of this._visibility.hiddenSymbols) {
       this._setTileSymbolVisible(tileId, true);
     }
-    const visible = { hiddenLayers: new Map<string, ReadonlySet<string>>(), hiddenSymbols: new Set<string>() };
+    const visible = {
+      hiddenLayers: new Map<string, ReadonlySet<string>>(),
+      hiddenSymbols: new Set<string>(),
+    };
     this._sceneCollections.syncTileVisibility(visible, this._visibility);
     this._visibility = visible;
     this._sources.clear();
@@ -169,7 +172,13 @@ export class TileResidency {
       replacement = undefined;
     }
     else if (!replacement && addedSourceIds.size > 0) {
-      replacement = { retained: new Set(), staged: new Set(), hiddenTiles: new Set(), layerOrder, firstExtrusionLayerId };
+      replacement = {
+        retained: new Set(),
+        staged: new Set(),
+        hiddenTiles: new Set(),
+        layerOrder,
+        firstExtrusionLayerId,
+      };
     }
     const revived = new Set<string>();
     if (replacement) {
@@ -338,7 +347,9 @@ export class TileResidency {
     if (tile?.generation?.id === generationId) {
       return tile.generation.featureIndex;
     }
-    return tile?.previousGeneration?.id === generationId ? tile.previousGeneration.featureIndex : undefined;
+    return tile?.previousGeneration?.id === generationId
+      ? tile.previousGeneration.featureIndex
+      : undefined;
   }
 
   releaseReplacedFeatureIndices(): void {
@@ -417,7 +428,13 @@ export class TileResidency {
     if (renderableChanged || heldChanged) {
       this._syncCollections(sourceId, renderableIds, held, mode);
       if (renderableChanged) {
-        this._sources.set(sourceId, { pyramid: tilePyramid, renderableIds, mode, held, hydrated });
+        this._sources.set(sourceId, {
+          pyramid: tilePyramid,
+          renderableIds,
+          mode,
+          held,
+          hydrated,
+        });
       }
       else {
         previous!.held = held;
@@ -498,7 +515,9 @@ export class TileResidency {
     const inView = new Set(renderableIds.map(tileId => renderTileId(sourceId, tileId)));
     const replacements = renderableIds.flatMap((key): OverscaledTileID[] => {
       const tileID = this._tiles.get(renderTileId(sourceId, key))?.tileID;
-      return tileID ? [tileID] : [];
+      return tileID
+        ? [tileID]
+        : [];
     });
     for (const [tileId, tile] of this._tiles) {
       if (tile.sourceId !== sourceId) {
@@ -525,9 +544,14 @@ export class TileResidency {
       const replaced = replacements.some(id => id.isChildOf(tile.tileID) || tile.tileID.isChildOf(id));
       // Replacement owns the same region; fading both generations doubles
       // its labels. A pan away can still fade its outgoing symbols normally.
-      this._pendingSymbolRetirements.set(tileId, replaced ? 0 : this._fadeDuration());
+      this._pendingSymbolRetirements.set(tileId, replaced
+        ? 0
+        : this._fadeDuration());
     }
-    this._tilePublishQueue.cancelPatternRefreshesOutside(sourceId, new Set([...inView, ...held]));
+    this._tilePublishQueue.cancelPatternRefreshesOutside(sourceId, new Set([
+      ...inView,
+      ...held,
+    ]));
   }
 
   /**
@@ -656,11 +680,26 @@ export class TileResidency {
         if (!tile || Object.keys(tile.buckets).length === 0) {
           return [];
         }
-        return [{ tileId, tileID: tile.tileID, surfaceReady: this._surfacesReady(tileId) }];
+        return [
+          {
+            tileId,
+            tileID: tile.tileID,
+            surfaceReady: this._surfacesReady(tileId),
+          },
+        ];
       });
-      const surfaceGates = [...new Set([...sync.held, ...requiredParents])].flatMap((tileId) => {
+      const surfaceGates = [
+        ...new Set([
+          ...sync.held,
+          ...requiredParents,
+        ]),
+      ].flatMap((tileId) => {
         const tile = this._tiles.get(tileId);
-        return tile?.live ? [{ tileId, tileID: tile.tileID }] : [];
+        return tile?.live
+          ? [
+              { tileId, tileID: tile.tileID },
+            ]
+          : [];
       }).sort((a, b) => a.tileID.overscaledZ - b.tileID.overscaledZ);
       for (const { tileId, tileID: heldID } of surfaceGates) {
         if (!this._hasDrawable(tileId)) {
@@ -703,7 +742,11 @@ export class TileResidency {
       // Only a drawable symbol generation can mask prospective symbol owners.
       const symbolGates = [...sync.held].flatMap((tileId) => {
         const tile = this._tiles.get(tileId);
-        return tile?.live && this._hasDrawableSymbols(tileId) ? [{ tileId, tileID: tile.tileID }] : [];
+        return tile?.live && this._hasDrawableSymbols(tileId)
+          ? [
+              { tileId, tileID: tile.tileID },
+            ]
+          : [];
       }).sort((a, b) => a.tileID.overscaledZ - b.tileID.overscaledZ);
       for (const { tileId, tileID } of symbolGates) {
         if (hiddenSymbols.has(tileId)) {
@@ -902,7 +945,9 @@ export class TileResidency {
       const published = this._tiles.get(tileId);
       const generation = published?.generation;
       const matchingPublication = generation?.matches(tile, this._paintFrame().styleRevision ?? 0, mode) === true;
-      const cancelled = matchingPublication ? this._symbolRenderer.cancelFade(tileId, tile.buckets) : undefined;
+      const cancelled = matchingPublication
+        ? this._symbolRenderer.cancelFade(tileId, tile.buckets)
+        : undefined;
       restoredOther = cancelled?.live ?? false;
       if (cancelled && !cancelled.live) {
         for (const collection of cancelled.collections) {
@@ -911,7 +956,9 @@ export class TileResidency {
         this._sceneCollections.queueSymbolRemoval(cancelled.collections);
         symbolStale = true;
       }
-      const restoredSymbol = matchingPublication ? this._symbolRenderer.restoreTile(tileId, tile.buckets) : undefined;
+      const restoredSymbol = matchingPublication
+        ? this._symbolRenderer.restoreTile(tileId, tile.buckets)
+        : undefined;
       if (restoredSymbol) {
         restoredOther = true;
         this._sceneCollections.restoreSymbols(restoredSymbol);
@@ -927,7 +974,9 @@ export class TileResidency {
       const hasVector = build?.mode === mode && !build.frozen;
       const restoredVector = matchingPublication && !symbolStale && (hasVector || this._vectorRenderer.restoreTile(tileId, mode));
       if (restoredVector) {
-        const paint = hasVector ? { replacements: [], ready: true } : this._vectorRenderer.refreshTilePaint(tileId, this._paintFrame());
+        const paint = hasVector
+          ? { replacements: [], ready: true }
+          : this._vectorRenderer.refreshTilePaint(tileId, this._paintFrame());
         for (const { old, replacement } of paint.replacements) {
           this._sceneCollections.replaceWhenReady(tileId, old, replacement);
         }

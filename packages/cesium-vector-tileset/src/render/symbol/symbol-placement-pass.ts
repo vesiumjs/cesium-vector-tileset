@@ -165,7 +165,9 @@ export class SymbolPlacementScope<Batch extends SymbolPlacementBatch> {
     if (!this._dirty || this._job || this._urgent)
       return undefined;
     const time = this._recencyDeadline;
-    return performance.now() < time ? time : undefined;
+    return performance.now() < time
+      ? time
+      : undefined;
   }
 
   /** An idle Native tick can shorten the deadline without drawing a frame. */
@@ -232,7 +234,12 @@ export class SymbolPlacementScope<Batch extends SymbolPlacementBatch> {
     }
     if (!this._job && this._dirty && (this._urgent || performance.now() >= this._recencyDeadline)) {
       const frozen = copyPlacementView(view);
-      this._job = { pass: new SymbolPlacementPass(this._batches, frozen), batches: this._batches, view: frozen, revision: this._revision };
+      this._job = {
+        pass: new SymbolPlacementPass(this._batches, frozen),
+        batches: this._batches,
+        view: frozen,
+        revision: this._revision,
+      };
       this._view = frozen;
       this._dirty = false;
       this._urgent = false;
@@ -277,7 +284,12 @@ export class SymbolPlacementScope<Batch extends SymbolPlacementBatch> {
     this._batches = [];
     this._job = undefined;
     const frozen = copyPlacementView(view);
-    this._complete = { pass: new SymbolPlacementPass([], frozen), batches: [], view: frozen, revision: this._revision };
+    this._complete = {
+      pass: new SymbolPlacementPass([], frozen),
+      batches: [],
+      view: frozen,
+      revision: this._revision,
+    };
     this._view = frozen;
     this._dirty = false;
     this._urgent = false;

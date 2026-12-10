@@ -313,7 +313,9 @@ export async function makeRequest(requestParameters: RequestParameters, abortCon
       const response = await protocolLoadFn(requestParameters, abortController);
       if (!response.data && requestParameters.type === 'arrayBuffer') {
         // A successful array buffer request should always return data even if empty
-        return Object.assign(response, { data: new ArrayBuffer(0) });
+        return Object.assign(response, {
+          data: new ArrayBuffer(0),
+        });
       }
       return response;
     }
@@ -336,7 +338,12 @@ export async function makeRequest(requestParameters: RequestParameters, abortCon
       return scheduleRequest(requestParameters.url, abortController, controller => makeFetchRequest(requestParameters, controller));
     }
     if (isWorker(scope) && scope.worker.channel) {
-      return scope.worker.channel.sendAsync({ type: MessageType.getResource, data: requestParameters, mustQueue: true, targetMapId: GLOBAL_DISPATCHER_ID }, abortController);
+      return scope.worker.channel.sendAsync({
+        type: MessageType.getResource,
+        data: requestParameters,
+        mustQueue: true,
+        targetMapId: GLOBAL_DISPATCHER_ID,
+      }, abortController);
     }
   }
   if (isWorker(globalThis))
@@ -427,7 +434,9 @@ export function parseCacheControl(cacheControl: string): Record<string, string |
   const header: Record<string, string | number | true> = {};
   cacheControl.replace(re, (_match: string, key: string, unquotedValue?: string, quotedValue?: string) => {
     const value = unquotedValue || quotedValue;
-    header[key] = value ? value.toLowerCase() : true;
+    header[key] = value
+      ? value.toLowerCase()
+      : true;
     return '';
   });
 

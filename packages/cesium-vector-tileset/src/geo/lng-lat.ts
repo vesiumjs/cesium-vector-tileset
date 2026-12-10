@@ -96,7 +96,9 @@ export class LngLat {
     }
     if (!Array.isArray(input) && typeof input === 'object' && input !== null) {
       return new LngLat(
-        Number('lng' in input ? input.lng : input.lon),
+        Number('lng' in input
+          ? input.lng
+          : input.lon),
         Number(input.lat),
       );
     }

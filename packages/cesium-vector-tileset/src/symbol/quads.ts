@@ -4,7 +4,7 @@ import type { Rect } from '../assets/glyph-atlas';
 
 import type { StyleImage } from '../style/style-image';
 import type { SymbolStyleLayer } from '../style/style-layer/symbol-style-layer';
-import type { Box, PositionedIcon, Shaping, WritingMode } from './shaping';
+import type { Box, PositionedIcon, Shaping, WritingModeValue } from './shaping';
 import Point from '@mapbox/point-geometry';
 import { IMAGE_PADDING } from '../assets/image-atlas';
 import { GLYPH_PBF_BORDER } from '../style/parse-glyph-pbf';
@@ -35,7 +35,7 @@ export interface SymbolQuad {
   };
   pixelOffsetTL: Point;
   pixelOffsetBR: Point;
-  writingMode: WritingMode | undefined;
+  writingMode: WritingModeValue | undefined;
   glyphOffset: [number, number];
   sectionIndex: number;
   isSDF: boolean;
@@ -76,8 +76,12 @@ export function getIconQuads(
     y2: shapedIcon.bottom,
   };
 
-  const stretchX: Array<[number, number]> = image.stretchX || [[0, imageWidth]];
-  const stretchY: Array<[number, number]> = image.stretchY || [[0, imageHeight]];
+  const stretchX: Array<[number, number]> = image.stretchX || [
+    [0, imageWidth],
+  ];
+  const stretchY: Array<[number, number]> = image.stretchY || [
+    [0, imageHeight],
+  ];
 
   const reduceRanges = (sum: number, range: [number, number]) => sum + range[1] - range[0];
   const stretchWidth = stretchX.reduce(reduceRanges, 0);
@@ -166,7 +170,21 @@ export function getIconQuads(
     const minFontScaleY = fixedContentHeight / pixelRatio / iconHeight;
 
     // Icon quad is padded, so texture coordinates also need to be padded.
-    return { tl, tr, bl, br, tex: subRect, writingMode: undefined, glyphOffset: [0, 0], sectionIndex: 0, pixelOffsetTL, pixelOffsetBR, minFontScaleX, minFontScaleY, isSDF: isSDFIcon };
+    return {
+      tl,
+      tr,
+      bl,
+      br,
+      tex: subRect,
+      writingMode: undefined,
+      glyphOffset: [0, 0],
+      sectionIndex: 0,
+      pixelOffsetTL,
+      pixelOffsetBR,
+      minFontScaleX,
+      minFontScaleY,
+      isSDF: isSDFIcon,
+    };
   };
 
   if (!hasIconTextFit || (!image.stretchX && !image.stretchY)) {
@@ -204,7 +222,9 @@ function sumWithinRange(ranges: Array<[number, number]>, min: number, max: numbe
 }
 
 function stretchZonesToCuts(stretchZones: Array<[number, number]>, fixedSize: number, stretchSize: number): StretchCut[] {
-  const cuts = [{ fixed: -border, stretch: 0 }];
+  const cuts = [
+    { fixed: -border, stretch: 0 },
+  ];
 
   for (const [c1, c2] of stretchZones) {
     const last = cuts[cuts.length - 1];
@@ -267,7 +287,9 @@ export function getGlyphQuads(
       if (allowVerticalPlacement && shaping.verticalizable) {
         const scaledGlyphOffset = (positionedGlyph.scale - 1) * ONE_EM;
         const imageOffset = (ONE_EM - positionedGlyph.metrics.width * positionedGlyph.scale) / 2;
-        lineOffset = line.lineOffset / 2 - (positionedGlyph.imageName ? -imageOffset : scaledGlyphOffset);
+        lineOffset = line.lineOffset / 2 - (positionedGlyph.imageName
+          ? -imageOffset
+          : scaledGlyphOffset);
       }
 
       if (positionedGlyph.imageName) {
@@ -345,7 +367,21 @@ export function getGlyphQuads(
       const pixelOffsetBR = new Point(0, 0);
       const minFontScaleX = 0;
       const minFontScaleY = 0;
-      quads.push({ tl, tr, bl, br, tex: textureRect, writingMode: shaping.writingMode, glyphOffset, sectionIndex: positionedGlyph.sectionIndex, isSDF, pixelOffsetTL, pixelOffsetBR, minFontScaleX, minFontScaleY });
+      quads.push({
+        tl,
+        tr,
+        bl,
+        br,
+        tex: textureRect,
+        writingMode: shaping.writingMode,
+        glyphOffset,
+        sectionIndex: positionedGlyph.sectionIndex,
+        isSDF,
+        pixelOffsetTL,
+        pixelOffsetBR,
+        minFontScaleX,
+        minFontScaleY,
+      });
     }
   }
 

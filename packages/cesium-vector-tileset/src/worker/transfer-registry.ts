@@ -99,7 +99,9 @@ export class TransferRegistry {
     if (Array.isArray(input)) {
       return input.map(value => this.serialize(value, transferables));
     }
-    const registration = input !== null && typeof input === 'object' ? this.registrationFor(input) : undefined;
+    const registration = input !== null && typeof input === 'object'
+      ? this.registrationFor(input)
+      : undefined;
     if (this.isBuiltin(input, registration)) {
       if (isArrayBuffer(input) || isImageBitmap(input)) {
         addTransferable(transferables, input);
@@ -127,9 +129,16 @@ export class TransferRegistry {
         }
         const value = inputProperties[key];
         if (value !== undefined && !registration.omit.includes(key)) {
-          const serialized = registration.shallow.includes(key) ? value as Serialized : this.serialize(value, transferables);
+          const serialized = registration.shallow.includes(key)
+            ? value as Serialized
+            : this.serialize(value, transferables);
           if (key === '__proto__') {
-            Object.defineProperty(properties, key, { value: serialized, enumerable: true, configurable: true, writable: true });
+            Object.defineProperty(properties, key, {
+              value: serialized,
+              enumerable: true,
+              configurable: true,
+              writable: true,
+            });
           }
           else {
             properties[key] = serialized;
@@ -170,7 +179,9 @@ export class TransferRegistry {
     }
     const tagged = Object.hasOwn(input, '$name');
     const name = tagged ? (input as SerializedObject).$name : 'Object';
-    const registration = typeof name === 'string' ? this.registrations.get(name) : undefined;
+    const registration = typeof name === 'string'
+      ? this.registrations.get(name)
+      : undefined;
     if (!registration) {
       throw new Error(`can't deserialize unregistered class ${name}`);
     }

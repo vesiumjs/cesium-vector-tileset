@@ -47,11 +47,15 @@ export function projectWorkerBuckets(buckets: readonly Bucket[], tileID: Oversca
             widthPx: 255,
           }, tileID.canonical))
         : undefined;
-      bucket.projectedGeometry = { lines: projectLineGeometry(primitives, prepared) };
+      bucket.projectedGeometry = {
+        lines: projectLineGeometry(primitives, prepared),
+      };
       lineGeometryCache.delete(bucket);
     }
     else if (bucket instanceof CircleBucket) {
-      bucket.projectedGeometry = { circles: projectCircleGeometry(circleBucketPrimitives(bucket, tileID)) };
+      bucket.projectedGeometry = {
+        circles: projectCircleGeometry(circleBucketPrimitives(bucket, tileID)),
+      };
     }
   }
 }
@@ -122,7 +126,9 @@ function clipPathToTileX(points: Array<[number, number]>): Array<Array<[number, 
     boundary: number,
   ): [number, number] => {
     const dx = to[0] - from[0];
-    const t = Math.abs(dx) < 1e-12 ? 0 : (boundary - from[0]) / dx;
+    const t = Math.abs(dx) < 1e-12
+      ? 0
+      : (boundary - from[0]) / dx;
     return [boundary, from[1] + (to[1] - from[1]) * t];
   };
   for (let i = 1; i < points.length; i++) {
@@ -178,7 +184,9 @@ function outlinePointsForPolygon(
     const end = starts[ring + 1] ?? localPositions.length;
     const points = localPositions.slice(start, end);
     const sampled = subdivideVertexLine(points, granularity, true);
-    for (const current of clipX ? clipPathToTileX(sampled) : [sampled]) {
+    for (const current of clipX
+      ? clipPathToTileX(sampled)
+      : [sampled]) {
       paths.push(current);
     }
   }
@@ -206,7 +214,9 @@ function projectFillOutlines(bucket: FillBucket, tileID: TileID): ProjectedGeome
   if (projected.fillOutlines && projected.fillPlanarOutlines) {
     return projected.fillOutlines;
   }
-  const canonical = 'canonical' in tileID ? tileID.canonical : tileID;
+  const canonical = 'canonical' in tileID
+    ? tileID.canonical
+    : tileID;
   projected.fillOutlines = projectOutlineTopology(bucket, canonical, surfaceGranularity('fill', canonical.z, SCENE3D));
   projected.fillPlanarOutlines = projectOutlineTopology(bucket, canonical, 1, false);
   return projected.fillOutlines;
@@ -309,17 +319,25 @@ export function fillBucketPrimitives(
   if (output !== 'pattern') {
     projectFillOutlines(bucket, tileID);
   }
-  const canonical = 'canonical' in tileID ? tileID.canonical : tileID;
-  const subdivision = output === 'drape' || mode === undefined ? 1 : surfaceGranularity('fill', canonical.z, mode);
+  const canonical = 'canonical' in tileID
+    ? tileID.canonical
+    : tileID;
+  const subdivision = output === 'drape' || mode === undefined
+    ? 1
+    : surfaceGranularity('fill', canonical.z, mode);
   const pixelMask = mode !== undefined && mode !== SCENE3D && mode !== MORPHING && output !== 'drape';
   const surfaceKey = `${geometryCacheKey(tileID, subdivision)}${pixelMask ? '/pixel-mask' : ''}`;
-  const key = output ? `${surfaceKey}/${output}` : surfaceKey;
+  const key = output
+    ? `${surfaceKey}/${output}`
+    : surfaceKey;
   let bucketCache = fillGeometryCache.get(bucket);
   const cached = bucketCache?.get(key);
   if (cached) {
     return cached;
   }
-  const surfacePrimitives = output === 'pattern' ? bucketCache?.get(surfaceKey) : undefined;
+  const surfacePrimitives = output === 'pattern'
+    ? bucketCache?.get(surfaceKey)
+    : undefined;
   const primitives: FillPrimitiveGeometry[] = [];
 
   for (let polygonIndex = 0; polygonIndex < bucket.polygons.length;) {
@@ -424,9 +442,14 @@ export function fillBucketPrimitives(
     }
     else {
       const sourcePoints = chunks.flatMap((_chunk, index) => polygonPositions(bucket, firstPolygonIndex + index));
-      const planar = subdivision === 1 ? clipPlanarFill(sourcePoints, triangles) : undefined;
+      const planar = subdivision === 1
+        ? clipPlanarFill(sourcePoints, triangles)
+        : undefined;
       const subdivided = planar
-        ? { vertices: planar.points.map(([x, y]) => ({ x, y })), indices: planar.indices }
+        ? {
+            vertices: planar.points.map(([x, y]) => ({ x, y })),
+            indices: planar.indices,
+          }
         : subdivideTriangles(sourcePoints, triangles, subdivision, {
             clipToTile: true,
             northPole: canonical.y === 0,
@@ -465,7 +488,9 @@ export function fillBucketPrimitives(
       // Once subdivision adds vertices, the original ring offsets no longer
       // describe the contiguous position buffer. Triangles already encode
       // the earcut hole topology, so omit stale hole metadata for that mesh.
-      holes: tessellate ? [] : polygon.holes,
+      holes: tessellate
+        ? []
+        : polygon.holes,
       triangles: indices,
       polygonIndex: firstPolygonIndex,
       subdivision,
@@ -508,8 +533,12 @@ export function lineBucketPrimitives(
   tileID: TileID,
   mode?: number,
 ): LinePrimitiveGeometry[] {
-  const canonical = 'canonical' in tileID ? tileID.canonical : tileID;
-  const granularity = mode === undefined ? 1 : surfaceGranularity('line', canonical.z, mode);
+  const canonical = 'canonical' in tileID
+    ? tileID.canonical
+    : tileID;
+  const granularity = mode === undefined
+    ? 1
+    : surfaceGranularity('line', canonical.z, mode);
   const key = geometryCacheKey(canonical, granularity);
   const cached = lineGeometryCache.get(bucket)?.get(key);
   if (cached) {

@@ -80,7 +80,11 @@ export abstract class StyleLayer<
     this._globalState = globalState;
     this.visibility = layer.layout?.visibility ?? 'visible';
     this._visibilitySet = layer.layout?.visibility !== undefined;
-    this._featureFilter = { filter: () => true, needGeometry: false, getGlobalStateRefs: () => new Set<string>() };
+    this._featureFilter = {
+      filter: () => true,
+      needGeometry: false,
+      getGlobalStateRefs: () => new Set<string>(),
+    };
     this._visibilityExpression = createVisibilityExpression(this.visibility, `layers[${this.id}].layout.visibility`, globalState);
     this._evaluatedVisibility = this._visibilityExpression.evaluate();
 
@@ -279,8 +283,11 @@ export abstract class StyleLayer<
   }
 
   isHidden(zoom: number = this.minzoom ?? 0, roundMinZoom: boolean = false): boolean {
-    if (this.minzoom && zoom < (roundMinZoom ? Math.floor(this.minzoom) : this.minzoom))
+    if (this.minzoom && zoom < (roundMinZoom
+      ? Math.floor(this.minzoom)
+      : this.minzoom)) {
       return true;
+    }
     if (this.maxzoom && zoom >= this.maxzoom)
       return true;
     return this._evaluatedVisibility === 'none';

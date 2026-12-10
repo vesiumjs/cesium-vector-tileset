@@ -20,8 +20,21 @@ import { OverscaledTileID } from '../tile/tile-id';
 function style(color = '#3366aa', source = 'land'): StyleSpecification {
   return {
     version: 8,
-    sources: { [source]: { type: 'vector', tiles: ['http://example.invalid/{z}/{x}/{y}.pbf'] } },
-    layers: [{ 'id': 'land', 'type': 'fill', source, 'source-layer': 'land', 'paint': { 'fill-color': color, 'fill-antialias': false } }],
+    sources: {
+      [source]: {
+        type: 'vector',
+        tiles: ['http://example.invalid/{z}/{x}/{y}.pbf'],
+      },
+    },
+    layers: [
+      {
+        'id': 'land',
+        'type': 'fill',
+        source,
+        'source-layer': 'land',
+        'paint': { 'fill-color': color, 'fill-antialias': false },
+      },
+    ],
   };
 }
 
@@ -32,9 +45,23 @@ async function loadedSurface(initial = style()) {
   const tileID = new OverscaledTileID(12, 0, 12, 2048, 1362);
   const layer = internals.style.getLayer('land') as FillStyleLayer;
   layer.recalculate(new EvaluationParameters(12), []);
-  const bucket = new FillBucket({ layers: [layer], zoom: 12 } as never);
-  bucket.addFeature({} as never, [[new Point(0, 0), new Point(4096, 0), new Point(4096, 4096), new Point(0, 4096)]], 0, tileID, {});
-  buildVectorTile(internals.vector, { tileId: `land/${tileID.key}`, buckets: { land: bucket }, tileID });
+  const bucket = new FillBucket({
+    layers: [layer],
+    zoom: 12,
+  } as never);
+  bucket.addFeature({} as never, [
+    [
+      new Point(0, 0),
+      new Point(4096, 0),
+      new Point(4096, 4096),
+      new Point(0, 4096),
+    ],
+  ], 0, tileID, {});
+  buildVectorTile(internals.vector, {
+    tileId: `land/${tileID.key}`,
+    buckets: { land: bucket },
+    tileID,
+  });
   const [surface] = internals.vector.getTileCollections(`land/${tileID.key}`);
   tileset.add(surface);
   return { tileset, internals, surface, tileID };
@@ -45,19 +72,36 @@ describe('style replacement resource lifetime', () => {
     const tracks = (suffix: string): StyleSpecification => ({
       version: 8,
       sources: {
-        imagery: { type: 'raster', tiles: ['http://example.invalid/{z}/{x}/{y}.png'] },
-        land: { type: 'vector', tiles: ['http://example.invalid/{z}/{x}/{y}.pbf'] },
+        imagery: {
+          type: 'raster',
+          tiles: ['http://example.invalid/{z}/{x}/{y}.png'],
+        },
+        land: {
+          type: 'vector',
+          tiles: ['http://example.invalid/{z}/{x}/{y}.pbf'],
+        },
       },
       layers: [
         { id: `imagery-${suffix}`, type: 'raster', source: 'imagery' },
-        { 'id': `pattern-${suffix}`, 'type': 'fill', 'source': 'land', 'source-layer': 'land', 'paint': { 'fill-pattern': 'hatch' } },
+        {
+          'id': `pattern-${suffix}`,
+          'type': 'fill',
+          'source': 'land',
+          'source-layer': 'land',
+          'paint': { 'fill-pattern': 'hatch' },
+        },
       ],
     });
-    const tileset = new CesiumVectorTileset({ style: tracks('initial') });
+    const tileset = new CesiumVectorTileset({
+      style: tracks('initial'),
+    });
     await tileset.whenReady();
     try {
       for (const suffix of ['next', 'third', 'final']) {
-        const previous = [tileset.get(0), tileset.get(1)];
+        const previous = [
+          tileset.get(0),
+          tileset.get(1),
+        ];
         tileset.setStyle(tracks(suffix));
         expect(tileset.stats().raster.layerCollections).toBe(1);
         expect(tileset.stats().pattern.layerCollections).toBe(1);
@@ -74,15 +118,33 @@ describe('style replacement resource lifetime', () => {
 
   it('preserves hidden track parents and reclaims them when the same IDs change tracks', async () => {
     const sources: StyleSpecification['sources'] = {
-      imagery: { type: 'raster', tiles: ['http://example.invalid/{z}/{x}/{y}.png'] },
-      land: { type: 'vector', tiles: ['http://example.invalid/{z}/{x}/{y}.pbf'] },
+      imagery: {
+        type: 'raster',
+        tiles: ['http://example.invalid/{z}/{x}/{y}.png'],
+      },
+      land: {
+        type: 'vector',
+        tiles: ['http://example.invalid/{z}/{x}/{y}.pbf'],
+      },
     };
     const initial: StyleSpecification = {
       version: 8,
       sources,
       layers: [
-        { id: 'imagery', type: 'raster', source: 'imagery', minzoom: 17 },
-        { 'id': 'land', 'type': 'fill', 'source': 'land', 'source-layer': 'land', 'layout': { visibility: 'none' }, 'paint': { 'fill-pattern': 'hatch' } },
+        {
+          id: 'imagery',
+          type: 'raster',
+          source: 'imagery',
+          minzoom: 17,
+        },
+        {
+          'id': 'land',
+          'type': 'fill',
+          'source': 'land',
+          'source-layer': 'land',
+          'layout': { visibility: 'none' },
+          'paint': { 'fill-pattern': 'hatch' },
+        },
       ],
     };
     const tileset = new CesiumVectorTileset({ style: initial });
@@ -93,19 +155,44 @@ describe('style replacement resource lifetime', () => {
       const style = (tileset as unknown as { _renderer: { style: Style } })._renderer.style;
       expect(style.getLayer('imagery')!.isHidden(0)).toBe(true);
       expect(style.getLayer('land')!.isHidden(0)).toBe(true);
-      const parents = [tileset.get(0), tileset.get(1)];
-      tileset.setStyle({ ...initial, layers: [
-        { id: 'imagery', type: 'raster', source: 'imagery' },
-        { 'id': 'land', 'type': 'fill', 'source': 'land', 'source-layer': 'land', 'paint': { 'fill-pattern': 'hatch' } },
-      ] });
+      const parents = [
+        tileset.get(0),
+        tileset.get(1),
+      ];
+      tileset.setStyle({
+        ...initial,
+        layers: [
+          { id: 'imagery', type: 'raster', source: 'imagery' },
+          {
+            'id': 'land',
+            'type': 'fill',
+            'source': 'land',
+            'source-layer': 'land',
+            'paint': { 'fill-pattern': 'hatch' },
+          },
+        ],
+      });
       expect(tileset.get(0)).toBe(parents[0]);
       expect(tileset.get(1)).toBe(parents[1]);
       expect(style.getLayer('imagery')!.isHidden(0)).toBe(false);
       expect(style.getLayer('land')!.isHidden(0)).toBe(false);
-      tileset.setStyle({ ...initial, layers: [
-        { 'id': 'imagery', 'type': 'fill', 'source': 'land', 'source-layer': 'land' },
-        { 'id': 'land', 'type': 'fill', 'source': 'land', 'source-layer': 'land' },
-      ] });
+      tileset.setStyle({
+        ...initial,
+        layers: [
+          {
+            'id': 'imagery',
+            'type': 'fill',
+            'source': 'land',
+            'source-layer': 'land',
+          },
+          {
+            'id': 'land',
+            'type': 'fill',
+            'source': 'land',
+            'source-layer': 'land',
+          },
+        ],
+      });
       expect(tileset.stats().raster.layerCollections).toBe(0);
       expect(tileset.stats().pattern.layerCollections).toBe(0);
       expect(tileset.length).toBe(0);
@@ -174,10 +261,23 @@ describe('style replacement resource lifetime', () => {
     const internals = (tileset as unknown as { _renderer: { residency: TileResidency } })._renderer;
     internals.residency.published('land', tileID);
     try {
-      const next = { ...initial, ...style('#3366aa', 'city') };
+      const next = {
+        ...initial,
+        ...style('#3366aa', 'city'),
+      };
       tileset.setStyle(next);
       expect(tileset.contains(surface)).toBe(true);
-      const background: StyleSpecification = { ...initial, sources: {}, layers: [{ id: 'background', type: 'background', paint: { 'background-color': '#22aa55' } }] };
+      const background: StyleSpecification = {
+        ...initial,
+        sources: {},
+        layers: [
+          {
+            id: 'background',
+            type: 'background',
+            paint: { 'background-color': '#22aa55' },
+          },
+        ],
+      };
       tileset.setStyle(background);
       expect(tileset.contains(surface)).toBe(false);
       expect(tileset.stats().bucket.tiles).toBe(0);
@@ -186,7 +286,10 @@ describe('style replacement resource lifetime', () => {
       expect(tileset.styleSpec).toEqual(background);
       tileset.setStyle(initial);
       expect(tileset.styleSpec).toEqual(initial);
-      expect(() => tileset.setStyle({ ...initial, sky: { 'sky-color': '#ffffff' } })).toThrow('Unimplemented: setSky');
+      expect(() => tileset.setStyle({
+        ...initial,
+        sky: { 'sky-color': '#ffffff' },
+      })).toThrow('Unimplemented: setSky');
       expect(tileset.styleSpec).toEqual(initial);
     }
     finally { tileset.destroy(); }
@@ -197,13 +300,19 @@ describe('style replacement resource lifetime', () => {
     const internals = (tileset as unknown as { _renderer: { style: Style; vector: VectorTileRenderer; residency: TileResidency; collections: SceneCollections } })._renderer;
     internals.residency.published('land', tileID);
     const next = style('#22aa55');
-    next.layers[0].filter = ['==', ['get', 'kind'], 'water'];
+    next.layers[0].filter = [
+      '==',
+      ['get', 'kind'],
+      'water',
+    ];
     const childID = new OverscaledTileID(13, 0, 13, 4096, 2724);
     const child = new Tile(childID, 512);
     child.state = 'reloading';
     const pyramid = internals.style.tilePyramids.land;
     const loaded = vi.spyOn(pyramid, 'loaded').mockImplementation(() => child.state === 'loaded');
-    const lookup = vi.spyOn(pyramid, 'getTileByID').mockImplementation(key => key === childID.key ? child : undefined);
+    const lookup = vi.spyOn(pyramid, 'getTileByID').mockImplementation(key => key === childID.key
+      ? child
+      : undefined);
     try {
       tileset.setStyle(next);
       expect(internals.style._updatedSources.land).toBe('reload');
@@ -214,8 +323,18 @@ describe('style replacement resource lifetime', () => {
 
       const layer = internals.style.getLayer('land') as FillStyleLayer;
       layer.recalculate(new EvaluationParameters(13), []);
-      const bucket = new FillBucket({ layers: [layer], zoom: 13 } as never);
-      bucket.addFeature({} as never, [[new Point(0, 0), new Point(4096, 0), new Point(4096, 4096), new Point(0, 4096)]], 0, childID, {});
+      const bucket = new FillBucket({
+        layers: [layer],
+        zoom: 13,
+      } as never);
+      bucket.addFeature({} as never, [
+        [
+          new Point(0, 0),
+          new Point(4096, 0),
+          new Point(4096, 4096),
+          new Point(0, 4096),
+        ],
+      ], 0, childID, {});
       child.buckets = { land: bucket };
       child.state = 'loaded';
       buildVectorTile(internals.vector, { tileId: `land/${childID.key}`, buckets: child.buckets, tileID: childID });
@@ -267,14 +386,32 @@ describe('style replacement resource lifetime', () => {
     const { tileset, internals, surface } = await loadedSurface();
     try {
       const next = style('#aa3355');
-      next.layers[0].filter = ['==', ['get', 'kind'], 'water'];
+      next.layers[0].filter = [
+        '==',
+        ['get', 'kind'],
+        'water',
+      ];
       tileset.setStyle(next);
       internals.style.update(new EvaluationParameters(12));
       const tileID = new OverscaledTileID(12, 0, 12, 2048, 1362);
       const layer = internals.style.getLayer('land') as FillStyleLayer;
-      const bucket = new FillBucket({ layers: [layer], zoom: 12 } as never);
-      bucket.addFeature({} as never, [[new Point(0, 0), new Point(4096, 0), new Point(4096, 4096), new Point(0, 4096)]], 0, tileID, {});
-      buildVectorTile(internals.vector, { tileId: `land/${tileID.key}`, buckets: { land: bucket }, tileID });
+      const bucket = new FillBucket({
+        layers: [layer],
+        zoom: 12,
+      } as never);
+      bucket.addFeature({} as never, [
+        [
+          new Point(0, 0),
+          new Point(4096, 0),
+          new Point(4096, 4096),
+          new Point(0, 4096),
+        ],
+      ], 0, tileID, {});
+      buildVectorTile(internals.vector, {
+        tileId: `land/${tileID.key}`,
+        buckets: { land: bucket },
+        tileID,
+      });
       const [successor] = internals.vector.getTileCollections(`land/${tileID.key}`) as BufferPolygonCollection[];
       expect(successor).not.toBe(surface);
       tileset.add(successor);

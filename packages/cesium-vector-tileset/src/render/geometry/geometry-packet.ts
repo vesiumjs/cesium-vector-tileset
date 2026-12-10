@@ -52,7 +52,13 @@ export function* createGeometryPacket(geometries: readonly Geometry[], inputs?: 
       yield;
   }
   const owner = new ArrayBuffer(bytes);
-  const packet: GeometryPacket = { subTasks: [], transfers: [owner], ...(inputs ? { lineInputs: [] } : {}) };
+  const packet: GeometryPacket = {
+    subTasks: [],
+    transfers: [owner],
+    ...(inputs
+      ? { lineInputs: [] }
+      : {}),
+  };
   const copying = { remaining: copyQuantumBytes };
   let offset = 0;
   for (const [index, geometry] of geometries.entries()) {
@@ -80,12 +86,18 @@ export function* createGeometryPacket(geometries: readonly Geometry[], inputs?: 
     // Native transforms bounds in place. The same cached Geometry may feed
     // several instance matrices; every packet geometry needs its own bounds.
     const boundingSphereCV = (geometry as Geometry & { boundingSphereCV?: BoundingSphere }).boundingSphereCV;
-    packet.subTasks.push({ geometry: Object.assign(new Geometry({ attributes: attributes as unknown as Geometry['attributes'] }), geometry, {
-      attributes,
-      indices,
-      boundingSphere: geometry.boundingSphere ? BoundingSphere.clone(geometry.boundingSphere) : undefined,
-      boundingSphereCV: boundingSphereCV ? BoundingSphere.clone(boundingSphereCV) : undefined,
-    }) });
+    packet.subTasks.push({
+      geometry: Object.assign(new Geometry({ attributes: attributes as unknown as Geometry['attributes'] }), geometry, {
+        attributes,
+        indices,
+        boundingSphere: geometry.boundingSphere
+          ? BoundingSphere.clone(geometry.boundingSphere)
+          : undefined,
+        boundingSphereCV: boundingSphereCV
+          ? BoundingSphere.clone(boundingSphereCV)
+          : undefined,
+      }),
+    });
     if (input) {
       offset = aligned(offset, 8);
       const positions = new Float64Array(owner, offset, input.positions.length);
@@ -102,7 +114,14 @@ export function* createGeometryPacket(geometries: readonly Geometry[], inputs?: 
         yield* copyValues(input.longitudes, longitudes, copying);
         offset += longitudes.byteLength;
       }
-      packet.lineInputs!.push({ positions, vertices, closed: input.closed, ...(longitudes ? { longitudes } : {}) });
+      packet.lineInputs!.push({
+        positions,
+        vertices,
+        closed: input.closed,
+        ...(longitudes
+          ? { longitudes }
+          : {}),
+      });
     }
     if ((index + 1) % geometryQuantum === 0) {
       copying.remaining = copyQuantumBytes;
@@ -140,7 +159,9 @@ function* copyValues(source: GeometryAttribute['values'], target: GeometryValues
       continue;
     }
     const end = Math.min(source.length, offset + quantum);
-    target.set(Array.isArray(source) ? source.slice(offset, end) : source.subarray(offset, end), offset);
+    target.set(Array.isArray(source)
+      ? source.slice(offset, end)
+      : source.subarray(offset, end), offset);
     copying.remaining -= (end - offset) * target.BYTES_PER_ELEMENT;
     offset = end;
   }

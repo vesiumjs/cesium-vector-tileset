@@ -72,13 +72,17 @@ onBeforeUnmount(stop);
 function format(value: number | undefined, digits: number): string {
   if (value === undefined || !Number.isFinite(value))
     return '—';
-  return (Math.abs(value) < 0.5 * 10 ** -digits ? 0 : value).toFixed(digits);
+  return (Math.abs(value) < 0.5 * 10 ** -digits
+    ? 0
+    : value).toFixed(digits);
 }
 function formatBearing(value: number | undefined): string {
   if (value === undefined || !Number.isFinite(value))
     return '—';
   const normalized = ((value % 360) + 360) % 360;
-  return format(normalized > 359.95 ? 0 : normalized, 1);
+  return format(normalized > 359.95
+    ? 0
+    : normalized, 1);
 }
 </script>
 

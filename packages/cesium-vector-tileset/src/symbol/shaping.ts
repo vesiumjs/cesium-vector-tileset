@@ -25,7 +25,7 @@ export const WritingMode = {
   vertical: 2,
   horizontalOnly: 3,
 } as const;
-export type WritingMode = (typeof WritingMode)[keyof typeof WritingMode];
+export type WritingModeValue = (typeof WritingMode)[keyof typeof WritingMode];
 
 const SHAPING_DEFAULT_OFFSET = -17;
 
@@ -332,7 +332,9 @@ function shapeLines(shaping: Shaping, glyphMap: {
   const justify
     = textJustify === 'right'
       ? 1
-      : textJustify === 'left' ? 0 : 0.5;
+      : textJustify === 'left'
+        ? 0
+        : 0.5;
   const layoutTextSizeFactor = ONE_EM / layoutTextSizeThisZoom;
 
   let lineIndex = 0;
@@ -360,7 +362,9 @@ function shapeLines(shaping: Shaping, glyphMap: {
       const section = line.getSection(i);
       // Orientation follows the first code point of the writing unit.
       const codePoint = glyph.codePointAt(0)!;
-      const vertical = lineVerticals ? lineVerticals[i] : isLineVertical(writingMode, allowVerticalPlacement, codePoint);
+      const vertical = lineVerticals
+        ? lineVerticals[i]
+        : isLineVertical(writingMode, allowVerticalPlacement, codePoint);
       const sectionIndex = line.getSectionIndex(i);
       let imageName: string | null = null;
       let fontStack = '';
@@ -403,7 +407,9 @@ function shapeLines(shaping: Shaping, glyphMap: {
       }
       else {
         shaping.verticalizable = true;
-        const verticalAdvance = 'imageName' in section ? metrics.advance : ONE_EM;
+        const verticalAdvance = 'imageName' in section
+          ? metrics.advance
+          : ONE_EM;
         x += verticalAdvance * section.scale + spacing;
       }
     }
@@ -489,7 +495,13 @@ function shapeImageSection(
   const rect = imagePosition.paddedRect;
   const size = imagePosition.displaySize;
 
-  const metrics = { width: size[0], height: size[1], left: IMAGE_PADDING, top: -GLYPH_PBF_BORDER, advance: vertical ? size[1] : size[0] };
+  const metrics = {
+    width: size[0],
+    height: size[1],
+    left: IMAGE_PADDING,
+    top: -GLYPH_PBF_BORDER,
+    advance: vertical ? size[1] : size[0],
+  };
 
   let baselineOffset: number;
   if (vertical) {
@@ -504,7 +516,12 @@ function shapeImageSection(
   // Pushes current line down if an image size is over 1 EM at max line scale.
   const imageOffset = (vertical ? size[0] : size[1]) * section.scale - ONE_EM * lineMaxScale;
 
-  return { rect, metrics, baselineOffset, imageOffset };
+  return {
+    rect,
+    metrics,
+    baselineOffset,
+    imageOffset,
+  };
 }
 
 // justify right = 1, left = 0, center = 0.5
@@ -564,7 +581,13 @@ function shapeIcon(
   const x2 = x1 + image.displaySize[0];
   const y1 = dy - image.displaySize[1] * verticalAlign;
   const y2 = y1 + image.displaySize[1];
-  return { image, top: y1, bottom: y2, left: x1, right: x2 };
+  return {
+    image,
+    top: y1,
+    bottom: y2,
+    left: x1,
+    right: x2,
+  };
 }
 
 export interface Box {
@@ -618,7 +641,12 @@ function applyTextFit(shapedIcon: PositionedIcon): Box {
     // there is no effect since the content rectangle should be precisely
     // matched to the content
   }
-  return { x1: iconLeft, y1: iconTop, x2: iconLeft + iconWidth, y2: iconTop + iconHeight };
+  return {
+    x1: iconLeft,
+    y1: iconTop,
+    x2: iconLeft + iconWidth,
+    y2: iconTop + iconHeight,
+  };
 }
 
 function fitIconToText(
@@ -675,7 +703,14 @@ function fitIconToText(
     bottom = top + image.displaySize[1];
   }
 
-  return { image, top, right, bottom, left, collisionPadding };
+  return {
+    image,
+    top,
+    right,
+    bottom,
+    left,
+    collisionPadding,
+  };
 }
 
 export { applyTextFit, fitIconToText, getAnchorAlignment, shapeIcon, shapeText, SHAPING_DEFAULT_OFFSET };

@@ -10,7 +10,10 @@ const test = base.extend<object, { productionUrl: string }>({
   productionUrl: [
     // eslint-disable-next-line no-empty-pattern
     async ({}, use) => {
-      const server = await preview({ preview: { host: '127.0.0.1', port: 0 }, logLevel: 'warn' });
+      const server = await preview({
+        preview: { host: '127.0.0.1', port: 0 },
+        logLevel: 'warn',
+      });
       try {
         const address = server.httpServer.address();
         if (!address || typeof address === 'string')
@@ -18,7 +21,9 @@ const test = base.extend<object, { productionUrl: string }>({
         await use(`http://127.0.0.1:${address.port}`);
       }
       finally {
-        await new Promise<void>((resolve, reject) => server.httpServer.close(error => error ? reject(error) : resolve()));
+        await new Promise<void>((resolve, reject) => server.httpServer.close(error => error
+          ? reject(error)
+          : resolve()));
       }
     },
     { scope: 'worker' },
@@ -28,8 +33,38 @@ const test = base.extend<object, { productionUrl: string }>({
 const basePath = '/cesium-vector-tileset/';
 
 const tile = fromGeojsonVt({
-  land: { features: [{ type: 3, geometry: [[[0, 0], [4096, 0], [4096, 4096], [0, 4096], [0, 0]]], tags: {} }] },
-  roads: { features: [{ type: 2, geometry: [[[256, 1024], [512, 1024], [512, 1536]]], tags: {} }] },
+  land: {
+    features: [
+      {
+        type: 3,
+        geometry: [
+          [
+            [0, 0],
+            [4096, 0],
+            [4096, 4096],
+            [0, 4096],
+            [0, 0],
+          ],
+        ],
+        tags: {},
+      },
+    ],
+  },
+  roads: {
+    features: [
+      {
+        type: 2,
+        geometry: [
+          [
+            [256, 1024],
+            [512, 1024],
+            [512, 1536],
+          ],
+        ],
+        tags: {},
+      },
+    ],
+  },
 }, { version: 2, extent: 4096 });
 
 async function pixels(page: Page, color: number[]) {
@@ -63,7 +98,17 @@ test('built demo loads minified modules and worker with native FPS, paint and mo
       await expect.poll(() => pixels(page, color), { message: `Expected ${source} paint in ${mode}` }).toBeGreaterThanOrEqual(0.95);
     }
     catch (cause) {
-      await testInfo.attach('production-paint-failure', { body: JSON.stringify({ mode, source, color, errors, unexpected, failedAssets }, null, 2), contentType: 'application/json' });
+      await testInfo.attach('production-paint-failure', {
+        body: JSON.stringify({
+          mode,
+          source,
+          color,
+          errors,
+          unexpected,
+          failedAssets,
+        }, null, 2),
+        contentType: 'application/json',
+      });
       throw cause;
     }
   }
@@ -72,26 +117,64 @@ test('built demo loads minified modules and worker with native FPS, paint and mo
   page.on('request', request => resources.push(request.url()));
   page.on('worker', worker => workers.push(worker.url()));
   page.on('response', (response) => {
-    if (new URL(response.url()).pathname.includes('/cesiumStatic/') && response.status() >= 400)
-      failedAssets.push({ url: response.url(), status: response.status() });
+    if (new URL(response.url()).pathname.includes('/cesiumStatic/') && response.status() >= 400) {
+      failedAssets.push({
+        url: response.url(),
+        status: response.status(),
+      });
+    }
   });
   await page.route('**/*', async (route) => {
     const url = new URL(route.request().url());
     if (url.origin === productionUrl) {
-      if (url.pathname.endsWith('.pbf'))
-        return route.fulfill({ body: Buffer.from(tile), contentType: 'application/x-protobuf' });
+      if (url.pathname.endsWith('.pbf')) {
+        return route.fulfill({
+          body: Buffer.from(tile),
+          contentType: 'application/x-protobuf',
+        });
+      }
       return route.continue();
     }
     if (url.origin === 'https://tiles.openfreemap.org' && ['/styles/liberty', '/styles/bright'].includes(url.pathname)) {
-      return route.fulfill({ json: {
-        version: 8,
-        sources: { fixture: { type: 'vector', tiles: [`${productionUrl}${basePath}production-fixture/{z}/{x}/{y}.pbf`], maxzoom: 12 } },
-        layers: [
-          { id: 'background', type: 'background', paint: { 'background-color': '#aa2222' } },
-          { 'id': 'land', 'type': 'fill', 'source': 'fixture', 'source-layer': 'land', 'paint': { 'fill-color': url.pathname.endsWith('/bright') ? '#22aa55' : '#3366aa', 'fill-antialias': false } },
-          { 'id': 'roads', 'type': 'line', 'source': 'fixture', 'source-layer': 'roads', 'layout': { 'line-cap': 'round', 'line-join': 'round' }, 'paint': { 'line-color': '#ffffff', 'line-width': 2 } },
-        ],
-      } });
+      return route.fulfill({
+        json: {
+          version: 8,
+          sources: {
+            fixture: {
+              type: 'vector',
+              tiles: [`${productionUrl}${basePath}production-fixture/{z}/{x}/{y}.pbf`],
+              maxzoom: 12,
+            },
+          },
+          layers: [
+            {
+              id: 'background',
+              type: 'background',
+              paint: { 'background-color': '#aa2222' },
+            },
+            {
+              'id': 'land',
+              'type': 'fill',
+              'source': 'fixture',
+              'source-layer': 'land',
+              'paint': {
+                'fill-color': url.pathname.endsWith('/bright')
+                  ? '#22aa55'
+                  : '#3366aa',
+                'fill-antialias': false,
+              },
+            },
+            {
+              'id': 'roads',
+              'type': 'line',
+              'source': 'fixture',
+              'source-layer': 'roads',
+              'layout': { 'line-cap': 'round', 'line-join': 'round' },
+              'paint': { 'line-color': '#ffffff', 'line-width': 2 },
+            },
+          ],
+        },
+      });
     }
     unexpected.push(url.href);
     return route.abort();
@@ -106,9 +189,21 @@ test('built demo loads minified modules and worker with native FPS, paint and mo
   await page.getByTestId('source-select').selectOption('bright');
   await expectPaint('3d', 'bright', [34, 170, 85]);
   for (const [mode, source, color] of [
-    ['2d', 'liberty', [51, 102, 170]],
-    ['cv', 'bright', [34, 170, 85]],
-    ['3d', 'liberty', [51, 102, 170]],
+    [
+      '2d',
+      'liberty',
+      [51, 102, 170],
+    ],
+    [
+      'cv',
+      'bright',
+      [34, 170, 85],
+    ],
+    [
+      '3d',
+      'liberty',
+      [51, 102, 170],
+    ],
   ] satisfies Array<[string, string, number[]]>) {
     await page.getByTestId('scene-select').selectOption(mode);
     await expect(page).toHaveURL(new RegExp(`mode=${mode}`));

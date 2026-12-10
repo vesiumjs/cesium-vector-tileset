@@ -200,7 +200,10 @@ export function backgroundPatternCoordinates(
   const worldSize = 512 * 2 ** Math.floor(zoom);
   const x = (longitude + Math.PI) / (2 * Math.PI) * worldSize;
   const y = (Math.PI - Math.log(Math.tan(Math.PI / 4 + latitude / 2))) / (2 * Math.PI) * worldSize;
-  return { size, phase: new Cartesian2(positiveModulo(x, size.x), positiveModulo(y, size.y)) };
+  return {
+    size,
+    phase: new Cartesian2(positiveModulo(x, size.x), positiveModulo(y, size.y)),
+  };
 }
 
 /**
@@ -223,9 +226,15 @@ export class BackgroundGround {
 
   private _toTexture?: BackgroundTexture;
 
-  private _fromCoordinates = { size: new Cartesian2(1, 1), phase: new Cartesian2() };
+  private _fromCoordinates = {
+    size: new Cartesian2(1, 1),
+    phase: new Cartesian2(),
+  };
 
-  private _toCoordinates = { size: new Cartesian2(1, 1), phase: new Cartesian2() };
+  private _toCoordinates = {
+    size: new Cartesian2(1, 1),
+    phase: new Cartesian2(),
+  };
 
   private _fromDimensions = new Cartesian2(1, 1);
 
@@ -237,7 +246,10 @@ export class BackgroundGround {
 
   private _frameLongitude = 0;
 
-  private _reference = { high: new Cartesian3(), low: new Cartesian3() };
+  private _reference = {
+    high: new Cartesian3(),
+    low: new Cartesian3(),
+  };
 
   private _normal = new Cartesian3();
 
@@ -299,7 +311,9 @@ export class BackgroundGround {
       const reference = this._planar
         ? projection.project(cartographic)
         : ellipsoid.cartographicToCartesian(cartographic);
-      EncodedCartesian3.fromCartesian(this._planar ? new Cartesian3(reference.z, reference.x, reference.y) : reference, this._reference);
+      EncodedCartesian3.fromCartesian(this._planar
+        ? new Cartesian3(reference.z, reference.x, reference.y)
+        : reference, this._reference);
       Cartesian3.clone(ellipsoid.oneOverRadiiSquared, this._inverseRadiiSquared);
       Cartesian3.multiplyComponents(ellipsoid.cartographicToCartesian(cartographic), this._inverseRadiiSquared, this._normal);
       Cartesian3.fromElements(-Math.sin(camera.longitude), Math.cos(camera.longitude), 0, this._east);
@@ -325,10 +339,19 @@ export class BackgroundGround {
       // READ_ONLY makes Cesium retain the viewport vertex positions instead
       // of deriving a log-depth geometry shader (whose near-plane discard
       // would erase this quad). It also selects the right depth decoder.
-      this._command = context.createViewportQuadCommand(new ShaderSource({ sources: [MATERIAL_SOURCE, FRAGMENT_SOURCE], defines: useLogDepth ? ['LOG_DEPTH_READ_ONLY'] : [] }), {
+      this._command = context.createViewportQuadCommand(new ShaderSource({
+        sources: [MATERIAL_SOURCE, FRAGMENT_SOURCE],
+        defines: useLogDepth
+          ? ['LOG_DEPTH_READ_ONLY']
+          : [],
+      }), {
         owner: this,
         pass: Pass.OPAQUE,
-        renderState: RenderState.fromCache({ depthTest: { enabled: true, func: Cesium.DepthFunction.LESS_OR_EQUAL }, depthMask: false, blending: Cesium.BlendingState.PRE_MULTIPLIED_ALPHA_BLEND }),
+        renderState: RenderState.fromCache({
+          depthTest: { enabled: true, func: Cesium.DepthFunction.LESS_OR_EQUAL },
+          depthMask: false,
+          blending: Cesium.BlendingState.PRE_MULTIPLIED_ALPHA_BLEND,
+        }),
         uniformMap: {
           color: () => this._paint.color,
           opacity: () => this._paint.opacity,
@@ -380,7 +403,14 @@ export class BackgroundGround {
     let cached = this._images.get(image);
     if (!cached || cached.version !== image.version) {
       cached?.texture.destroy();
-      cached = { version: image.version, texture: new Texture({ context, source: imageCanvas(image), preMultiplyAlpha: true }) };
+      cached = {
+        version: image.version,
+        texture: new Texture({
+          context,
+          source: imageCanvas(image),
+          preMultiplyAlpha: true,
+        }),
+      };
       this._images.set(image, cached);
     }
     return cached.texture;

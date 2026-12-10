@@ -1,4 +1,4 @@
-import type { MaterializedStyleImage, StyleImage, TextFit } from '../style/style-image';
+import type { MaterializedStyleImage, StyleImage, TextFitValue } from '../style/style-image';
 import type { GetImagesResponse } from '../worker/messages';
 
 import type { TransferRegistry } from '../worker/transfer-registry';
@@ -17,8 +17,8 @@ export class ImagePosition {
   stretchY?: Array<[number, number]>;
   stretchX?: Array<[number, number]>;
   content?: [number, number, number, number];
-  textFitWidth?: TextFit;
-  textFitHeight?: TextFit;
+  textFitWidth?: TextFitValue;
+  textFitHeight?: TextFitValue;
 
   constructor(paddedRect: Rect, {
     pixelRatio,

@@ -443,7 +443,9 @@ export class TilesetRenderer {
     this.layerIndex.rebuildIndex();
     this.collections.flushRemovals();
     const sourceIds = new Set(Object.keys(next.sources));
-    const addedSourceIds = new Set(next.layers.flatMap(layer => 'source' in layer && !(layer.source in previousStyle.sources) ? [layer.source] : []));
+    const addedSourceIds = new Set(next.layers.flatMap(layer => 'source' in layer && !(layer.source in previousStyle.sources)
+      ? [layer.source]
+      : []));
     const retainedOrder = new Map(previousStyle.layers.map((layer, index) => [layer.id, index]));
     this.residency.reconcileSources(sourceIds, addedSourceIds, retainedOrder, previousFirstExtrusionLayerId);
     for (const sourceId in this.style._updatedSources) {
@@ -510,7 +512,10 @@ export class TilesetRenderer {
   }
 
   private _collectUnusedLayerCollections(): void {
-    for (const collection of [...this.raster.collectUnusedLayerCollections(), ...this.pattern.collectUnusedLayerCollections()]) {
+    for (const collection of [
+      ...this.raster.collectUnusedLayerCollections(),
+      ...this.pattern.collectUnusedLayerCollections(),
+    ]) {
       this.collections.detach(collection);
       collection.destroy();
     }
@@ -629,7 +634,9 @@ export class TilesetRenderer {
       // Bind before readiness so asynchronous style loading can wake rendering.
       this.wake.afterRender = frameState.afterRender;
       const provider = this.draped.bind(frameState.camera._scene, frameState.mode ?? this.mode, this._heightReference);
-      this.vector.setDraping(provider, this._heightReference, provider === this.draped.provider ? this.draped.visitMemoryEntries : undefined);
+      this.vector.setDraping(provider, this._heightReference, provider === this.draped.provider
+        ? this.draped.visitMemoryEntries
+        : undefined);
     }
     if (this.collections.flushRemovals())
       this._memoryBudgetDirty = true;
@@ -774,7 +781,9 @@ export class TilesetRenderer {
       paint: this.vector.needsPaintUpdate,
       placement: this.symbol.hasRunnableWork,
     };
-    const uploadBudget = renderUpload ? frameWork.continuation('upload', runnable, this.preparation.continuationMs) ?? frameBudget : frameBudget;
+    const uploadBudget = renderUpload
+      ? frameWork.continuation('upload', runnable, this.preparation.continuationMs) ?? frameBudget
+      : frameBudget;
     const pumped = this.collections.pumpFirstUpdates(frameState, uploadBudget, operation => frameWork.measure(operation), uploadBudget !== frameBudget, frameWork.tileBudget);
     // Select the current camera's tiles before spending the publish budget.
     // A quick pan can invalidate jobs queued by the preceding frame; drain()
@@ -818,7 +827,10 @@ export class TilesetRenderer {
     const rasterFrameOf = (tileId: string) => {
       const slash = tileId.lastIndexOf('/');
       const tilePyramid = this.style.tilePyramids[tileId.slice(0, slash)];
-      return tilePyramid && { source: tilePyramid.getSource(), fade: tilePyramid.getRasterFade(tileId.slice(slash + 1)) };
+      return tilePyramid && {
+        source: tilePyramid.getSource(),
+        fade: tilePyramid.getRasterFade(tileId.slice(slash + 1)),
+      };
     };
     const rasterUpdate = this.raster.update(
       this.style.renderRevision,

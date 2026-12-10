@@ -4,7 +4,19 @@ import { EvaluationParameters } from '../../style/evaluation-parameters';
 import { CircleStyleLayer } from '../../style/style-layer/circle-style-layer';
 import { layerFor } from '../vector/feature-attributes';
 
-const properties = ['circle-color', 'circle-opacity', 'circle-radius', 'circle-stroke-color', 'circle-stroke-opacity', 'circle-stroke-width', 'circle-blur', 'circle-pitch-alignment', 'circle-pitch-scale', 'circle-translate', 'circle-translate-anchor'] as const;
+const properties = [
+  'circle-color',
+  'circle-opacity',
+  'circle-radius',
+  'circle-stroke-color',
+  'circle-stroke-opacity',
+  'circle-stroke-width',
+  'circle-blur',
+  'circle-pitch-alignment',
+  'circle-pitch-scale',
+  'circle-translate',
+  'circle-translate-anchor',
+] as const;
 type PaintNode = CircleStyleLayer['_transitioningPaint']['_values'][typeof properties[number]];
 
 /** Capture actual worker paint and the old expression tree before style mutation. */

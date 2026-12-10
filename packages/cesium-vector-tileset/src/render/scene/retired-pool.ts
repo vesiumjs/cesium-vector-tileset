@@ -65,7 +65,14 @@ export class RetiredPool<T> {
   retire(key: string, value: T): Array<{ key: string; value: T }> {
     const replaced = this.take(key);
     this._entries.set(key, value);
-    return [...(replaced === undefined ? [] : [{ key, value: replaced }]), ...this._trim()];
+    return [
+      ...(replaced === undefined
+        ? []
+        : [
+            { key, value: replaced },
+          ]),
+      ...this._trim(),
+    ];
   }
 
   /**

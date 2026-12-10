@@ -26,8 +26,12 @@ function getAngleWindowSize(
 
 function getShapedLabelLength(shapedText?: Shaping | null, shapedIcon?: PositionedIcon | null): number {
   return Math.max(
-    shapedText ? shapedText.right - shapedText.left : 0,
-    shapedIcon ? shapedIcon.right - shapedIcon.left : 0,
+    shapedText
+      ? shapedText.right - shapedText.left
+      : 0,
+    shapedIcon
+      ? shapedIcon.right - shapedIcon.left
+      : 0,
   );
 }
 

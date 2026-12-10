@@ -76,7 +76,12 @@ test('actual point icon pixels match MapLibre perspective size and horizon cutof
   }
   for (const point of cutoff)
     assert.equal(point.reference.area, 0, `actual MapLibre horizon cutoff: ${point.pitch}/${point.id}`);
-  const widthFailures = perspectives.flatMap(capture => capture.points.filter(point => point.rawRatio >= 0.6 && point.reference.area > 50 && point.native.bounded && point.reference.bounded && Math.abs(point.native.alphaWidth - point.reference.alphaWidth) >= 0.5).map(point => ({ pitch: capture.pitch, id: point.id, native: point.native.alphaWidth, reference: point.reference.alphaWidth })));
+  const widthFailures = perspectives.flatMap(capture => capture.points.filter(point => point.rawRatio >= 0.6 && point.reference.area > 50 && point.native.bounded && point.reference.bounded && Math.abs(point.native.alphaWidth - point.reference.alphaWidth) >= 0.5).map(point => ({
+    pitch: capture.pitch,
+    id: point.id,
+    native: point.native.alphaWidth,
+    reference: point.reference.alphaWidth,
+  })));
   const cutoffFailures = cutoff.filter(point => point.native.area > 0).map(point => ({ pitch: point.pitch, id: point.id, nativeArea: point.native.area }));
   assert.deepEqual({ widthFailures, cutoffFailures }, { widthFailures: [], cutoffFailures: [] });
 });

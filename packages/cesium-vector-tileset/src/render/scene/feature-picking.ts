@@ -18,11 +18,15 @@ export class FeaturePicking {
   private readonly _options: TilesetPickingOptions;
 
   constructor(options: TilesetPickingOptions = false) {
-    this._options = typeof options === 'boolean' ? options : { ...options };
+    this._options = typeof options === 'boolean'
+      ? options
+      : { ...options };
   }
 
   enabled(type: PickableLayerType): boolean {
-    return typeof this._options === 'boolean' ? this._options : this._options[type] === true;
+    return typeof this._options === 'boolean'
+      ? this._options
+      : this._options[type] === true;
   }
 
   feature(layer: StyleLayer, index: FeatureIndex | undefined, featureIndex: number): TilesetPickObject {
@@ -36,13 +40,20 @@ export class FeaturePicking {
       type: layer.type as PickableLayerType,
       layerId: layer.id,
       source: layer.source!,
-      ...(layer.sourceLayer ? { sourceLayer: layer.sourceLayer } : {}),
+      ...(layer.sourceLayer
+        ? { sourceLayer: layer.sourceLayer }
+        : {}),
       featureId: index.getId(feature, sourceLayer),
       properties: feature.properties,
     };
   }
 
   raster(layer: StyleLayer): TilesetPickObject {
-    return { type: 'raster', layerId: layer.id, source: layer.source!, properties: {} };
+    return {
+      type: 'raster',
+      layerId: layer.id,
+      source: layer.source!,
+      properties: {},
+    };
   }
 }

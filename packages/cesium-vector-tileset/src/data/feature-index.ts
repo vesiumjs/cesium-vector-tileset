@@ -31,7 +31,9 @@ export class FeatureIndex {
   getId(feature: { id?: VectorTileFeature['id']; properties: VectorTileFeature['properties'] }, sourceLayerId: string): string | number | undefined {
     let id: string | number | undefined = feature.id;
     if (this.promoteId) {
-      const propName = typeof this.promoteId === 'string' ? this.promoteId : this.promoteId[sourceLayerId];
+      const propName = typeof this.promoteId === 'string'
+        ? this.promoteId
+        : this.promoteId[sourceLayerId];
       if (propName !== undefined) {
         const promotedId = feature.properties[propName];
         if (typeof promotedId === 'string' || typeof promotedId === 'number' || typeof promotedId === 'bigint') {
