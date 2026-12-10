@@ -23,6 +23,8 @@
     "taze": "taze",
     "release": "bumpp -r",
     "publish:ci": "tsx ./scripts/publish",
+    "postinstall": "tsx ./scripts/link-agent-skills.ts",
+    "skills:link": "tsx ./scripts/link-agent-skills.ts",
     "codegen": "tsx packages/cesium-vector-tileset/build/generate-style-code.ts && tsx packages/cesium-vector-tileset/build/generate-struct-arrays.ts",
     "generate-unicode-data": "tsx packages/cesium-vector-tileset/build/generate-unicode-data.ts"
   },
