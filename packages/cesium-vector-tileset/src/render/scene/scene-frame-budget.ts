@@ -63,7 +63,9 @@ class SceneStageBudget extends FrameBudget {
 }
 
 function deferredCharge(frame: FrameWork, now: number): number {
-  return frame.deferredMs + (frame.operationStart === undefined ? 0 : now - frame.operationStart);
+  return frame.deferredMs + (frame.operationStart === undefined
+    ? 0
+    : now - frame.operationStart);
 }
 
 export class MinimumProgressBudget extends FrameBudget {
@@ -156,12 +158,18 @@ class SceneBudget {
   frame(frameNumber?: number, idle = false): FrameWork {
     if (this._frame && this._frame.frameNumber === frameNumber
       && this._frame.idle === idle
-      && (this._start !== undefined ? this._frame.tick === this._tick : frameNumber !== undefined)) {
+      && (this._start !== undefined
+        ? this._frame.tick === this._tick
+        : frameNumber !== undefined)) {
       return this._frame;
     }
-    const sameTick = this._start !== undefined && this._frame?.tick === this._tick ? this._frame : undefined;
+    const sameTick = this._start !== undefined && this._frame?.tick === this._tick
+      ? this._frame
+      : undefined;
     const start = this._start ?? performance.now();
-    const allowance = FRAME_CPU_TARGET_MS - (idle ? this._idleReserve ?? this._reserve : this._reserve);
+    const allowance = FRAME_CPU_TARGET_MS - (idle
+      ? this._idleReserve ?? this._reserve
+      : this._reserve);
     const deadline = start + FRAME_CPU_TARGET_MS;
     if (sameTick) {
       sameTick.frameNumber = frameNumber;
@@ -183,7 +191,9 @@ class SceneBudget {
       tileBudget: new SceneStageBudget(allowance - PLACEMENT_RESERVE_MS, deadline - PLACEMENT_RESERVE_MS, now => deferredCharge(frame, now)),
       placementBudget: new SceneStageBudget(allowance, deadline, now => deferredCharge(frame, now)),
       participant: selected?.[0],
-      stage: selected ? selected[1].stage++ : 0,
+      stage: selected
+        ? selected[1].stage++
+        : 0,
       continuationMs: Math.max(MINIMUM_PROGRESS_MS, Math.min(
         FRAME_CPU_TARGET_MS,
         (this._reserve - MANDATORY_MARGIN_MS) * OVERLOAD_SERVICE_RATIO,
@@ -260,13 +270,17 @@ export class SceneFrameWork {
   /** Grant service only after mandatory preamble, and measure the deferred stage. */
   run<T>(stage: Stage, runnable: RunnableStages, operation: (budget: Budget) => T, minimumMs?: number): T {
     const budget = this.continuation(stage, runnable, minimumMs)
-      ?? (stage === 'placement' ? this.placementBudget : this.tileBudget);
+      ?? (stage === 'placement'
+        ? this.placementBudget
+        : this.tileBudget);
     return this.measure(() => operation(budget));
   }
 
   /** Only runnable stages participate; worker waiting receives no continuation allowance. */
   continuation(stage: Stage, runnable: RunnableStages, minimumMs?: number): Budget | undefined {
-    const budget = stage === 'placement' ? this.placementBudget : this.tileBudget;
+    const budget = stage === 'placement'
+      ? this.placementBudget
+      : this.tileBudget;
     if (!budget.exhausted)
       return budget;
     const frame = this._frame;
@@ -285,7 +299,12 @@ export class SceneFrameWork {
    * @internal
    */
   private _selectedStage(runnable: RunnableStages): Stage | undefined {
-    const stages = (['upload', 'build', 'paint', 'placement'] as const).filter(stage => runnable[stage]);
+    const stages = ([
+      'upload',
+      'build',
+      'paint',
+      'placement',
+    ] as const).filter(stage => runnable[stage]);
     return stages[this._frame.stage % stages.length];
   }
 }

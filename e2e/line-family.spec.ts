@@ -36,16 +36,68 @@ declare global {
 }
 
 const tile = Buffer.from(fromGeojsonVt({
-  ground: { features: [{ type: 3, geometry: [[[0, 0], [4096, 0], [4096, 4096], [0, 4096], [0, 0]]], tags: {} }] },
-  outlines: { features: [{ type: 3, geometry: [[[512, 512], [3584, 512], [3584, 3584], [512, 3584], [512, 512]]], tags: {} }] },
-  buildings: { features: [{ type: 3, geometry: [[[1024, 1024], [3072, 1024], [3072, 3072], [1024, 3072], [1024, 1024]]], tags: {} }] },
+  ground: {
+    features: [
+      {
+        type: 3,
+        geometry: [
+          [
+            [0, 0],
+            [4096, 0],
+            [4096, 4096],
+            [0, 4096],
+            [0, 0],
+          ],
+        ],
+        tags: {},
+      },
+    ],
+  },
+  outlines: {
+    features: [
+      {
+        type: 3,
+        geometry: [
+          [
+            [512, 512],
+            [3584, 512],
+            [3584, 3584],
+            [512, 3584],
+            [512, 512],
+          ],
+        ],
+        tags: {},
+      },
+    ],
+  },
+  buildings: {
+    features: [
+      {
+        type: 3,
+        geometry: [
+          [
+            [1024, 1024],
+            [3072, 1024],
+            [3072, 3072],
+            [1024, 3072],
+            [1024, 1024],
+          ],
+        ],
+        tags: {},
+      },
+    ],
+  },
   // Keep the family in a separate corridor. At the real CSS line width,
   // 32 full-tile casings occlude every building and fill outline in 2D.
-  roads: { features: Array.from({ length: 8 }, (_, index) => ({
-    type: 2,
-    geometry: [Array.from({ length: 33 }, (_, step) => [step * 128, 3072 + (index + 0.5) * 128 + Math.round(Math.sin(step * Math.PI / 4) * 4)])],
-    tags: {},
-  })) },
+  roads: {
+    features: Array.from({ length: 8 }, (_, index) => ({
+      type: 2,
+      geometry: [
+        Array.from({ length: 33 }, (_, step) => [step * 128, 3072 + (index + 0.5) * 128 + Math.round(Math.sin(step * Math.PI / 4) * 4)]),
+      ],
+      tags: {},
+    })),
+  },
 }, { version: 2, extent: 4096 }));
 
 test('roads, fill outlines and buildings retain paint and picking through 2D, CV and 3D handoffs and release GPU resources', async ({ page, renderUrl }, testInfo) => {
@@ -55,12 +107,39 @@ test('roads, fill outlines and buildings retain paint and picking through 2D, CV
   const style = {
     version: 8,
     transition: { duration: 0, delay: 0 },
-    sources: { city: { type: 'vector', tiles: [`${renderUrl}/line-family/{z}/{x}/{y}.pbf`], maxzoom: 14 } },
+    sources: {
+      city: {
+        type: 'vector',
+        tiles: [`${renderUrl}/line-family/{z}/{x}/{y}.pbf`],
+        maxzoom: 14,
+      },
+    },
     layers: [
-      { 'id': 'ground', 'type': 'fill', 'source': 'city', 'source-layer': 'ground', 'paint': { 'fill-color': '#224455', 'fill-antialias': false } },
-      { 'id': 'outlines', 'type': 'fill', 'source': 'city', 'source-layer': 'outlines', 'paint': { 'fill-color': '#224455', 'fill-outline-color': '#ff8000' } },
-      { 'id': 'buildings', 'type': 'fill-extrusion', 'source': 'city', 'source-layer': 'buildings', 'paint': { 'fill-extrusion-color': '#0000ff', 'fill-extrusion-height': 80 } },
-      ...([['casing', '#00cc00', 24], ['roads', '#ffffff', 6]] as Array<[string, string, number]>).map(([id, color, width]) => ({
+      {
+        'id': 'ground',
+        'type': 'fill',
+        'source': 'city',
+        'source-layer': 'ground',
+        'paint': { 'fill-color': '#224455', 'fill-antialias': false },
+      },
+      {
+        'id': 'outlines',
+        'type': 'fill',
+        'source': 'city',
+        'source-layer': 'outlines',
+        'paint': { 'fill-color': '#224455', 'fill-outline-color': '#ff8000' },
+      },
+      {
+        'id': 'buildings',
+        'type': 'fill-extrusion',
+        'source': 'city',
+        'source-layer': 'buildings',
+        'paint': { 'fill-extrusion-color': '#0000ff', 'fill-extrusion-height': 80 },
+      },
+      ...([
+        ['casing', '#00cc00', 24],
+        ['roads', '#ffffff', 6],
+      ] as Array<[string, string, number]>).map(([id, color, width]) => ({
         'id': id,
         'type': 'line',
         'source': 'city',
@@ -78,7 +157,13 @@ test('roads, fill outlines and buildings retain paint and picking through 2D, CV
     }
     return route.fulfill({ json: style });
   });
-  const query = new URLSearchParams({ mode: '2d', style: `${renderUrl}/line-family/style.json`, synthetic: '4096', atlas: '1', picking: 'true' });
+  const query = new URLSearchParams({
+    mode: '2d',
+    style: `${renderUrl}/line-family/style.json`,
+    synthetic: '4096',
+    atlas: '1',
+    picking: 'true',
+  });
   await page.goto(`${renderUrl}/e2e/fixtures/render-fixture.html?${query}`);
   await expect.poll(() => page.evaluate(() => {
     const validation = window.renderValidation;
@@ -88,14 +173,26 @@ test('roads, fill outlines and buildings retain paint and picking through 2D, CV
     const { tileset, viewer } = window.renderValidation;
     viewer.scene.debugShowFramesPerSecond = true;
     const bucket = tileset._renderer.vector;
-    window.lineFamilyCurrentResources = () => [...new Set([...bucket.tileIds.flatMap(tileId => bucket.getTileCollections(tileId)
-      .flatMap(collection => Array.from({ length: (collection as PrimitiveCollection).length ?? 0 }, (_, index) => (collection as PrimitiveCollection).get(index) as LineFamilyResource)
-        .filter(entry => (entry.primitive && entry._layers?.length === 2)
-          || (entry._va?.length && ['line', 'dash', 'fill-outline'].includes(entry[Symbol.for('cesium-vector-tileset.draw-batch')]?.kind ?? ''))))), ...[...tileset._renderer.pattern._tiles.values()].flatMap(entries => entries.map(entry => entry.primitive as LineFamilyResource))])];
+    window.lineFamilyCurrentResources = () => [
+      ...new Set([
+        ...bucket.tileIds.flatMap(tileId => bucket.getTileCollections(tileId)
+          .flatMap(collection => Array.from({ length: (collection as PrimitiveCollection).length ?? 0 }, (_, index) => (collection as PrimitiveCollection).get(index) as LineFamilyResource)
+            .filter(entry => (entry.primitive && entry._layers?.length === 2)
+              || (entry._va?.length && ['line', 'dash', 'fill-outline'].includes(entry[Symbol.for('cesium-vector-tileset.draw-batch')]?.kind ?? ''))))),
+        ...[
+          ...tileset._renderer.pattern._tiles.values(),
+        ].flatMap(entries => entries.map(entry => entry.primitive as LineFamilyResource)),
+      ]),
+    ];
     window.lineFamilyResources = window.lineFamilyCurrentResources();
-    window.lineFamilyPrimitiveOwners = entries => [...new Set(entries.map(entry => (entry.primitive ?? entry) as NativePrimitive))];
+    window.lineFamilyPrimitiveOwners = entries => [
+      ...new Set(entries.map(entry => (entry.primitive ?? entry) as NativePrimitive)),
+    ];
     const owners = window.lineFamilyPrimitiveOwners(window.lineFamilyResources);
-    window.lineFamilyArrayOwners = new Map(owners.map(primitive => [primitive, [...primitive._va]]));
+    window.lineFamilyArrayOwners = new Map(owners.map(primitive => [
+      primitive,
+      [...primitive._va],
+    ]));
     window.lineFamilyTextureOwners = new Map(owners.map(primitive => [primitive, primitive.positionTexture]));
     window.lineFamilyBuffersStable = () => {
       const current = window.lineFamilyCurrentResources();
@@ -110,8 +207,12 @@ test('roads, fill outlines and buildings retain paint and picking through 2D, CV
             && arrays.every((array, index) => array === original[index]);
         });
     };
-    window.lineFamilyArrays = [...new Set(owners.flatMap(primitive => primitive._va))];
-    window.lineFamilyTextures = [...new Set(owners.map(primitive => primitive.positionTexture).filter((texture): texture is NativeTexture => !!texture))];
+    window.lineFamilyArrays = [
+      ...new Set(owners.flatMap(primitive => primitive._va)),
+    ];
+    window.lineFamilyTextures = [
+      ...new Set(owners.map(primitive => primitive.positionTexture).filter((texture): texture is NativeTexture => !!texture)),
+    ];
     const width = viewer.canvas.width;
     const height = viewer.canvas.height;
     const x = 0;
@@ -284,9 +385,13 @@ test('roads, fill outlines and buildings retain paint and picking through 2D, CV
       const oldTextures = oldOwners.map(owner => owner.positionTexture).filter((texture): texture is NativeTexture => !!texture);
       const oldOutlines = oldResources.filter(entry => entry[Symbol.for('cesium-vector-tileset.draw-batch')]?.kind === 'fill-outline');
       const oldOutlineArrays = oldOutlines.flatMap(primitive => primitive._va ?? []);
-      const buildings = () => [...tileset._renderer.vector._records.values()].flatMap((record) => {
+      const buildings = () => [
+        ...tileset._renderer.vector._records.values(),
+      ].flatMap((record) => {
         const collection = record.collections.get('extrusions') as PrimitiveCollection | undefined;
-        return collection ? Array.from({ length: collection.length }, (_, index) => collection.get(index) as NativePrimitive) : [];
+        return collection
+          ? Array.from({ length: collection.length }, (_, index) => collection.get(index) as NativePrimitive)
+          : [];
       });
       const oldBuildings = buildings();
       const oldBuildingArrays = oldBuildings.flatMap(primitive => primitive._va);
@@ -297,7 +402,11 @@ test('roads, fill outlines and buildings retain paint and picking through 2D, CV
           viewer.scene.morphTo3D(0);
         else viewer.scene.morphTo2D(0);
         window.renderValidation.setTopView();
-        const expectedMode = target === 'cv' ? 1 : target === '3d' ? 3 : 2;
+        const expectedMode = target === 'cv'
+          ? 1
+          : target === '3d'
+            ? 3
+            : 2;
         for (let frame = 0; frame < 600; frame++) {
           await new Promise<void>((resolve) => {
             viewer.scene.postRender.addEventListener(function once() {
@@ -306,7 +415,9 @@ test('roads, fill outlines and buildings retain paint and picking through 2D, CV
             });
             viewer.scene.requestRender();
           });
-          const records = [...tileset._renderer.vector._records.values()];
+          const records = [
+            ...tileset._renderer.vector._records.values(),
+          ];
           if (records.length > 0 && records.every(record => record.mode === expectedMode)
             && tileset.tilesLoaded && oldResources.every(resource => resource.isDestroyed())) {
             return {
@@ -329,7 +440,9 @@ test('roads, fill outlines and buildings retain paint and picking through 2D, CV
           mode: viewer.scene.mode,
           tilesLoaded: tileset.tilesLoaded,
           stats: tileset.stats(),
-          records: [...tileset._renderer.vector._records.values()].map(record => ({ mode: record.mode, complete: record.complete })),
+          records: [
+            ...tileset._renderer.vector._records.values(),
+          ].map(record => ({ mode: record.mode, complete: record.complete })),
           oldDestroyed: oldResources.map(resource => resource.isDestroyed()),
           errors: window.renderValidation.renderErrors,
         })}`);
@@ -342,7 +455,11 @@ test('roads, fill outlines and buildings retain paint and picking through 2D, CV
   await writeFile(transitionPath, JSON.stringify(transitions, null, 2));
   await testInfo.attach('line-mode-transitions', { path: transitionPath, contentType: 'application/json' });
   for (const { target, ...samples } of transitions) {
-    assert.equal(samples.mode, target === 'cv' ? 1 : target === '3d' ? 3 : 2);
+    assert.equal(samples.mode, target === 'cv'
+      ? 1
+      : target === '3d'
+        ? 3
+        : 2);
     assert.ok(samples.frames.length > 0 && samples.roads.count > 8 && samples.casing.count > 8, 'mode replacement did not publish visible road/casing layers');
     assert.ok(samples.frames.every(frame => frame.roads > 8 && frame.casing > 8), 'mode replacement produced an empty road/casing frame');
     assert.ok(samples.frames.every(frame => frame.buildings > 8), `${target}: mode replacement produced an empty building frame`);
@@ -363,14 +480,35 @@ test('roads, fill outlines and buildings retain paint and picking through 2D, CV
     window.stopLineFamilyPixels();
     const current = window.lineFamilyCurrentResources();
     const currentOwners = window.lineFamilyPrimitiveOwners(current);
-    const owners = window.lineFamilyPrimitiveOwners([...window.lineFamilyResources, ...current]);
-    const arrays = [...new Set([...window.lineFamilyArrays, ...currentOwners.flatMap(primitive => primitive._va)])];
-    const textures = [...new Set([...window.lineFamilyTextures, ...currentOwners.map(primitive => primitive.positionTexture).filter((texture): texture is NativeTexture => !!texture)])];
-    const outlines = [...window.lineFamilyResources, ...current].filter(entry => entry[Symbol.for('cesium-vector-tileset.draw-batch')]?.kind === 'fill-outline');
-    const outlineArrays = [...new Set(outlines.flatMap(primitive => primitive._va ?? []))];
+    const owners = window.lineFamilyPrimitiveOwners([
+      ...window.lineFamilyResources,
+      ...current,
+    ]);
+    const arrays = [
+      ...new Set([
+        ...window.lineFamilyArrays,
+        ...currentOwners.flatMap(primitive => primitive._va),
+      ]),
+    ];
+    const textures = [
+      ...new Set([
+        ...window.lineFamilyTextures,
+        ...currentOwners.map(primitive => primitive.positionTexture).filter((texture): texture is NativeTexture => !!texture),
+      ]),
+    ];
+    const outlines = [
+      ...window.lineFamilyResources,
+      ...current,
+    ].filter(entry => entry[Symbol.for('cesium-vector-tileset.draw-batch')]?.kind === 'fill-outline');
+    const outlineArrays = [
+      ...new Set(outlines.flatMap(primitive => primitive._va ?? [])),
+    ];
     viewer.scene.primitives.remove(tileset);
     return {
-      primitives: [...window.lineFamilyResources, ...current].every(entry => entry.isDestroyed()) && owners.every(primitive => primitive.isDestroyed()),
+      primitives: [
+        ...window.lineFamilyResources,
+        ...current,
+      ].every(entry => entry.isDestroyed()) && owners.every(primitive => primitive.isDestroyed()),
       arrays: arrays.every(array => array.isDestroyed()),
       textures: textures.length > 0 && textures.every(texture => texture.isDestroyed()),
       outlines: outlines.length > 0 && outlineArrays.length > 0 && outlines.every(primitive => primitive.isDestroyed()) && outlineArrays.every(array => array.isDestroyed()),
@@ -394,50 +532,132 @@ test('surface lines after a building layer remain occluded by the globe', async 
             ...([-70, 40] as const).flatMap((longitude, index) => [
               ...([3, 12] as const).map((latitude, row) => ({
                 type: 'Feature' as const,
-                properties: { side: index === 0 ? 'front' : 'back', kind: row === 0 ? 'solid' : 'dash' },
-                geometry: { type: 'LineString' as const, coordinates: [[longitude - 10, latitude], [longitude, latitude], [longitude + 10, latitude]] },
+                properties: {
+                  side: index === 0
+                    ? 'front'
+                    : 'back',
+                  kind: row === 0
+                    ? 'solid'
+                    : 'dash',
+                },
+                geometry: {
+                  type: 'LineString' as const,
+                  coordinates: [
+                    [longitude - 10, latitude],
+                    [longitude, latitude],
+                    [longitude + 10, latitude],
+                  ],
+                },
               })),
               {
                 type: 'Feature' as const,
-                properties: { side: index === 0 ? 'front' : 'back', kind: 'outline' },
-                geometry: { type: 'Polygon' as const, coordinates: [[[longitude - 8, -18], [longitude + 8, -18], [longitude + 8, -8], [longitude - 8, -8], [longitude - 8, -18]]] },
+                properties: {
+                  side: index === 0
+                    ? 'front'
+                    : 'back',
+                  kind: 'outline',
+                },
+                geometry: {
+                  type: 'Polygon' as const,
+                  coordinates: [
+                    [
+                      [longitude - 8, -18],
+                      [longitude + 8, -18],
+                      [longitude + 8, -8],
+                      [longitude - 8, -8],
+                      [longitude - 8, -18],
+                    ],
+                  ],
+                },
               },
             ]),
             {
               type: 'Feature',
               properties: { kind: 'crossing' },
-              geometry: { type: 'LineString', coordinates: [[-20, 25], [0, 25], [30, 25]] },
+              geometry: {
+                type: 'LineString',
+                coordinates: [
+                  [-20, 25],
+                  [0, 25],
+                  [30, 25],
+                ],
+              },
             },
           ],
         },
       },
     },
     layers: [
-      { id: 'ground', type: 'background', paint: { 'background-color': '#224455' } },
+      {
+        id: 'ground',
+        type: 'background',
+        paint: { 'background-color': '#224455' },
+      },
       // Liberty retains its 3D paint cutoff even when no building is visible
       // at world zoom. The following surfaces consequently bypass scene depth.
-      { id: 'buildings', type: 'fill-extrusion', source: 'world', filter: ['==', 'kind', 'building'], paint: { 'fill-extrusion-height': 100 } },
+      {
+        id: 'buildings',
+        type: 'fill-extrusion',
+        source: 'world',
+        filter: ['==', 'kind', 'building'],
+        paint: { 'fill-extrusion-height': 100 },
+      },
       ...(['front', 'back'] as const).flatMap(side => [
         ...(['solid', 'dash'] as const).map(kind => ({
           id: `${side}-${kind}`,
           type: 'line' as const,
           source: 'world',
-          filter: ['all', ['==', 'side', side], ['==', 'kind', kind]],
-          paint: { 'line-color': side === 'front' ? '#ff0000' : '#00ff00', 'line-width': 8, ...(kind === 'dash' ? { 'line-dasharray': [2, 1] } : {}) },
+          filter: [
+            'all',
+            ['==', 'side', side],
+            ['==', 'kind', kind],
+          ],
+          paint: {
+            'line-color': side === 'front'
+              ? '#ff0000'
+              : '#00ff00',
+            'line-width': 8,
+            ...(kind === 'dash'
+              ? {
+                  'line-dasharray': [2, 1],
+                }
+              : {}),
+          },
         } satisfies LineLayerSpecification)),
         {
           id: `${side}-outline`,
           type: 'fill' as const,
           source: 'world',
-          filter: ['all', ['==', 'side', side], ['==', 'kind', 'outline']],
-          paint: { 'fill-color': '#224455', 'fill-outline-color': side === 'front' ? '#ff00ff' : '#00ffff' },
+          filter: [
+            'all',
+            ['==', 'side', side],
+            ['==', 'kind', 'outline'],
+          ],
+          paint: {
+            'fill-color': '#224455',
+            'fill-outline-color': side === 'front'
+              ? '#ff00ff'
+              : '#00ffff',
+          },
         } satisfies FillLayerSpecification,
       ]),
-      { id: 'crossing', type: 'line', source: 'world', filter: ['==', 'kind', 'crossing'], paint: { 'line-color': '#0000ff', 'line-width': 8 } },
+      {
+        id: 'crossing',
+        type: 'line',
+        source: 'world',
+        filter: ['==', 'kind', 'crossing'],
+        paint: { 'line-color': '#0000ff', 'line-width': 8 },
+      },
     ],
   } satisfies StyleSpecification;
   await page.route('**/globe-line-style.json', route => route.fulfill({ json: style }));
-  const query = new URLSearchParams({ center: '-70.59279,3.68351', cameraHeight: '17500704', style: `${renderUrl}/globe-line-style.json`, readback: '0', atlas: '1' });
+  const query = new URLSearchParams({
+    center: '-70.59279,3.68351',
+    cameraHeight: '17500704',
+    style: `${renderUrl}/globe-line-style.json`,
+    readback: '0',
+    atlas: '1',
+  });
   await page.goto(`${renderUrl}/e2e/fixtures/render-fixture.html?${query}`);
   await expect.poll(() => page.evaluate(() => {
     const validation = window.renderValidation;
@@ -447,9 +667,21 @@ test('surface lines after a building layer remain occluded by the globe', async 
   async function capture() {
     return page.evaluate(async () => {
       const { viewer } = window.renderValidation;
-      let counts = { front: 0, back: 0, frontOutline: 0, backOutline: 0, crossing: 0 };
+      let counts = {
+        front: 0,
+        back: 0,
+        frontOutline: 0,
+        backOutline: 0,
+        crossing: 0,
+      };
       const stop = viewer.scene.postRender.addEventListener(() => {
-        counts = { front: 0, back: 0, frontOutline: 0, backOutline: 0, crossing: 0 };
+        counts = {
+          front: 0,
+          back: 0,
+          frontOutline: 0,
+          backOutline: 0,
+          crossing: 0,
+        };
         const pixels = viewer.scene.context.readPixels({ width: viewer.canvas.width, height: viewer.canvas.height });
         for (let index = 0; index < pixels.length; index += 4) {
           const red = pixels[index] > 180;
@@ -478,7 +710,9 @@ test('surface lines after a building layer remain occluded by the globe', async 
     });
   }
   const front = await capture();
-  await page.screenshot({ path: testInfo.outputPath('globe-line-front.png') });
+  await page.screenshot({
+    path: testInfo.outputPath('globe-line-front.png'),
+  });
   assert.ok(front.front > 100 && front.frontOutline > 20 && front.crossing > 20, JSON.stringify(front));
   assert.equal(front.back, 0, 'back-side solid/dashed lines must contribute no pixels');
   assert.equal(front.backOutline, 0, 'back-side fill outlines must contribute no pixels');
@@ -490,7 +724,9 @@ test('surface lines after a building layer remain occluded by the globe', async 
     });
   });
   const back = await capture();
-  await page.screenshot({ path: testInfo.outputPath('globe-line-back.png') });
+  await page.screenshot({
+    path: testInfo.outputPath('globe-line-back.png'),
+  });
   await writeFile(testInfo.outputPath('globe-line-occlusion.json'), JSON.stringify({ front, back }, null, 2));
   assert.ok(back.back > 100 && back.backOutline > 20 && back.crossing > 20, JSON.stringify(back));
   assert.equal(back.front, 0, 'original front-side lines must be hidden after rotating the camera');

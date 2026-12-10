@@ -17,8 +17,6 @@ export const TextAnchorEnum = {
   'bottom-right': 9,
 } as const;
 
-export type TextAnchorEnum = (typeof TextAnchorEnum)[keyof typeof TextAnchorEnum];
-
 export type TextAnchor = keyof typeof TextAnchorEnum;
 
 // The radial offset is to the edge of the text box
@@ -110,7 +108,9 @@ export function evaluateVariableOffset(anchor: TextAnchor, offset: [number, numb
     return [x, y];
   }
 
-  return (offset[1] !== INVALID_TEXT_OFFSET) ? fromTextOffset(anchor, offset[0], offset[1]) : fromRadialOffset(anchor, offset[0]);
+  return (offset[1] !== INVALID_TEXT_OFFSET)
+    ? fromTextOffset(anchor, offset[0], offset[1])
+    : fromRadialOffset(anchor, offset[0]);
 }
 
 // Helper to support both text-variable-anchor and text-variable-anchor-offset. Offset values converted from EMs to PXs

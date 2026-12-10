@@ -106,7 +106,9 @@ export function deserialize(input: Bucket[], style: Style): { [_: string]: Bucke
     const layersById = new Map(layers.map(layer => [layer.id, layer] as const));
     bucket.stateDependentLayers = bucket.stateDependentLayerIds.flatMap((layerId) => {
       const layer = layersById.get(layerId);
-      return layer ? [layer] : [];
+      return layer
+        ? [layer]
+        : [];
     });
     for (const layer of layers) {
       output[layer.id] = bucket;

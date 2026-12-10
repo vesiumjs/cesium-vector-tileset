@@ -19,14 +19,21 @@ test('a real failed MVT Worker rejects all shared clients while the healthy Work
 
       constructor(...args: ConstructorParameters<typeof Worker>) {
         super(...args);
-        this.record = { worker: this, errors: 0, messages: 0, terminations: 0 };
+        this.record = {
+          worker: this,
+          errors: 0,
+          messages: 0,
+          terminations: 0,
+        };
         window.mvtWorkers.push(this.record);
         this.addEventListener('error', () => this.record.errors++);
       }
 
       postMessage(...args: [message: unknown, transferOrOptions?: Transferable[] | StructuredSerializeOptions]) {
         this.record.messages++;
-        return Array.isArray(args[1]) ? super.postMessage(args[0], args[1]) : super.postMessage(args[0], args[1]);
+        return Array.isArray(args[1])
+          ? super.postMessage(args[0], args[1])
+          : super.postMessage(args[0], args[1]);
       }
 
       terminate() {
@@ -79,6 +86,12 @@ test('a real failed MVT Worker rejects all shared clients while the healthy Work
   const final = await page.evaluate(() => window.mvtWorkerFixture.snapshot());
   assert.equal(final.active, 0);
   const output = testInfo.outputPath('mvt-worker-failure.json');
-  await writeFile(output, JSON.stringify({ heldRequest, pending, failed, late, final }, null, 2));
+  await writeFile(output, JSON.stringify({
+    heldRequest,
+    pending,
+    failed,
+    late,
+    final,
+  }, null, 2));
   await testInfo.attach('mvt-worker-failure', { path: output, contentType: 'application/json' });
 });

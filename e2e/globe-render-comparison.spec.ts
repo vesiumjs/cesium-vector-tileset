@@ -6,7 +6,10 @@ import { createCanvas } from 'canvas';
 import { expect } from 'playwright/test';
 import { test } from './fixtures';
 
-test.use({ deviceScaleFactor: 1, viewport: { width: 1280, height: 720 } });
+test.use({
+  deviceScaleFactor: 1,
+  viewport: { width: 1280, height: 720 },
+});
 type Capture = ReturnType<Window['globeRenderComparison']['capture']>;
 
 async function waitForReady(page: Page) {
@@ -32,12 +35,20 @@ function qualify(capture: Capture) {
   assert.ok(capture.camera.positionError < 0.005, `Actual calibrated camera position differs by ${capture.camera.positionError}m`);
   assert.ok(capture.camera.directionError < 1e-9 && capture.camera.upError < 1e-9, 'Actual camera direction/up must match the reference matrix basis');
   assert.equal(capture.camera.zoom, capture.requestedZoom);
-  for (const draw of [...capture.geometry.native, ...capture.geometry.reference])
+  for (const draw of [
+    ...capture.geometry.native,
+    ...capture.geometry.reference,
+  ])
     assert.deepEqual(draw.errors, [], `${draw.kind}: reading actual geometry must preserve valid GL state`);
   if (capture.pureGlobe) {
     assert.ok(capture.camera.scaleDiagnostic.focusZoom !== undefined && Math.abs(capture.camera.scaleDiagnostic.focusZoom - capture.camera.zoom) < 1e-6, 'Actual ellipsoid focus distance and FOV must independently reconstruct the reference globe zoom');
   }
-  for (const kind of ['line', 'circle', 'extrusion', 'symbol']) {
+  for (const kind of [
+    'line',
+    'circle',
+    'extrusion',
+    'symbol',
+  ]) {
     assert.ok(capture.nativeKinds.includes(kind), `${kind}: Native must issue a real draw`);
     const draws = capture.projection.draws.filter(draw => draw.kind === kind);
     assert.ok(draws.length > 0, `${kind}: actual MapLibre linked-program draws are required`);
@@ -70,7 +81,14 @@ function differences(capture: Capture) {
           columns[index % columns.length] = Math.max(columns[index % columns.length], value);
           rows[Math.floor(index / columns.length)] = Math.max(rows[Math.floor(index / columns.length)], value);
         }
-        return { width: columns.reduce((sum, value) => sum + value, 0), height: rows.reduce((sum, value) => sum + value, 0), left: columns.findIndex(value => value > 0), right: columns.length - 1 - [...columns].reverse().findIndex(value => value > 0), top: rows.findIndex(value => value > 0), bottom: rows.length - 1 - [...rows].reverse().findIndex(value => value > 0) };
+        return {
+          width: columns.reduce((sum, value) => sum + value, 0),
+          height: rows.reduce((sum, value) => sum + value, 0),
+          left: columns.findIndex(value => value > 0),
+          right: columns.length - 1 - [...columns].reverse().findIndex(value => value > 0),
+          top: rows.findIndex(value => value > 0),
+          bottom: rows.length - 1 - [...rows].reverse().findIndex(value => value > 0),
+        };
       };
       const nativeExpected = coverageDimensions(building.native.coverage);
       const referenceExpected = coverageDimensions(building.reference.coverage);
@@ -78,24 +96,52 @@ function differences(capture: Capture) {
       const height = Math.max(Math.abs(building.native.bounds.height - building.reference.bounds.height), Math.abs(point.native.height - nativeExpected.height), Math.abs(point.reference.height - referenceExpected.height));
       const nativeActual = coverageDimensions(point.native.alpha);
       const referenceActual = coverageDimensions(point.reference.alpha);
-      const position = Math.max(...(['left', 'right', 'top', 'bottom'] as const).flatMap(edge => [Math.abs(nativeActual[edge] - nativeExpected[edge]), Math.abs(referenceActual[edge] - referenceExpected[edge])]));
+      const position = Math.max(...(['left', 'right', 'top', 'bottom'] as const).flatMap(edge => [
+        Math.abs(nativeActual[edge] - nativeExpected[edge]),
+        Math.abs(referenceActual[edge] - referenceExpected[edge]),
+      ]));
       const nativeCoverage = point.native.alpha.reduce((sum, value, index) => sum + Math.abs(value - building.native.coverage[index]), 0) / (2 * (point.native.width + point.native.height));
       const referenceCoverage = point.reference.alpha.reduce((sum, value, index) => sum + Math.abs(value - building.reference.coverage[index]), 0) / (2 * (point.reference.width + point.reference.height));
       return width >= 0.5 || height >= 0.5 || position >= 0.5 || nativeCoverage >= 0.5 || referenceCoverage >= 0.5
-        ? [{ id: point.id, pitch: capture.camera.pitch, widthError: width, heightError: height, shapeError: Math.max(nativeCoverage, referenceCoverage), positionError: position, native: { area: point.native.area, width: point.native.width, height: point.native.height }, reference: { area: point.reference.area, width: point.reference.width, height: point.reference.height } }]
+        ? [
+            {
+              id: point.id,
+              pitch: capture.camera.pitch,
+              widthError: width,
+              heightError: height,
+              shapeError: Math.max(nativeCoverage, referenceCoverage),
+              positionError: position,
+              native: { area: point.native.area, width: point.native.width, height: point.native.height },
+              reference: { area: point.reference.area, width: point.reference.width, height: point.reference.height },
+            },
+          ]
         : [];
     }
     const shape = point.native.alpha.reduce((sum, value, index) => sum + Math.abs(value - point.reference.alpha[index]), 0) / Math.max(2 * (point.reference.width + point.reference.height), 1);
     const width = Math.abs(point.native.width - point.reference.width);
     const height = Math.abs(point.native.height - point.reference.height);
     return width >= 0.5 || height >= 0.5 || shape >= 0.5
-      ? [{ id: point.id, pitch: capture.camera.pitch, widthError: width, heightError: height, shapeError: shape, native: { area: point.native.area, width: point.native.width, height: point.native.height }, reference: { area: point.reference.area, width: point.reference.width, height: point.reference.height } }]
+      ? [
+          {
+            id: point.id,
+            pitch: capture.camera.pitch,
+            widthError: width,
+            heightError: height,
+            shapeError: shape,
+            native: { area: point.native.area, width: point.native.width, height: point.native.height },
+            reference: { area: point.reference.area, width: point.reference.width, height: point.reference.height },
+          },
+        ]
       : [];
   });
 }
 async function save(page: Page, testInfo: TestInfo, captures: Capture[], errors: string[]) {
   const path = testInfo.outputPath('globe-render-comparison.json');
-  await writeFile(path, JSON.stringify({ errors, captures, differences: captures.flatMap(differences) }, null, 2));
+  await writeFile(path, JSON.stringify({
+    errors,
+    captures,
+    differences: captures.flatMap(differences),
+  }, null, 2));
   await testInfo.attach('globe-render-comparison', { path, contentType: 'application/json' });
   const png = testInfo.outputPath('globe-render-comparison.png');
   await page.screenshot({ path: png });
@@ -139,7 +185,10 @@ test('actual globe compares extrusion depth against a later style line', async (
   await page.route(url, async (route) => {
     requested = true;
     await held;
-    await route.fulfill({ contentType: 'application/json', body: JSON.stringify(data) });
+    await route.fulfill({
+      contentType: 'application/json',
+      body: JSON.stringify(data),
+    });
   });
   await page.evaluate(url => window.globeRenderComparison.beginSourceReplacement(url), url);
   await expect.poll(() => requested).toBe(true);
@@ -147,7 +196,9 @@ test('actual globe compares extrusion depth against a later style line', async (
     await expect.poll(() => page.evaluate(() => window.globeRenderComparison.nativeDepthSample().frames)).toBeGreaterThan(5);
     const waiting = await page.evaluate(() => window.globeRenderComparison.nativeDepthSample());
     await writeFile(testInfo.outputPath('globe-source-handoff-waiting.json'), JSON.stringify(waiting, null, 2));
-    await page.screenshot({ path: testInfo.outputPath('globe-source-handoff-waiting.png') });
+    await page.screenshot({
+      path: testInfo.outputPath('globe-source-handoff-waiting.png'),
+    });
     assert.equal(waiting.tilesLoaded, false);
     assert.ok(waiting.kinds.includes('extrusion') && waiting.kinds.includes('line'), 'Actual old retained geometry must still draw during the source handoff');
     assert.ok(waiting.color && waiting.color[0] > 200 && waiting.color[1] < 20 && waiting.color[2] < 20, `Retained old source style/depth must remain red while replacement waits: ${waiting.color}`);
@@ -201,7 +252,9 @@ test('actual globe raster covers both visible polar caps beyond the Mercator lim
   });
   type PolarCapture = ReturnType<Window['polarRaster']['capture']>;
   for (const latitude of [90, -90]) {
-    const hemisphere = latitude > 0 ? 'north' : 'south';
+    const hemisphere = latitude > 0
+      ? 'north'
+      : 'south';
     const requestStart = requests.length;
     let capture: PolarCapture | undefined;
     try {
@@ -212,7 +265,13 @@ test('actual globe raster covers both visible polar caps beyond the Mercator lim
     finally {
       const status = await page.evaluate(() => window.polarRaster?.status());
       const json = testInfo.outputPath(`polar-raster-${hemisphere}.json`);
-      await writeFile(json, JSON.stringify({ latitude, errors, requests: requests.slice(requestStart), status, capture }, null, 2));
+      await writeFile(json, JSON.stringify({
+        latitude,
+        errors,
+        requests: requests.slice(requestStart),
+        status,
+        capture,
+      }, null, 2));
       await testInfo.attach(`polar-raster-${hemisphere}`, { path: json, contentType: 'application/json' });
       const screenshot = testInfo.outputPath(`polar-raster-${hemisphere}.png`);
       await page.screenshot({ path: screenshot });

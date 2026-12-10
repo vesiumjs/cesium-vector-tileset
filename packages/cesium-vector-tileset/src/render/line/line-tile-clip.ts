@@ -182,7 +182,9 @@ export class LineTileClip {
   private _projectedWith?: MapProjection;
 
   constructor(tileID: CanonicalTileID | OverscaledTileID) {
-    const canonical = 'canonical' in tileID ? tileID.canonical : tileID;
+    const canonical = 'canonical' in tileID
+      ? tileID.canonical
+      : tileID;
     const dimension = 2 ** canonical.z;
     // Native repeats the canonical map with a second 2D viewport. A tile's
     // world-copy identity must not move its geometry or its clip boundaries.
@@ -191,11 +193,29 @@ export class LineTileClip {
     this.centerLongitude = (this._west + this._east) / 2;
     this._north = Math.atan(Math.sinh(Math.PI * (1 - 2 * canonical.y / dimension)));
     this._south = Math.atan(Math.sinh(Math.PI * (1 - 2 * (canonical.y + 1) / dimension)));
-    this._planarPlanes = [new Cartesian4(0, 1, 0, 0), new Cartesian4(0, 1, 0, 0), new Cartesian4(0, 0, 1, 0), new Cartesian4(0, 0, 1, 0)];
+    this._planarPlanes = [
+      new Cartesian4(0, 1, 0, 0),
+      new Cartesian4(0, 1, 0, 0),
+      new Cartesian4(0, 0, 1, 0),
+      new Cartesian4(0, 0, 1, 0),
+    ];
     const longitudePlanes = canonical.z === 1
-      ? [new Cartesian4(0, canonical.x === 0 ? -1 : 1, 0, 0), new Cartesian4(canonical.x === 0 ? 1 : -1, 0, 0, 0)]
-      : [this._longitudePlane(canonical.x, dimension), this._longitudePlane(canonical.x + 1, dimension)];
-    this._planes = [...longitudePlanes, ...this._planarPlanes];
+      ? [
+          new Cartesian4(0, canonical.x === 0
+            ? -1
+            : 1, 0, 0),
+          new Cartesian4(canonical.x === 0
+            ? 1
+            : -1, 0, 0, 0),
+        ]
+      : [
+          this._longitudePlane(canonical.x, dimension),
+          this._longitudePlane(canonical.x + 1, dimension),
+        ];
+    this._planes = [
+      ...longitudePlanes,
+      ...this._planarPlanes,
+    ];
     this._eyePlanes = this._planes.map(() => new Cartesian4());
     this._origins = [this._south, this._north].map(latitude => Cartesian3.fromRadians(0, latitude, 0, Ellipsoid.WGS84));
     this._eyeOrigins = this._origins.map(() => new Cartesian3());
@@ -205,7 +225,17 @@ export class LineTileClip {
       this._origins[index].x,
       Math.tan(latitude),
     ));
-    const edges = new Cartesian4(canonical.z === 1 ? 2 : canonical.z > 0 ? 1 : 0, canonical.z > 1 ? 1 : 0, canonical.y < dimension - 1 ? 1 : 0, canonical.y > 0 ? 1 : 0);
+    const edges = new Cartesian4(canonical.z === 1
+      ? 2
+      : canonical.z > 0
+        ? 1
+        : 0, canonical.z > 1
+      ? 1
+      : 0, canonical.y < dimension - 1
+      ? 1
+      : 0, canonical.y > 0
+      ? 1
+      : 0);
     Matrix4.setColumn(this._packedPlanes, 2, edges, this._packedPlanes);
     const packed = (matrix: Matrix4) => () => {
       this._updateView();

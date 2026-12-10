@@ -45,8 +45,16 @@ function tilesForRectangle(
   // visible at every otherwise exact edge.
   const x0 = Math.floor((rectangle.west + Math.PI) / (2 * Math.PI) * world + TILE_EDGE_EPSILON);
   const x1 = Math.ceil((rectangle.west + longitudeSpan + Math.PI) / (2 * Math.PI) * world - TILE_EDGE_EPSILON) - 1;
-  const y0 = northCap ? 0 : southCap ? world - 1 : Math.max(0, Math.floor(mercatorYfromLat(north) * world + TILE_EDGE_EPSILON));
-  const y1 = northCap ? 0 : southCap ? world - 1 : Math.min(world - 1, Math.ceil(mercatorYfromLat(south) * world - TILE_EDGE_EPSILON) - 1);
+  const y0 = northCap
+    ? 0
+    : southCap
+      ? world - 1
+      : Math.max(0, Math.floor(mercatorYfromLat(north) * world + TILE_EDGE_EPSILON));
+  const y1 = northCap
+    ? 0
+    : southCap
+      ? world - 1
+      : Math.min(world - 1, Math.ceil(mercatorYfromLat(south) * world - TILE_EDGE_EPSILON) - 1);
   const result: OverscaledTileID[] = [];
   for (let x = x0; x <= x1; x++) {
     const wrappedX = ((x % world) + world) % world;
@@ -97,7 +105,9 @@ function collectCovering(
   // the split reached needs no walk, but still resolves to the generation the
   // source parses at that level, so that a coarser rectangle cannot name
   // different tiles than the finer ones it replaced.
-  const selected = rendered ? lod.select(id) : lod.resolve(id);
+  const selected = rendered
+    ? lod.select(id)
+    : lod.resolve(id);
   if (selected === undefined) {
     return;
   }

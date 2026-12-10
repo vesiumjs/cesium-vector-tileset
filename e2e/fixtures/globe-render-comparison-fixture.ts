@@ -64,9 +64,15 @@ function vertexFeedback(gl: WebGL2RenderingContext, kind: string, mode: number, 
   const feedbackBinding = gl.getParameter(gl.TRANSFORM_FEEDBACK_BINDING) as WebGLTransformFeedback | null;
   const feedbackBuffer = gl.getParameter(gl.TRANSFORM_FEEDBACK_BUFFER_BINDING) as WebGLBuffer | null;
   const discarded = gl.isEnabled(gl.RASTERIZER_DISCARD);
-  const buffer = feedbackEnabled ? gl.createBuffer() : null;
-  const feedback = feedbackEnabled ? gl.createTransformFeedback() : null;
-  const clip = new Float32Array(feedbackEnabled ? count * 4 : 0);
+  const buffer = feedbackEnabled
+    ? gl.createBuffer()
+    : null;
+  const feedback = feedbackEnabled
+    ? gl.createTransformFeedback()
+    : null;
+  const clip = new Float32Array(feedbackEnabled
+    ? count * 4
+    : 0);
   try {
     for (let index = 0; index < (gl.getProgramParameter(program, gl.ACTIVE_ATTRIBUTES) as number); index++) {
       const attribute = gl.getActiveAttrib(program, index)!;
@@ -78,7 +84,11 @@ function vertexFeedback(gl: WebGL2RenderingContext, kind: string, mode: number, 
         throw new Error('The geometry probe requires non-instanced actual vertices');
       const size = gl.getVertexAttrib(location, gl.VERTEX_ATTRIB_ARRAY_SIZE) as number;
       const type = gl.getVertexAttrib(location, gl.VERTEX_ATTRIB_ARRAY_TYPE) as number;
-      const bytes = type === gl.BYTE || type === gl.UNSIGNED_BYTE ? 1 : type === gl.SHORT || type === gl.UNSIGNED_SHORT ? 2 : 4;
+      const bytes = type === gl.BYTE || type === gl.UNSIGNED_BYTE
+        ? 1
+        : type === gl.SHORT || type === gl.UNSIGNED_SHORT
+          ? 2
+          : 4;
       const stride = (gl.getVertexAttrib(location, gl.VERTEX_ATTRIB_ARRAY_STRIDE) as number) || size * bytes;
       const offset = gl.getVertexAttribOffset(location, gl.VERTEX_ATTRIB_ARRAY_POINTER);
       const data = new Uint8Array((count - 1) * stride + size * bytes);
@@ -99,17 +109,26 @@ function vertexFeedback(gl: WebGL2RenderingContext, kind: string, mode: number, 
                   ? view.getInt16(at, true)
                   : type === gl.UNSIGNED_SHORT
                     ? view.getUint16(at, true)
-                    : type === gl.BYTE ? view.getInt8(at) : view.getUint8(at));
+                    : type === gl.BYTE
+                      ? view.getInt8(at)
+                      : view.getUint8(at));
         }
       }
-      attributes[attribute.name] = { size, type, normalized: gl.getVertexAttrib(location, gl.VERTEX_ATTRIB_ARRAY_NORMALIZED) as boolean, values };
+      attributes[attribute.name] = {
+        size,
+        type,
+        normalized: gl.getVertexAttrib(location, gl.VERTEX_ATTRIB_ARRAY_NORMALIZED) as boolean,
+        values,
+      };
     }
     for (let index = 0; index < (gl.getProgramParameter(program, gl.ACTIVE_UNIFORMS) as number); index++) {
       const uniform = gl.getActiveUniform(program, index)!;
       const location = gl.getUniformLocation(program, uniform.name);
       if (location) {
         const value = gl.getUniform(program, location) as number | boolean | ArrayLike<number>;
-        uniforms[uniform.name] = typeof value === 'object' ? Array.from(value) : Number(value);
+        uniforms[uniform.name] = typeof value === 'object'
+          ? Array.from(value)
+          : Number(value);
       }
     }
     // Record the bound std140 data verbatim, including projection matrices and
@@ -129,9 +148,19 @@ function vertexFeedback(gl: WebGL2RenderingContext, kind: string, mode: number, 
       for (const index of members) {
         const uniform = gl.getActiveUniform(program, index)!;
         const offset = gl.getActiveUniforms(program, [index], gl.UNIFORM_OFFSET)[0] as number;
-        const components = uniform.type === gl.FLOAT_MAT4 ? 16 : uniform.type === gl.FLOAT_VEC4 ? 4 : uniform.type === gl.FLOAT_VEC3 ? 3 : uniform.type === gl.FLOAT_VEC2 ? 2 : 1;
+        const components = uniform.type === gl.FLOAT_MAT4
+          ? 16
+          : uniform.type === gl.FLOAT_VEC4
+            ? 4
+            : uniform.type === gl.FLOAT_VEC3
+              ? 3
+              : uniform.type === gl.FLOAT_VEC2
+                ? 2
+                : 1;
         const values = Array.from(data.subarray(offset / 4, offset / 4 + components));
-        uniforms[uniform.name] = components === 1 ? values[0] : values;
+        uniforms[uniform.name] = components === 1
+          ? values[0]
+          : values;
       }
     }
     if (feedbackEnabled) {
@@ -159,13 +188,30 @@ function vertexFeedback(gl: WebGL2RenderingContext, kind: string, mode: number, 
   const errors: number[] = [];
   for (let error = gl.getError(); error !== gl.NO_ERROR; error = gl.getError())
     errors.push(error);
-  return { kind, mode, indices, first, clip: Array.from(clip), attributes, uniforms, errors };
+  return {
+    kind,
+    mode,
+    indices,
+    first,
+    clip: Array.from(clip),
+    attributes,
+    uniforms,
+    errors,
+  };
 }
 
 function indexedVertices(gl: WebGL2RenderingContext, count: number, type: number, offset: number): number[] {
-  const data = type === gl.UNSIGNED_INT ? new Uint32Array(count) : type === gl.UNSIGNED_SHORT ? new Uint16Array(count) : new Uint8Array(count);
+  const data = type === gl.UNSIGNED_INT
+    ? new Uint32Array(count)
+    : type === gl.UNSIGNED_SHORT
+      ? new Uint16Array(count)
+      : new Uint8Array(count);
   gl.getBufferSubData(gl.ELEMENT_ARRAY_BUFFER, offset, data);
-  const restart = type === gl.UNSIGNED_INT ? 0xFFFFFFFF : type === gl.UNSIGNED_SHORT ? 0xFFFF : 0xFF;
+  const restart = type === gl.UNSIGNED_INT
+    ? 0xFFFFFFFF
+    : type === gl.UNSIGNED_SHORT
+      ? 0xFFFF
+      : 0xFF;
   return Array.from(data).filter(value => value !== restart);
 }
 
@@ -175,7 +221,14 @@ function bounds(vertices: ScreenVertex[]) {
   const right = Math.max(...vertices.map(vertex => vertex.x));
   const top = Math.min(...vertices.map(vertex => vertex.y));
   const bottom = Math.max(...vertices.map(vertex => vertex.y));
-  return { left, right, top, bottom, width: right - left, height: bottom - top };
+  return {
+    left,
+    right,
+    top,
+    bottom,
+    width: right - left,
+    height: bottom - top,
+  };
 }
 function convexHull(vertices: ScreenVertex[]): ScreenVertex[] {
   const sorted = [...vertices].sort((a, b) => a.x - b.x || a.y - b.y);
@@ -190,7 +243,10 @@ function convexHull(vertices: ScreenVertex[]): ScreenVertex[] {
     result.pop();
     return result;
   };
-  return [...half(sorted), ...half([...sorted].reverse())];
+  return [
+    ...half(sorted),
+    ...half([...sorted].reverse()),
+  ];
 }
 function hullCoverage(vertices: ScreenVertex[], grid: number[]): number[] {
   const hull = convexHull(vertices);
@@ -216,10 +272,26 @@ function uniform(geometry: VertexFeedback, name: string): number | number[] {
 }
 const coordinate = (x: number, y: number): [number, number] => [x * geometryScale / radius * 180 / Math.PI, Math.atan(Math.sinh(y * geometryScale / radius)) * 180 / Math.PI];
 const landmarks = [
-  { id: 'line', color: 'red' as const, coordinate: coordinate(-610, 0) },
-  { id: 'circle', color: 'green' as const, coordinate: coordinate(-220, 0) },
-  { id: 'extrusion', color: 'blue' as const, coordinate: coordinate(210, 0) },
-  { id: 'symbol', color: 'white' as const, coordinate: coordinate(620, 0) },
+  {
+    id: 'line',
+    color: 'red' as const,
+    coordinate: coordinate(-610, 0),
+  },
+  {
+    id: 'circle',
+    color: 'green' as const,
+    coordinate: coordinate(-220, 0),
+  },
+  {
+    id: 'extrusion',
+    color: 'blue' as const,
+    coordinate: coordinate(210, 0),
+  },
+  {
+    id: 'symbol',
+    color: 'white' as const,
+    coordinate: coordinate(620, 0),
+  },
 ];
 // Same finite geometry in both real workers. All centers are on the equator:
 // the WGS84 and spherical ground coordinates coincide after radius normalization.
@@ -227,11 +299,54 @@ const landmarks = [
 const data: FeatureCollection = {
   type: 'FeatureCollection',
   features: [
-    { type: 'Feature', properties: { kind: 'line' }, geometry: { type: 'LineString', coordinates: [coordinate(-750, 0), coordinate(-470, 0)] } },
-    { type: 'Feature', properties: { kind: 'occlusion' }, geometry: { type: 'LineString', coordinates: [coordinate(210, -200), coordinate(210, 200)] } },
-    { type: 'Feature', properties: { kind: 'circle' }, geometry: { type: 'Point', coordinates: landmarks[1].coordinate } },
-    { type: 'Feature', properties: { kind: 'building' }, geometry: { type: 'Polygon', coordinates: [[coordinate(170, -40), coordinate(250, -40), coordinate(250, 40), coordinate(170, 40), coordinate(170, -40)]] } },
-    { type: 'Feature', properties: { kind: 'symbol' }, geometry: { type: 'Point', coordinates: landmarks[3].coordinate } },
+    {
+      type: 'Feature',
+      properties: { kind: 'line' },
+      geometry: {
+        type: 'LineString',
+        coordinates: [
+          coordinate(-750, 0),
+          coordinate(-470, 0),
+        ],
+      },
+    },
+    {
+      type: 'Feature',
+      properties: { kind: 'occlusion' },
+      geometry: {
+        type: 'LineString',
+        coordinates: [
+          coordinate(210, -200),
+          coordinate(210, 200),
+        ],
+      },
+    },
+    {
+      type: 'Feature',
+      properties: { kind: 'circle' },
+      geometry: { type: 'Point', coordinates: landmarks[1].coordinate },
+    },
+    {
+      type: 'Feature',
+      properties: { kind: 'building' },
+      geometry: {
+        type: 'Polygon',
+        coordinates: [
+          [
+            coordinate(170, -40),
+            coordinate(250, -40),
+            coordinate(250, 40),
+            coordinate(170, 40),
+            coordinate(170, -40),
+          ],
+        ],
+      },
+    },
+    {
+      type: 'Feature',
+      properties: { kind: 'symbol' },
+      geometry: { type: 'Point', coordinates: landmarks[3].coordinate },
+    },
   ],
 };
 const style: StyleSpecification = {
@@ -239,15 +354,68 @@ const style: StyleSpecification = {
   projection: { type: mode },
   transition: { duration: 0, delay: 0 },
   light: { anchor: 'map', intensity: 0 },
-  sources: { features: { type: 'geojson', data, maxzoom: 14 } },
+  sources: {
+    features: { type: 'geojson', data, maxzoom: 14 },
+  },
   layers: [
-    { id: 'background', type: 'background', paint: { 'background-color': '#000000' } },
-    { id: 'buildings', type: 'fill-extrusion', source: 'features', filter: ['==', 'kind', 'building'], paint: { 'fill-extrusion-color': '#0000ff', 'fill-extrusion-height': 80 * geometryScale, 'fill-extrusion-opacity': 1, 'fill-extrusion-vertical-gradient': false } },
+    {
+      id: 'background',
+      type: 'background',
+      paint: { 'background-color': '#000000' },
+    },
+    {
+      id: 'buildings',
+      type: 'fill-extrusion',
+      source: 'features',
+      filter: ['==', 'kind', 'building'],
+      paint: {
+        'fill-extrusion-color': '#0000ff',
+        'fill-extrusion-height': 80 * geometryScale,
+        'fill-extrusion-opacity': 1,
+        'fill-extrusion-vertical-gradient': false,
+      },
+    },
     // The line crossing the building is drawn later: a covered sample therefore
     // tests real geometric depth, rather than only painter-order overdraw.
-    { id: 'lines', type: 'line', source: 'features', filter: occlusion ? ['in', 'kind', 'line', 'occlusion'] : ['==', 'kind', 'line'], layout: { 'line-cap': 'butt', 'line-join': 'miter' }, paint: { 'line-color': '#ff0000', 'line-width': 14, 'line-blur': 0 } },
-    { id: 'circles', type: 'circle', source: 'features', filter: ['==', 'kind', 'circle'], paint: { 'circle-color': '#00ff00', 'circle-radius': 16, 'circle-pitch-alignment': 'map', 'circle-pitch-scale': 'map', 'circle-blur': 0 } },
-    { id: 'icons', type: 'symbol', source: 'features', filter: ['==', 'kind', 'symbol'], layout: { 'icon-image': 'square', 'icon-size': 1, 'icon-pitch-alignment': 'map', 'icon-rotation-alignment': 'map', 'icon-padding': 0, 'icon-allow-overlap': true, 'icon-ignore-placement': true }, paint: { 'icon-opacity': 1 } },
+    {
+      id: 'lines',
+      type: 'line',
+      source: 'features',
+      filter: occlusion
+        ? ['in', 'kind', 'line', 'occlusion']
+        : ['==', 'kind', 'line'],
+      layout: { 'line-cap': 'butt', 'line-join': 'miter' },
+      paint: { 'line-color': '#ff0000', 'line-width': 14, 'line-blur': 0 },
+    },
+    {
+      id: 'circles',
+      type: 'circle',
+      source: 'features',
+      filter: ['==', 'kind', 'circle'],
+      paint: {
+        'circle-color': '#00ff00',
+        'circle-radius': 16,
+        'circle-pitch-alignment': 'map',
+        'circle-pitch-scale': 'map',
+        'circle-blur': 0,
+      },
+    },
+    {
+      id: 'icons',
+      type: 'symbol',
+      source: 'features',
+      filter: ['==', 'kind', 'symbol'],
+      layout: {
+        'icon-image': 'square',
+        'icon-size': 1,
+        'icon-pitch-alignment': 'map',
+        'icon-rotation-alignment': 'map',
+        'icon-padding': 0,
+        'icon-allow-overlap': true,
+        'icon-ignore-placement': true,
+      },
+      paint: { 'icon-opacity': 1 },
+    },
   ],
 };
 
@@ -329,7 +497,14 @@ function measure(canvas: HTMLCanvasElement, pixels: Uint8Array, center: { x: num
       touchesEdge ||= value > 0.02 && (x === 0 || y === 0 || x === 96 || y === 96);
     }
   }
-  return { grid: [x0, y0, 97, 97], area, width: columns.reduce((a, b) => a + b, 0), height: rows.reduce((a, b) => a + b, 0), bounded: !touchesEdge && x0 > 0 && y0 > 0 && x0 + 97 < canvas.width && y0 + 97 < canvas.height, alpha };
+  return {
+    grid: [x0, y0, 97, 97],
+    area,
+    width: columns.reduce((a, b) => a + b, 0),
+    height: rows.reduce((a, b) => a + b, 0),
+    bounded: !touchesEdge && x0 > 0 && y0 > 0 && x0 + 97 < canvas.width && y0 + 97 < canvas.height,
+    alpha,
+  };
 }
 
 async function createComparison() {
@@ -348,7 +523,9 @@ async function createComparison() {
     timeline: false,
     requestRenderMode: false,
     useBrowserRecommendedResolution: false,
-    contextOptions: { webgl: { antialias: false } },
+    contextOptions: {
+      webgl: { antialias: false },
+    },
     msaaSamples: 1,
     sceneMode: pureGlobe ? SceneMode.SCENE3D : SceneMode.COLUMBUS_VIEW,
     mapProjection: new WebMercatorProjection(),
@@ -360,11 +537,29 @@ async function createComparison() {
   viewer.scene.backgroundColor = Color.BLACK;
   const errors: string[] = [];
   viewer.scene.renderError.addEventListener((_scene, error: Error) => errors.push(error.stack ?? error.message));
-  const reference = new MapLibre({ container: 'maplibre', style: structuredClone(style), center: [0, 0], zoom, pitch: 0, maxPitch: 85, bearing: 0, interactive: false, attributionControl: false, fadeDuration: 0, canvasContextAttributes: { antialias: false } });
+  const reference = new MapLibre({
+    container: 'maplibre',
+    style: structuredClone(style),
+    center: [0, 0],
+    zoom,
+    pitch: 0,
+    maxPitch: 85,
+    bearing: 0,
+    interactive: false,
+    attributionControl: false,
+    fadeDuration: 0,
+    canvasContextAttributes: { antialias: false },
+  });
   reference.setVerticalFieldOfView(fov);
   reference.on('error', event => errors.push(event.error.message));
-  const image = { width: 24, height: 24, data: new Uint8Array(24 * 24 * 4).fill(255) };
-  const tileset = new CesiumVectorTileset({ style: structuredClone(style) }) as unknown as TestTileset;
+  const image = {
+    width: 24,
+    height: 24,
+    data: new Uint8Array(24 * 24 * 4).fill(255),
+  };
+  const tileset = new CesiumVectorTileset({
+    style: structuredClone(style),
+  }) as unknown as TestTileset;
   tileset.addImage('square', image, { pixelRatio: 1 });
   viewer.scene.primitives.add(tileset);
   await new Promise<void>(resolve => reference.once('load', () => resolve()));
@@ -405,13 +600,24 @@ async function createComparison() {
           ? 'symbol'
           : gl.getAttribLocation(program, 'a_data') >= 0
             ? 'line'
-            : sources.includes('vec2 circle_center') ? 'circle' : 'other';
-      detail = { kind, globeShader: /^\s*#define\s+GLOBE\b/m.test(sources) };
+            : sources.includes('vec2 circle_center')
+              ? 'circle'
+              : 'other';
+      detail = {
+        kind,
+        globeShader: /^\s*#define\s+GLOBE\b/m.test(sources),
+      };
       shaderKinds.set(program, detail);
     }
-    referenceDraws.push({ ...detail, transition: projectionTransition(gl, program) });
-    if (!referenceGeometryComplete && (feedbackEnabled ? detail.kind !== 'other' : detail.kind === 'extrusion') && reference.loaded() && performance.now() - changedAt > 400)
+    referenceDraws.push({
+      ...detail,
+      transition: projectionTransition(gl, program),
+    });
+    if (!referenceGeometryComplete && (feedbackEnabled
+      ? detail.kind !== 'other'
+      : detail.kind === 'extrusion') && reference.loaded() && performance.now() - changedAt > 400) {
       referenceGeometry.push(vertexFeedback(gl, detail.kind, args[0], indexedVertices(gl, args[1], args[2], args[3])));
+    }
     return originalDraw.apply(this, args);
   };
   reference.on('render', () => {
@@ -447,7 +653,14 @@ async function createComparison() {
       nativeKinds.add(batch.kind);
       nativeDraws.push({ kind: batch.kind, layerId: batch.layerId });
     }
-    nativeDrawingKind = batch && ['line', 'circle', 'extrusion', 'symbol'].includes(batch.kind) ? batch.kind : undefined;
+    nativeDrawingKind = batch && [
+      'line',
+      'circle',
+      'extrusion',
+      'symbol',
+    ].includes(batch.kind)
+      ? batch.kind
+      : undefined;
     try {
       return draw.call(this, command, ...args);
     }
@@ -474,24 +687,46 @@ async function createComparison() {
     if (pureGlobe) {
       // MapLibre's sphere axes (east, north, radial at 0/0) map to ECEF
       // (Y, Z, X). The camera is calibrated from its actual rendered matrices.
-      return { position: new Cartesian3(tr.cameraPosition[2] * radius, tr.cameraPosition[0] * radius, tr.cameraPosition[1] * radius), direction: new Cartesian3(direction.z, direction.x, direction.y), up: new Cartesian3(up.z, up.x, up.y) };
+      return {
+        position: new Cartesian3(tr.cameraPosition[2] * radius, tr.cameraPosition[0] * radius, tr.cameraPosition[1] * radius),
+        direction: new Cartesian3(direction.z, direction.x, direction.y),
+        up: new Cartesian3(up.z, up.x, up.y),
+      };
     }
     const location = MercatorCoordinate.fromLngLat(tr.getCameraLngLat());
     const altitude = MercatorCoordinate.fromLngLat(reference.getCenter(), tr.getCameraAltitude()).z;
     // Mercator transform matrices use east/south/altitude pixel-world axes.
-    return { position: new Cartesian3(altitude * circumference, (location.x - 0.5) * circumference, (0.5 - location.y) * circumference), direction: new Cartesian3(direction.z, direction.x, -direction.y), up: new Cartesian3(up.z, up.x, -up.y) };
+    return {
+      position: new Cartesian3(altitude * circumference, (location.x - 0.5) * circumference, (0.5 - location.y) * circumference),
+      direction: new Cartesian3(direction.z, direction.x, -direction.y),
+      up: new Cartesian3(up.z, up.x, -up.y),
+    };
   }
   function setView(pitch: number) {
-    reference.jumpTo({ center: [0, 0], zoom, bearing: 0, pitch, roll: 0 });
+    reference.jumpTo({
+      center: [0, 0],
+      zoom,
+      bearing: 0,
+      pitch,
+      roll: 0,
+    });
     const pose = referencePose();
     const frustum = viewer.camera.frustum as PerspectiveFrustum;
     frustum.fov = fov * Math.PI / 180;
     frustum.aspectRatio = viewer.canvas.clientWidth / viewer.canvas.clientHeight;
-    viewer.camera.setView({ destination: pose.position, convert: pureGlobe, orientation: { direction: pose.direction, up: pose.up } });
+    viewer.camera.setView({
+      destination: pose.position,
+      convert: pureGlobe,
+      orientation: { direction: pose.direction, up: pose.up },
+    });
     // transform matrices determine WC in 3D. CV setView expects local east/
     // north/height for convert:false; its world axes are height/east/north.
     if (!pureGlobe) {
-      viewer.camera.setView({ destination: new Cartesian3(pose.position.y, pose.position.z, pose.position.x), convert: false, orientation: { heading: 0, pitch: pitch * Math.PI / 180 - Math.PI / 2, roll: 0 } });
+      viewer.camera.setView({
+        destination: new Cartesian3(pose.position.y, pose.position.z, pose.position.x),
+        convert: false,
+        orientation: { heading: 0, pitch: pitch * Math.PI / 180 - Math.PI / 2, roll: 0 },
+      });
     }
     changedAt = performance.now();
     nativeFrames = 0;
@@ -512,8 +747,16 @@ async function createComparison() {
     sourceData: data,
     beginSourceReplacement(url: string) {
       const next = structuredClone(style);
-      next.sources = { replacement: { type: 'geojson', data: url, maxzoom: 14 } };
-      next.layers = next.layers.map(layer => ({ ...layer, id: `replacement-${layer.id}`, ...('source' in layer ? { source: 'replacement' } : {}) }));
+      next.sources = {
+        replacement: { type: 'geojson', data: url, maxzoom: 14 },
+      };
+      next.layers = next.layers.map(layer => ({
+        ...layer,
+        id: `replacement-${layer.id}`,
+        ...('source' in layer
+          ? { source: 'replacement' }
+          : {}),
+      }));
       tileset.setStyle(next);
       changedAt = performance.now();
       nativeFrames = 0;
@@ -524,8 +767,27 @@ async function createComparison() {
       viewer.scene.primitives.remove(tileset);
       viewer.scene.requestRender();
     },
-    nativeDepthSample: () => ({ frames: nativeFrames, tilesLoaded: tileset.tilesLoaded, deletedBuffers: deletedNativeBuffers, kinds: [...nativeKinds], draws: nativeDraws, color: nativePixels ? pixelColor(nativePixels, viewer.canvas, Math.floor(reference.project(coordinate(210, 0)).x), Math.floor(reference.project(coordinate(210, 0)).y)) : undefined }),
-    status: () => ({ errors, nativeFrames, referenceFrames, tilesLoaded: tileset.tilesLoaded, referenceLoaded: reference.loaded(), nativeGeometryComplete, referenceGeometryComplete, nativeGeometryKinds: nativeGeometry.map(value => value.kind), referenceGeometryKinds: referenceGeometry.map(value => value.kind) }),
+    nativeDepthSample: () => ({
+      frames: nativeFrames,
+      tilesLoaded: tileset.tilesLoaded,
+      deletedBuffers: deletedNativeBuffers,
+      kinds: [...nativeKinds],
+      draws: nativeDraws,
+      color: nativePixels
+        ? pixelColor(nativePixels, viewer.canvas, Math.floor(reference.project(coordinate(210, 0)).x), Math.floor(reference.project(coordinate(210, 0)).y))
+        : undefined,
+    }),
+    status: () => ({
+      errors,
+      nativeFrames,
+      referenceFrames,
+      tilesLoaded: tileset.tilesLoaded,
+      referenceLoaded: reference.loaded(),
+      nativeGeometryComplete,
+      referenceGeometryComplete,
+      nativeGeometryKinds: nativeGeometry.map(value => value.kind),
+      referenceGeometryKinds: referenceGeometry.map(value => value.kind),
+    }),
     async framebufferHashes() {
       if (!nativePixels || !referencePixels)
         throw new Error('Both actual framebuffers are required');
@@ -545,11 +807,21 @@ async function createComparison() {
       const focalPixels = nativeCanvas.clientHeight / (2 * Math.tan((actual.frustum as PerspectiveFrustum).fovy! / 2));
       const ray = actual.getPickRay(new Cartesian2(nativeCanvas.clientWidth / 2, nativeCanvas.clientHeight / 2))!;
       const intersection = pureGlobe && IntersectionTests.rayEllipsoid(ray, viewer.scene.mapProjection.ellipsoid);
-      const focus = intersection ? Ray.getPoint(ray, intersection.start, new Cartesian3()) : undefined;
+      const focus = intersection
+        ? Ray.getPoint(ray, intersection.start, new Cartesian3())
+        : undefined;
       const focusLocation = focus && viewer.scene.mapProjection.ellipsoid.cartesianToCartographic(focus);
       const focusDistance = focus && Cartesian3.distance(actual.positionWC, focus);
-      const focusZoom = focusDistance && focusLocation ? Math.log2(focalPixels * circumference * Math.cos(focusLocation.latitude) / (512 * focusDistance)) : undefined;
-      const sampledZoom = cameraZoom({ camera: actual, mode: viewer.scene.mode, projection: viewer.scene.mapProjection, width: nativeCanvas.clientWidth, height: nativeCanvas.clientHeight });
+      const focusZoom = focusDistance && focusLocation
+        ? Math.log2(focalPixels * circumference * Math.cos(focusLocation.latitude) / (512 * focusDistance))
+        : undefined;
+      const sampledZoom = cameraZoom({
+        camera: actual,
+        mode: viewer.scene.mode,
+        projection: viewer.scene.mapProjection,
+        width: nativeCanvas.clientWidth,
+        height: nativeCanvas.clientHeight,
+      });
       const sourceFeatures = reference.querySourceFeatures('features');
       const circleAnchors: Cartesian3[] = [];
       for (const record of tileset._renderer.vector._records.values()) {
@@ -558,20 +830,43 @@ async function createComparison() {
             circleAnchors.push(...collection.entries.map(entry => entry.position));
         }
       }
-      const iconAnchors = [...tileset._renderer.symbol._tiles.values()].flatMap(entry => entry.batches.flatMap(batch => batch.icon?.instances.map((instance) => {
+      const iconAnchors = [
+        ...tileset._renderer.symbol._tiles.values(),
+      ].flatMap(entry => entry.batches.flatMap(batch => batch.icon?.instances.map((instance) => {
         const offset = instance.vertexStart * 3;
         return Cartesian3.fromArray(Array.from(batch.icon!.positions), offset);
       }) ?? []));
       const points = landmarks.map((landmark) => {
         const native = SceneTransforms.worldToWindowCoordinates(viewer.scene, Cartesian3.fromDegrees(...landmark.coordinate))!;
         const expected = reference.project(landmark.coordinate);
-        const anchors = landmark.id === 'circle' ? circleAnchors : landmark.id === 'symbol' ? iconAnchors : [];
+        const anchors = landmark.id === 'circle'
+          ? circleAnchors
+          : landmark.id === 'symbol'
+            ? iconAnchors
+            : [];
         const target = Cartesian3.fromDegrees(...landmark.coordinate);
         const anchor = anchors.sort((a, b) => Cartesian3.distanceSquared(a, target) - Cartesian3.distanceSquared(b, target))[0];
         const nativeAnchor = anchor && SceneTransforms.worldToWindowCoordinates(viewer.scene, anchor);
-        const referenceAnchor = sourceFeatures.flatMap(feature => feature.geometry.type === 'Point' && feature.properties.kind === landmark.id ? [reference.project(feature.geometry.coordinates as [number, number])] : []).sort((a, b) => Math.hypot(a.x - expected.x, a.y - expected.y) - Math.hypot(b.x - expected.x, b.y - expected.y))[0];
-        const workerAnchorError = nativeAnchor && referenceAnchor ? Math.hypot(nativeAnchor.x - referenceAnchor.x, nativeAnchor.y - referenceAnchor.y) : undefined;
-        return { id: landmark.id, color: landmark.color, nativeCenter: native, referenceCenter: expected, projectionError: Math.hypot(native.x - expected.x, native.y - expected.y), nativeAnchor, referenceAnchor, workerAnchorError, native: measure(nativeCanvas, nativePixels!, expected, landmark.color), reference: measure(referenceCanvas, referencePixels!, expected, landmark.color) };
+        const referenceAnchor = sourceFeatures.flatMap(feature => feature.geometry.type === 'Point' && feature.properties.kind === landmark.id
+          ? [
+              reference.project(feature.geometry.coordinates as [number, number]),
+            ]
+          : []).sort((a, b) => Math.hypot(a.x - expected.x, a.y - expected.y) - Math.hypot(b.x - expected.x, b.y - expected.y))[0];
+        const workerAnchorError = nativeAnchor && referenceAnchor
+          ? Math.hypot(nativeAnchor.x - referenceAnchor.x, nativeAnchor.y - referenceAnchor.y)
+          : undefined;
+        return {
+          id: landmark.id,
+          color: landmark.color,
+          nativeCenter: native,
+          referenceCenter: expected,
+          projectionError: Math.hypot(native.x - expected.x, native.y - expected.y),
+          nativeAnchor,
+          referenceAnchor,
+          workerAnchorError,
+          native: measure(nativeCanvas, nativePixels!, expected, landmark.color),
+          reference: measure(referenceCanvas, referencePixels!, expected, landmark.color),
+        };
       });
       let building;
       if (pureGlobe) {
@@ -589,7 +884,17 @@ async function createComparison() {
               }));
             }
           }
-          return { bounds: bounds(used), vertices: used, coverage: hullCoverage(used, points[2].native.grid), gpuBounds: feedbackEnabled ? bounds(gpuVertices) : undefined, gpuModelError: feedbackEnabled ? Math.max(...used.map((vertex, index) => Math.hypot(vertex.x - gpuVertices[index].x, vertex.y - gpuVertices[index].y))) : undefined };
+          return {
+            bounds: bounds(used),
+            vertices: used,
+            coverage: hullCoverage(used, points[2].native.grid),
+            gpuBounds: feedbackEnabled
+              ? bounds(gpuVertices)
+              : undefined,
+            gpuModelError: feedbackEnabled
+              ? Math.max(...used.map((vertex, index) => Math.hypot(vertex.x - gpuVertices[index].x, vertex.y - gpuVertices[index].y)))
+              : undefined,
+          };
         };
         const native = model(nativeGeometry, (geometry) => {
           const high = geometry.attributes.a_extrusionHigh3D.values;
@@ -610,12 +915,23 @@ async function createComparison() {
             const my = tile[1] + tile[3] * (position[index * 2 + 1] + translate[1]);
             const lng = (mx - 0.5) * 2 * Math.PI;
             const lat = Math.atan(Math.sinh((0.5 - my) * 2 * Math.PI));
-            const scale = 1 + ((normal[index * 4] & 1) ? height : base) / 6371008.8;
+            const scale = 1 + ((normal[index * 4] & 1)
+              ? height
+              : base) / 6371008.8;
             const clip = Matrix4.multiplyByVector(matrix, new Cartesian4(Math.sin(lng) * Math.cos(lat) * scale, Math.sin(lat) * scale, Math.cos(lng) * Math.cos(lat) * scale, 1), new Cartesian4());
             return { x: (clip.x / clip.w + 1) * referenceCanvas.width / 2, y: (1 - clip.y / clip.w) * referenceCanvas.height / 2 };
           });
         });
-        building = { parameters: { draws: parameters, nativePositionEncoding: 'high * 65536 + low', referenceRadius: 6371008.8, nativeRadii: viewer.scene.mapProjection.ellipsoid.radii }, native, reference };
+        building = {
+          parameters: {
+            draws: parameters,
+            nativePositionEncoding: 'high * 65536 + low',
+            referenceRadius: 6371008.8,
+            nativeRadii: viewer.scene.mapProjection.ellipsoid.radii,
+          },
+          native,
+          reference,
+        };
       }
       const occlusionPoint = reference.project(coordinate(210, 0));
       return {
@@ -624,18 +940,80 @@ async function createComparison() {
         pureGlobe,
         errors,
         tilesLoaded: tileset.tilesLoaded,
-        terrain: { native: viewer.terrainProvider instanceof EllipsoidTerrainProvider ? 'EllipsoidTerrainProvider' : viewer.terrainProvider.constructor.name, reference: reference.getTerrain() ?? null },
-        models: { native: 'WGS84', nativeEquatorialRadius: radius, reference: pureGlobe ? 'sphere' : 'Mercator', referenceSphereRadius: 6371008.8, cameraNormalization: 'equatorial-radius' },
-        viewport: { native: [nativeCanvas.width, nativeCanvas.height, nativeCanvas.clientWidth, nativeCanvas.clientHeight], reference: [referenceCanvas.width, referenceCanvas.height, referenceCanvas.clientWidth, referenceCanvas.clientHeight] },
-        gpu: { native: gpu(viewer.scene.context._gl), reference: gpu(gl) },
-        projection: { declared: reference.getProjection(), transformGlobe: transform().isGlobeRendering ?? pureGlobe, draws: referenceDraws },
-        camera: { pitch: reference.getPitch(), nativeMode: viewer.scene.mode, fov: reference.getVerticalFieldOfView(), nativeFov: (actual.frustum as PerspectiveFrustum).fovy! * 180 / Math.PI, positionError: Cartesian3.distance(actual.positionWC, pose.position), directionError: Cartesian3.distance(actual.directionWC, pose.direction), upError: Cartesian3.distance(actual.upWC, pose.up), nativePosition: Cartesian3.clone(actual.positionWC), calibratedPosition: pose.position, nativeDirection: Cartesian3.clone(actual.directionWC), calibratedDirection: pose.direction, zoom: reference.getZoom(), nativeStyleZoom: tileset._renderer.evaluation.zoom, scaleDiagnostic: { focalPixels, sampledZoom, focusZoom, focusDistance, focusLatitude: focusLocation?.latitude, cameraHeight: actual.positionCartographic.height, referenceNormalizedFocusDistance: transform().cameraToCenterDistance / (transform().worldSize / (2 * Math.PI * Math.cos(reference.getCenter().lat * Math.PI / 180))) }, referenceSpherePosition: Array.from(transform().cameraPosition), actualProjectionMatrix: Array.from(transform().projectionMatrix), actualModelViewProjectionMatrix: Array.from(transform().modelViewProjectionMatrix) },
+        terrain: {
+          native: viewer.terrainProvider instanceof EllipsoidTerrainProvider
+            ? 'EllipsoidTerrainProvider'
+            : viewer.terrainProvider.constructor.name,
+          reference: reference.getTerrain() ?? null,
+        },
+        models: {
+          native: 'WGS84',
+          nativeEquatorialRadius: radius,
+          reference: pureGlobe ? 'sphere' : 'Mercator',
+          referenceSphereRadius: 6371008.8,
+          cameraNormalization: 'equatorial-radius',
+        },
+        viewport: {
+          native: [
+            nativeCanvas.width,
+            nativeCanvas.height,
+            nativeCanvas.clientWidth,
+            nativeCanvas.clientHeight,
+          ],
+          reference: [
+            referenceCanvas.width,
+            referenceCanvas.height,
+            referenceCanvas.clientWidth,
+            referenceCanvas.clientHeight,
+          ],
+        },
+        gpu: {
+          native: gpu(viewer.scene.context._gl),
+          reference: gpu(gl),
+        },
+        projection: {
+          declared: reference.getProjection(),
+          transformGlobe: transform().isGlobeRendering ?? pureGlobe,
+          draws: referenceDraws,
+        },
+        camera: {
+          pitch: reference.getPitch(),
+          nativeMode: viewer.scene.mode,
+          fov: reference.getVerticalFieldOfView(),
+          nativeFov: (actual.frustum as PerspectiveFrustum).fovy! * 180 / Math.PI,
+          positionError: Cartesian3.distance(actual.positionWC, pose.position),
+          directionError: Cartesian3.distance(actual.directionWC, pose.direction),
+          upError: Cartesian3.distance(actual.upWC, pose.up),
+          nativePosition: Cartesian3.clone(actual.positionWC),
+          calibratedPosition: pose.position,
+          nativeDirection: Cartesian3.clone(actual.directionWC),
+          calibratedDirection: pose.direction,
+          zoom: reference.getZoom(),
+          nativeStyleZoom: tileset._renderer.evaluation.zoom,
+          scaleDiagnostic: {
+            focalPixels,
+            sampledZoom,
+            focusZoom,
+            focusDistance,
+            focusLatitude: focusLocation?.latitude,
+            cameraHeight: actual.positionCartographic.height,
+            referenceNormalizedFocusDistance: transform().cameraToCenterDistance / (transform().worldSize / (2 * Math.PI * Math.cos(reference.getCenter().lat * Math.PI / 180))),
+          },
+          referenceSpherePosition: Array.from(transform().cameraPosition),
+          actualProjectionMatrix: Array.from(transform().projectionMatrix),
+          actualModelViewProjectionMatrix: Array.from(transform().modelViewProjectionMatrix),
+        },
         nativeKinds: [...nativeKinds],
         geometry: { enabled: feedbackEnabled, native: nativeGeometry, reference: referenceGeometry },
         building,
         sourceKinds: sourceFeatures.map(feature => feature.geometry.type),
         points,
-        occlusion: { enabled: occlusion, point: occlusionPoint, native: pixelColor(nativePixels, nativeCanvas, Math.floor(occlusionPoint.x), Math.floor(occlusionPoint.y)), reference: pixelColor(referencePixels, referenceCanvas, Math.floor(occlusionPoint.x), Math.floor(occlusionPoint.y)) },
+        occlusion: {
+          enabled: occlusion,
+          point: occlusionPoint,
+          native: pixelColor(nativePixels, nativeCanvas, Math.floor(occlusionPoint.x), Math.floor(occlusionPoint.y)),
+          reference: pixelColor(referencePixels, referenceCanvas, Math.floor(occlusionPoint.x), Math.floor(occlusionPoint.y)),
+        },
       };
     },
   };

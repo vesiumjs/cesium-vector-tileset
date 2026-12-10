@@ -103,7 +103,9 @@ export class TileCache {
    */
   getAndRemove(tileID: OverscaledTileID): Tile | undefined {
     const entry = this.data[tileID.wrapped().key]?.[0];
-    return entry ? this.removeEntry(entry, false) : undefined;
+    return entry
+      ? this.removeEntry(entry, false)
+      : undefined;
   }
 
   /**

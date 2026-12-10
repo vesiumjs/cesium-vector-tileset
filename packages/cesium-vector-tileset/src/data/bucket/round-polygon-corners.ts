@@ -46,7 +46,9 @@ function roundRing(ring: Point[], distanceInTileUnits: number): Point[] {
   }
 
   const isClosed = ring[0].x === ring[ring.length - 1].x && ring[0].y === ring[ring.length - 1].y;
-  const vertexCount = isClosed ? ring.length - 1 : ring.length;
+  const vertexCount = isClosed
+    ? ring.length - 1
+    : ring.length;
 
   if (vertexCount < 3) {
     return ring;

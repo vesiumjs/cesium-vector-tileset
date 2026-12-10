@@ -23,7 +23,9 @@ export function symbolMapPerspectiveRatio(distance: number | undefined, clipW: n
   const ratio = symbolPerspectiveRatio(distance, clipW, orthographic);
   if (ratio === undefined)
     return undefined;
-  return orthographic ? 1 : Math.min(4, 0.5 + 0.5 * clipW / distance!);
+  return orthographic
+    ? 1
+    : Math.min(4, 0.5 + 0.5 * clipW / distance!);
 }
 
 /** Absolute y-down Mercator label-plane coordinates, before camera projection. */
@@ -49,7 +51,12 @@ export function symbolGroundPosition(x: number, y: number): { x: number; y: numb
 export function symbolViewportGroundAxes(east: { x: number; y: number }, south: { x: number; y: number }): { east: { x: number; y: number }; south: { x: number; y: number } } {
   const normalize = (x: number, y: number) => {
     const length = Math.hypot(x, y);
-    return length < 1e-9 ? { x: 0, y: 0 } : { x: x / length, y: y / length };
+    return length < 1e-9
+      ? { x: 0, y: 0 }
+      : { x: x / length, y: y / length };
   };
-  return { east: normalize(south.y, -east.y), south: normalize(-south.x, east.x) };
+  return {
+    east: normalize(south.y, -east.y),
+    south: normalize(-south.x, east.x),
+  };
 }

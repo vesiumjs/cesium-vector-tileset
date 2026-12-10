@@ -46,8 +46,17 @@ function extrusionState(state: object): { offscreen: object; opaque: object } {
   if (!states) {
     const options = state as { depthTest?: object };
     states = {
-      offscreen: renderState.fromCache({ ...state, depthTest: { ...options.depthTest, enabled: true, func: DepthFunction.LESS_OR_EQUAL }, depthMask: true, blending: { enabled: false } }),
-      opaque: renderState.fromCache({ ...state, depthTest: { ...options.depthTest, enabled: true, func: DepthFunction.LESS_OR_EQUAL }, depthMask: true }),
+      offscreen: renderState.fromCache({
+        ...state,
+        depthTest: { ...options.depthTest, enabled: true, func: DepthFunction.LESS_OR_EQUAL },
+        depthMask: true,
+        blending: { enabled: false },
+      }),
+      opaque: renderState.fromCache({
+        ...state,
+        depthTest: { ...options.depthTest, enabled: true, func: DepthFunction.LESS_OR_EQUAL },
+        depthMask: true,
+      }),
     };
     extrusionStates.set(state, states);
   }
@@ -82,7 +91,11 @@ function surfaceState(state: { depthMask?: boolean }, overlay = false): object {
   if (!states) {
     states = {
       ground: renderState.fromCache({ ...state, depthMask: false }),
-      overlay: renderState.fromCache({ ...state, depthMask: false, depthTest: { enabled: false } }),
+      overlay: renderState.fromCache({
+        ...state,
+        depthMask: false,
+        depthTest: { enabled: false },
+      }),
     };
     surfaceStates.set(state, states);
   }
@@ -156,7 +169,16 @@ function enableExtrusionPickColor(command: DerivedCommand | undefined): void {
     return;
   let state = extrusionPickStates.get(pick.renderState);
   if (!state) {
-    state = renderState.fromCache({ ...pick.renderState, depthMask: true, colorMask: { red: true, green: true, blue: true, alpha: true } });
+    state = renderState.fromCache({
+      ...pick.renderState,
+      depthMask: true,
+      colorMask: {
+        red: true,
+        green: true,
+        blue: true,
+        alpha: true,
+      },
+    });
     extrusionPickStates.set(pick.renderState, state);
     extrusionPickStates.set(state, state);
   }
@@ -171,7 +193,17 @@ function extrusionIdCommand(source: NativeCommand, scene: VisibleScene): NativeC
   extrusionIdCommands.set(source, command);
   let state = extrusionIdStates.get(source.renderState!);
   if (!state) {
-    state = renderState.fromCache({ ...source.renderState, depthMask: false, blending: { enabled: false }, colorMask: { red: false, green: false, blue: false, alpha: false } });
+    state = renderState.fromCache({
+      ...source.renderState,
+      depthMask: false,
+      blending: { enabled: false },
+      colorMask: {
+        red: false,
+        green: false,
+        blue: false,
+        alpha: false,
+      },
+    });
     extrusionIdStates.set(source.renderState!, state);
   }
   command.renderState = state;
@@ -257,7 +289,9 @@ export class DrawCommands {
     firstExtrusionLayerId?: string,
     retainedStyle?: RetainedSourceStyle,
   ): void {
-    this._lineMercatorProjection = (frameState.mapProjection ?? frameState.camera._scene?.mapProjection) instanceof Cesium.WebMercatorProjection ? 1 : 0;
+    this._lineMercatorProjection = (frameState.mapProjection ?? frameState.camera._scene?.mapProjection) instanceof Cesium.WebMercatorProjection
+      ? 1
+      : 0;
     const commands = frameState.commandList;
     if (!commands) {
       return;
@@ -265,8 +299,12 @@ export class DrawCommands {
     try {
       this._lineVisibility.prepare(frameState, mode, scene);
       let lastGeometryLayer = -1;
-      const firstExtrusionLayer = firstExtrusionLayerId === undefined ? Infinity : layerOrder.get(firstExtrusionLayerId) ?? Infinity;
-      const retainedFirstExtrusionLayer = retainedStyle?.firstExtrusionLayerId === undefined ? Infinity : retainedStyle.layerOrder.get(retainedStyle.firstExtrusionLayerId) ?? Infinity;
+      const firstExtrusionLayer = firstExtrusionLayerId === undefined
+        ? Infinity
+        : layerOrder.get(firstExtrusionLayerId) ?? Infinity;
+      const retainedFirstExtrusionLayer = retainedStyle?.firstExtrusionLayerId === undefined
+        ? Infinity
+        : retainedStyle.layerOrder.get(retainedStyle.firstExtrusionLayerId) ?? Infinity;
       let write = firstCommand;
       for (let index = firstCommand; index < commands.length; index++) {
         const source = commands[index];
@@ -292,7 +330,11 @@ export class DrawCommands {
         }
         let command = source as FrameCommand;
         const extrusion = batch?.kind === 'extrusion' && command.renderState
-          ? { ...extrusionCommand(source as NativeCommand), states: extrusionState(command.renderState), translucent: source.pass === pass.TRANSLUCENT }
+          ? {
+              ...extrusionCommand(source as NativeCommand),
+              states: extrusionState(command.renderState),
+              translucent: source.pass === pass.TRANSLUCENT,
+            }
           : undefined;
         if (extrusion) {
           command = extrusion.color;
@@ -301,8 +343,12 @@ export class DrawCommands {
           command = paintCommand(command as NativeCommand);
         }
         const clip = (uniforms?.clip ?? tileClipForOwner(command.owner))?.bind(frameState);
-        if (clip && !uniforms && command.uniformMap?.u_line_clip_planar !== clip.u_line_clip_planar)
-          command.uniformMap = { ...command.uniformMap, ...clip };
+        if (clip && !uniforms && command.uniformMap?.u_line_clip_planar !== clip.u_line_clip_planar) {
+          command.uniformMap = {
+            ...command.uniformMap,
+            ...clip,
+          };
+        }
         if (uniforms && (command.uniformMap?.u_line_width !== uniforms.widthUniform || command.uniformMap?.u_line_mercator_projection !== this._lineProjectionUniform)) {
           command.uniformMap = {
             ...command.uniformMap,
@@ -322,15 +368,27 @@ export class DrawCommands {
           const layer = (heldStyle?.layerOrder ?? layerOrder).get(batch.layerId);
           record = this._records.get(source);
           if (!record) {
-            record = { command, batch, layer: 0, promotionLayer: 0, phase: 0, order: 0, surfaceOverlay: false };
+            record = {
+              command,
+              batch,
+              layer: 0,
+              promotionLayer: 0,
+              phase: 0,
+              order: 0,
+              surfaceOverlay: false,
+            };
             this._records.set(source, record);
           }
           record.command = command;
           record.batch = batch;
           record.layer = layer ?? Number.MAX_SAFE_INTEGER;
           record.promotionLayer = layer ?? -1;
-          record.phase = batch.kind === 'fill-outline' && batch.explicit ? 1 : 0;
-          record.tile = batch.tileId ? tileRanks.get(batch.tileId) : undefined;
+          record.phase = batch.kind === 'fill-outline' && batch.explicit
+            ? 1
+            : 0;
+          record.tile = batch.tileId
+            ? tileRanks.get(batch.tileId)
+            : undefined;
           record.order = index;
           record.surfaceOverlay = record.layer > (heldStyle ? retainedFirstExtrusionLayer : firstExtrusionLayer);
           record.extrusion = extrusion;
@@ -349,7 +407,9 @@ export class DrawCommands {
       // OVERLAY is collected once after both 2D date-line viewports. Only
       // visible symbols above all geometry can leave the in-frustum paint pass.
       const promoteSymbols = frameState.passes.render && mode !== SceneMode.SCENE2D && frameState.cullingVolume && scene?.isVisible;
-      const occluder = mode === SceneMode.SCENE3D ? frameState.occluder : undefined;
+      const occluder = mode === SceneMode.SCENE3D
+        ? frameState.occluder
+        : undefined;
       write = firstCommand;
       for (let index = firstCommand; index < commands.length; index++) {
         const command = commands[index];

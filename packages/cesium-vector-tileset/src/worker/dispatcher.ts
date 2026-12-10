@@ -1,5 +1,5 @@
 import type { Subscription } from '../util/evented';
-import type { RequestResponseMessageMap } from './messages';
+import type { MessageTypeValue, RequestResponseMessageMap } from './messages';
 import type { MessageHandler, WorkerEndpoint } from './worker-channel';
 import type { WorkerPool } from './worker-pool';
 import { GLOBAL_DISPATCHER_ID, makeRequest } from '../util/ajax';
@@ -65,7 +65,7 @@ export class WorkerDispatcher {
   /**
    * Broadcast a message to all Workers.
    */
-  async broadcast<T extends MessageType>(type: T, data: RequestResponseMessageMap[T][0]): Promise<Array<RequestResponseMessageMap[T][1]>> {
+  async broadcast<T extends MessageTypeValue>(type: T, data: RequestResponseMessageMap[T][0]): Promise<Array<RequestResponseMessageMap[T][1]>> {
     const channels = await this.channelsReady;
     return Promise.all(channels.map(channel => channel.sendAsync({ type, data })));
   }
@@ -119,7 +119,7 @@ export class WorkerDispatcher {
     }
   }
 
-  public async registerMessageHandler<T extends MessageType>(type: T, handler: MessageHandler<T>): Promise<void> {
+  public async registerMessageHandler<T extends MessageTypeValue>(type: T, handler: MessageHandler<T>): Promise<void> {
     const channels = await this.channelsReady;
     for (const channel of channels) {
       channel.registerMessageHandler(type, handler);

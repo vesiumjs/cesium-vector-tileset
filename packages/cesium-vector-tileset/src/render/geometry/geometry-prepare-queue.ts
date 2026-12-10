@@ -81,7 +81,13 @@ export class GeometryPrepareQueue {
     for (const buffer of transfersOwned)
       this.buffers.add(buffer);
     const promise = new Promise<GeometryPrepareResult>((resolve, reject) => {
-      batch.requests.push({ request, transfers: transfersOwned, cancelled, resolve, reject });
+      batch.requests.push({
+        request,
+        transfers: transfersOwned,
+        cancelled,
+        resolve,
+        reject,
+      });
       batch.bytes += bytes;
     });
     if (!this.flushScheduled) {
@@ -94,7 +100,9 @@ export class GeometryPrepareQueue {
   fail(error: unknown): void {
     if (this.failure !== undefined)
       return;
-    this.failure = error === undefined ? new Error('Geometry preparation failed') : error;
+    this.failure = error === undefined
+      ? new Error('Geometry preparation failed')
+      : error;
     for (const batch of this.batches) {
       for (const pending of batch.requests)
         pending.reject(this.failure);
@@ -133,7 +141,9 @@ export class GeometryPrepareQueue {
         }
         batch.dispatched = true;
         const transfers = batch.requests.flatMap(pending => pending.transfers);
-        const request = { requests: batch.requests.map(pending => pending.request) };
+        const request = {
+          requests: batch.requests.map(pending => pending.request),
+        };
         this.dispatch(request, transfers).then(
           result => this.complete(batch, result),
           error => this.fail(error),

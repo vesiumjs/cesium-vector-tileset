@@ -209,7 +209,9 @@ export class VectorTileWorkerSource implements WorkerSource {
       request.cache,
       request.referrerPolicy,
     ]);
-    const cached = params.etag ? undefined : this.parentTileCache.get(key);
+    const cached = params.etag
+      ? undefined
+      : this.parentTileCache.get(key);
     if (cached && cached.expiresAt && cached.expiresAt > Date.now()) {
       return cached;
     }
@@ -251,13 +253,17 @@ export class VectorTileWorkerSource implements WorkerSource {
         return { response };
       }
       shared.decoded ??= this.loadVectorTile(params, response.data);
-      const cacheControl = response.cacheControl ? parseCacheControl(response.cacheControl) : undefined;
+      const cacheControl = response.cacheControl
+        ? parseCacheControl(response.cacheControl)
+        : undefined;
       const maxAge = cacheControl?.['max-age'];
       const expiresAt = cacheControl?.['no-cache'] || cacheControl?.['no-store']
         ? 0
         : typeof maxAge === 'number'
           ? Date.now() + maxAge * 1000
-          : response.expires ? new Date(response.expires).getTime() : 0;
+          : response.expires
+            ? new Date(response.expires).getTime()
+            : 0;
       const parent = { response, decoded: shared.decoded, expiresAt };
       // Keep decoded bytes between siblings only while the server permits
       // reuse. Without an expiry, a later pan or source refresh must fetch
@@ -337,7 +343,9 @@ export class VectorTileWorkerSource implements WorkerSource {
 
     // it's necessary to eval the result of getEntriesByName() here via parse/stringify
     // late evaluation in the main thread causes TypeError: illegal invocation
-    return { resourceTiming: JSON.parse(JSON.stringify(timingData)) };
+    return {
+      resourceTiming: JSON.parse(JSON.stringify(timingData)),
+    };
   }
 
   /**

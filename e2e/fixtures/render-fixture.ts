@@ -46,12 +46,21 @@ async function createValidation() {
     timeline: false,
     requestRenderMode: true,
     useBrowserRecommendedResolution: false,
-    ...(query.get('antialias') === '0' ? { contextOptions: { webgl: { antialias: false } }, msaaSamples: 1 } : {}),
+    ...(query.get('antialias') === '0'
+      ? {
+          contextOptions: {
+            webgl: { antialias: false },
+          },
+          msaaSamples: 1,
+        }
+      : {}),
     maximumRenderTimeChange: Infinity,
     mapProjection: new WebMercatorProjection(),
     sceneMode: query.get('mode') === '2d'
       ? SceneMode.SCENE2D
-      : query.get('mode') === 'cv' ? SceneMode.COLUMBUS_VIEW : SceneMode.SCENE3D,
+      : query.get('mode') === 'cv'
+        ? SceneMode.COLUMBUS_VIEW
+        : SceneMode.SCENE3D,
   }) as unknown as TestViewer;
   viewer.scene.debugShowFramesPerSecond = true;
   const viewRectangle = Rectangle.fromDegrees(
@@ -78,7 +87,9 @@ async function createValidation() {
   const styleUrl = query.get('style') ?? 'https://tiles.openfreemap.org/styles/liberty';
   const allowPicking: TilesetPickingOptions = JSON.parse(query.get('picking') ?? 'false');
   const tileset = await CesiumVectorTileset.fromUrl(styleUrl, {
-    heightReference: query.has('drape') ? HeightReference.CLAMP_TO_GROUND : HeightReference.NONE,
+    heightReference: query.has('drape')
+      ? HeightReference.CLAMP_TO_GROUND
+      : HeightReference.NONE,
     allowPicking,
   }) as unknown as TestTileset;
   viewer.scene.primitives.add(tileset);
@@ -99,7 +110,10 @@ async function createValidation() {
         // service metadata. Feed both renderers the same explicit templates.
         const metadata = await loadTileJson(source, transformRequest, new AbortController());
         // The loader's shared response declares DEM encoding even for vector sources.
-        const normalized = { ...source, ...metadata } as unknown as typeof source;
+        const normalized = {
+          ...source,
+          ...metadata,
+        } as unknown as typeof source;
         delete normalized.url;
         referenceStyle.sources[id] = normalized;
       }
@@ -183,7 +197,12 @@ async function createValidation() {
   measureMethod(work._renderer.evaluation, 'evaluate', measurements.styleMs);
   measureMethod(work._renderer.pattern, 'update', measurements.patternMs);
   measureMethod(work._renderer._backgroundRenderer, 'update', measurements.backgroundMs);
-  for (const method of ['syncRetiredCapacity', 'syncHeldTileVisibility', 'syncMemoryBudget', 'releaseReplacedFeatureIndices'])
+  for (const method of [
+    'syncRetiredCapacity',
+    'syncHeldTileVisibility',
+    'syncMemoryBudget',
+    'releaseReplacedFeatureIndices',
+  ])
     measureMethod(work._renderer.residency, method, measurements.residencyMs);
   for (const method of ['_publishVisibleLayers', '_buildRasterLayers', '_buildPatternLayers'])
     measureMethod(tileset._renderer, method, measurements.rebuildMs);
@@ -311,7 +330,17 @@ async function createValidation() {
           start = column;
         if (matches && start !== -1) {
           const end = column - 1;
-          ranges.push({ row, pixels: end - start + 1, samples: [...new Set([start, Math.floor((start + end) / 2), end])].map(point) });
+          ranges.push({
+            row,
+            pixels: end - start + 1,
+            samples: [
+              ...new Set([
+                start,
+                Math.floor((start + end) / 2),
+                end,
+              ]),
+            ].map(point),
+          });
           start = -1;
         }
       }
@@ -330,7 +359,12 @@ async function createValidation() {
     const frame = (viewer.scene as unknown as { _frameState: { commandList: Array<{ owner?: object }> } })._frameState;
     const surfaces = frame.commandList.filter((command) => {
       const batch = drawBatchForOwner(command) ?? drawBatchForOwner(command.owner);
-      return batch && ['fill', 'extrusion', 'pattern', 'raster'].includes(batch.kind);
+      return batch && [
+        'fill',
+        'extrusion',
+        'pattern',
+        'raster',
+      ].includes(batch.kind);
     }).length;
     measurements.frames.push({
       zoom: internals._renderer.evaluation.zoom,
@@ -396,14 +430,20 @@ async function createValidation() {
       viewer.camera.lookAtTransform(Matrix4.IDENTITY);
       obliqueView = {
         destination: Cartesian3.clone(viewer.camera.positionWC),
-        orientation: { direction: Cartesian3.clone(viewer.camera.directionWC), up: Cartesian3.clone(viewer.camera.upWC) },
+        orientation: {
+          direction: Cartesian3.clone(viewer.camera.directionWC),
+          up: Cartesian3.clone(viewer.camera.upWC),
+        },
       };
     },
     restoreObliqueView() {
       viewer.camera.setView(obliqueView);
     },
     setTopView() {
-      viewer.camera.setView({ destination: viewRectangle, orientation: { heading: 0, pitch: -Math.PI / 2, roll: 0 } });
+      viewer.camera.setView({
+        destination: viewRectangle,
+        orientation: { heading: 0, pitch: -Math.PI / 2, roll: 0 },
+      });
     },
     async setSymbolsVisible(visible: boolean) {
       if (visible) {
@@ -441,7 +481,14 @@ async function createValidation() {
           const primitive = collection.get(index) as { _va?: object[] };
           const paint = linePaintForOwner(primitive);
           return drawBatchForOwner(primitive)?.kind === 'line' && paint && primitive._va?.length
-            ? [{ primitive, paint, width: paint.width, arrays: [...primitive._va] }]
+            ? [
+                {
+                  primitive,
+                  paint,
+                  width: paint.width,
+                  arrays: [...primitive._va],
+                },
+              ]
             : [];
         }).flat()));
       const height = viewer.camera.positionCartographic.height;
@@ -471,8 +518,16 @@ async function createValidation() {
         return;
       const canvas = viewer.canvas;
       const ground = viewer.camera.pickEllipsoid(new Cartesian2(canvas.clientWidth / 2, canvas.clientHeight / 2), viewer.scene.mapProjection.ellipsoid);
-      const position = ground ? Cartographic.fromCartesian(ground) : viewer.camera.positionCartographic;
-      const zoom = cameraZoom({ camera: viewer.camera, mode: viewer.scene.mode, projection: viewer.scene.mapProjection, width: canvas.clientWidth, height: canvas.clientHeight });
+      const position = ground
+        ? Cartographic.fromCartesian(ground)
+        : viewer.camera.positionCartographic;
+      const zoom = cameraZoom({
+        camera: viewer.camera,
+        mode: viewer.scene.mode,
+        projection: viewer.scene.mapProjection,
+        width: canvas.clientWidth,
+        height: canvas.clientHeight,
+      });
       const fov = viewer.camera.frustum.fovy;
       if (fov && Math.abs(reference.getVerticalFieldOfView() - fov * 180 / Math.PI) > 1e-6)
         reference.setVerticalFieldOfView(fov * 180 / Math.PI);

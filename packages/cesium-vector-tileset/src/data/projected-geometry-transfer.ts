@@ -138,7 +138,18 @@ export function projectFillGeometry(primitives: readonly FillPrimitiveGeometry[]
   for (let index = 0; index < primitives.length; index++) {
     const primitive = primitives[index];
     const count = primitive.positions.length / 3;
-    ranges.set([vertexOffset, count, triangleOffset, primitive.triangles.length, holeOffset, primitive.holes.length, primitive.ringVertexCount, primitive.polygonIndex, primitive.subdivision, primitive.featureIndex], index * FILL_STRIDE);
+    ranges.set([
+      vertexOffset,
+      count,
+      triangleOffset,
+      primitive.triangles.length,
+      holeOffset,
+      primitive.holes.length,
+      primitive.ringVertexCount,
+      primitive.polygonIndex,
+      primitive.subdivision,
+      primitive.featureIndex,
+    ], index * FILL_STRIDE);
     triangles.set(primitive.triangles, triangleOffset);
     holes.set(primitive.holes, holeOffset);
     vertexOffset += count;
@@ -184,7 +195,9 @@ function lineStripView(packed: PackedLineStrips, index: number, originalPosition
     originalTilePositions,
     positions: packed.positions.subarray(vertexStart * 3, vertexEnd * 3),
     flags: packed.flags.subarray(vertexStart, vertexEnd),
-    indices: (ranges[offset + 8] ? packed.indices32 : packed.indices16).subarray(indexStart, indexEnd),
+    indices: (ranges[offset + 8]
+      ? packed.indices32
+      : packed.indices16).subarray(indexStart, indexEnd),
     sourcePositions: packed.sourcePositions.subarray(sourceStart * 3, sourceEnd * 3),
     sourceVertices: packed.sourceVertices.subarray(vertexStart, vertexEnd),
     longitudes: packed.longitudes.subarray(sourceStart, sourceEnd),
@@ -231,7 +244,17 @@ function packLineStrips(strips: readonly PreparedLineGeometry[]): PackedLineStri
     }
     const wide = strip.indices instanceof Uint32Array;
     const indexOffset = wide ? indexOffset32 : indexOffset16;
-    packed.ranges.set([vertexOffset, strip.flags.length, indexOffset, strip.indices.length, sourceOffset, strip.sourcePositions.length / 3, layout, Number(strip.closed), Number(wide)], index * STRIP_STRIDE);
+    packed.ranges.set([
+      vertexOffset,
+      strip.flags.length,
+      indexOffset,
+      strip.indices.length,
+      sourceOffset,
+      strip.sourcePositions.length / 3,
+      layout,
+      Number(strip.closed),
+      Number(wide),
+    ], index * STRIP_STRIDE);
     packed.positions.set(strip.positions, vertexOffset * 3);
     packed.flags.set(strip.flags, vertexOffset);
     (wide ? packed.indices32 : packed.indices16).set(strip.indices, indexOffset);
@@ -261,7 +284,16 @@ export function projectLineGeometry(primitives: readonly LinePrimitiveGeometry[]
     ranges.set([offset, count, primitive.featureIndex], index * PATH_STRIDE);
     offset += count;
   }
-  return lineViews({ positions, tilePositions, ranges, ...(prepared ? { prepared: packLineStrips(prepared) } : {}) });
+  return lineViews({
+    positions,
+    tilePositions,
+    ranges,
+    ...(prepared
+      ? {
+          prepared: packLineStrips(prepared),
+        }
+      : {}),
+  });
 }
 
 function outlineViews(packed: PackedFillOutlines): ProjectedGeometryList<readonly FillOutlinePath[]> {
@@ -271,7 +303,11 @@ function outlineViews(packed: PackedFillOutlines): ProjectedGeometryList<readonl
       const offset = index * PATH_STRIDE;
       const start = packed.ranges[offset];
       const end = start + packed.ranges[offset + 1];
-      paths.push({ positions: packed.positions.subarray(start * 3, end * 3), tilePositions: packed.tilePositions.subarray(start * 2, end * 2), closed: packed.ranges[offset + 2] !== 0 });
+      paths.push({
+        positions: packed.positions.subarray(start * 3, end * 3),
+        tilePositions: packed.tilePositions.subarray(start * 2, end * 2),
+        closed: packed.ranges[offset + 2] !== 0,
+      });
     }
     return paths;
   });
@@ -293,14 +329,26 @@ export function projectFillOutlineGeometry(polygons: readonly (readonly FillOutl
   for (let index = 0; index < paths.length; index++) {
     const path = paths[index];
     const count = path.positions.length / 3;
-    ranges.set([offset, count, Number(path.closed)], index * PATH_STRIDE);
+    ranges.set([
+      offset,
+      count,
+      Number(path.closed),
+    ], index * PATH_STRIDE);
     offset += count;
   }
-  return outlineViews({ positions, tilePositions, polygonOffsets, ranges });
+  return outlineViews({
+    positions,
+    tilePositions,
+    polygonOffsets,
+    ranges,
+  });
 }
 
 function circleViews(packed: PackedCircleGeometry): ProjectedGeometryList<CirclePrimitiveGeometry> {
-  return new GeometryList(packed.featureIndices.length, packed, index => ({ position: [packed.positions[index * 3], packed.positions[index * 3 + 1], packed.positions[index * 3 + 2]], featureIndex: packed.featureIndices[index] }));
+  return new GeometryList(packed.featureIndices.length, packed, index => ({
+    position: [packed.positions[index * 3], packed.positions[index * 3 + 1], packed.positions[index * 3 + 2]],
+    featureIndex: packed.featureIndices[index],
+  }));
 }
 
 export function projectCircleGeometry(primitives: readonly CirclePrimitiveGeometry[]): ProjectedGeometryList<CirclePrimitiveGeometry> {

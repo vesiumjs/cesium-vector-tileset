@@ -368,7 +368,9 @@ export class ProgramConfiguration {
       return 0;
     }
     const factor = binder.expression.interpolationFactor(zoom, binder.zoom, binder.zoom + 1);
-    return Math.max(0, Math.min(1, Number.isFinite(factor) ? factor : 0));
+    return Math.max(0, Math.min(1, Number.isFinite(factor)
+      ? factor
+      : 0));
   }
 
   /** Whether a paint property has zoom-interpolated per-feature values. */
@@ -472,7 +474,9 @@ export class ProgramConfigurationSet<Layer extends TypedStyleLayer> {
       start: this._bufferOffset,
       end: length,
       id: feature.id,
-      formattedSection: options.formattedSection ? { ...options.formattedSection } : undefined,
+      formattedSection: options.formattedSection
+        ? { ...options.formattedSection }
+        : undefined,
     };
     this._featureRanges.push(range);
     this._featureRangeByIndex?.set(index, range);
@@ -605,7 +609,9 @@ function layoutType(property: string, type: string, binderType: BinderType): Str
 }
 
 function toPaintType(type: string): PaintType | undefined {
-  return type === 'color' || type === 'number' ? type : undefined;
+  return type === 'color' || type === 'number'
+    ? type
+    : undefined;
 }
 
 function getPaintProperty(layer: TypedStyleLayer, property: string): PaintPropertyResult {
@@ -613,10 +619,20 @@ function getPaintProperty(layer: TypedStyleLayer, property: string): PaintProper
 }
 
 export function registerProgramConfigurationTransfers(registry: TransferRegistry): void {
-  registry.register('SourceExpressionBinder', SourceExpressionBinder, { omit: ['expression'] });
-  registry.register('CrossFadedPatternBinder', CrossFadedPatternBinder, { omit: ['expression'] });
-  registry.register('CrossFadedDasharrayBinder', CrossFadedDasharrayBinder, { omit: ['expression'] });
-  registry.register('CompositeExpressionBinder', CompositeExpressionBinder, { omit: ['expression'] });
+  registry.register('SourceExpressionBinder', SourceExpressionBinder, {
+    omit: ['expression'],
+  });
+  registry.register('CrossFadedPatternBinder', CrossFadedPatternBinder, {
+    omit: ['expression'],
+  });
+  registry.register('CrossFadedDasharrayBinder', CrossFadedDasharrayBinder, {
+    omit: ['expression'],
+  });
+  registry.register('CompositeExpressionBinder', CompositeExpressionBinder, {
+    omit: ['expression'],
+  });
   registry.register('ProgramConfiguration', ProgramConfiguration);
-  registry.register('ProgramConfigurationSet', ProgramConfigurationSet, { omit: ['_featureRangeByIndex', '_featureRangesById'] });
+  registry.register('ProgramConfigurationSet', ProgramConfigurationSet, {
+    omit: ['_featureRangeByIndex', '_featureRangesById'],
+  });
 }

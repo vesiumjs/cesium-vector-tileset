@@ -41,29 +41,71 @@ vi.mock('../../worker/dispatcher', () => ({
 }));
 
 const tileID = new OverscaledTileID(2, 0, 2, 1, 1);
-const sourceRadius = ['number', ['get', 'radius'], 2];
-const compositeRadius = ['interpolate', ['linear'], ['zoom'], 2, sourceRadius, 3, ['*', 2, sourceRadius]];
-const sourceColor = ['case', ['==', ['get', 'radius'], 3], '#ff0000', '#0000ff'];
-const compositeColor = ['interpolate', ['linear'], ['zoom'], 2, sourceColor, 3, '#0000ff'];
+const sourceRadius = [
+  'number',
+  ['get', 'radius'],
+  2,
+];
+const compositeRadius = [
+  'interpolate',
+  ['linear'],
+  ['zoom'],
+  2,
+  sourceRadius,
+  3,
+  ['*', 2, sourceRadius],
+];
+const sourceColor = [
+  'case',
+  [
+    '==',
+    ['get', 'radius'],
+    3,
+  ],
+  '#ff0000',
+  '#0000ff',
+];
+const compositeColor = [
+  'interpolate',
+  ['linear'],
+  ['zoom'],
+  2,
+  sourceColor,
+  3,
+  '#0000ff',
+];
 const styles: Style[] = [];
 
 function specification(radius: unknown, color?: unknown): LayerSpecification {
-  return { id: 'points', type: 'circle', source: 'vector', paint: { 'circle-radius': radius, 'circle-color': color } } as LayerSpecification;
+  return {
+    id: 'points',
+    type: 'circle',
+    source: 'vector',
+    paint: { 'circle-radius': radius, 'circle-color': color },
+  } as LayerSpecification;
 }
 
 function payload(radius: unknown, color?: unknown): WorkerTileWithData {
-  const index = new StyleLayerIndex([specification(radius, color)]);
+  const index = new StyleLayerIndex([
+    specification(radius, color),
+  ]);
   const layer = index._layers.points as import('../../style/style-layer/circle-style-layer').CircleStyleLayer;
   layer.recalculate(new EvaluationParameters(2), []);
   const programConfigurations = new ProgramConfigurationSet([layer], 2);
-  programConfigurations.populatePaintArrays(1, { id: 7, type: 1, properties: { radius: 3 } }, 0, { imagePositions: {} });
+  programConfigurations.populatePaintArrays(1, {
+    id: 7,
+    type: 1,
+    properties: { radius: 3 },
+  }, 0, { imagePositions: {} });
   const layoutVertexArray = new PosArray();
   layoutVertexArray.emplaceBack(2048, 2048);
   const bucket = Object.assign(new CircleBucket(), {
     zoom: 2,
     layerIds: ['points'],
     stateDependentLayerIds: [],
-    geometryRanges: [{ featureIndex: 0, start: 0, end: 1 }],
+    geometryRanges: [
+      { featureIndex: 0, start: 0, end: 1 },
+    ],
     layoutVertexArray,
     programConfigurations,
   });
@@ -84,10 +126,21 @@ function fixture(type: 'vector' | 'geojson', radius: unknown = sourceRadius, col
   const style = new Style();
   styles.push(style);
   style._loaded = true;
-  style.stylesheet = { version: 8, sources: {}, layers: [], transition: { duration: 0 } };
+  style.stylesheet = {
+    version: 8,
+    sources: {},
+    layers: [],
+    transition: { duration: 0 },
+  };
   const options = type === 'vector'
-    ? { type: 'vector' as const, tiles: ['https://example.test/{z}/{x}/{y}.pbf'] }
-    : { type: 'geojson' as const, data: { type: 'FeatureCollection' as const, features: [] } };
+    ? {
+        type: 'vector' as const,
+        tiles: ['https://example.test/{z}/{x}/{y}.pbf'],
+      }
+    : {
+        type: 'geojson' as const,
+        data: { type: 'FeatureCollection' as const, features: [] },
+      };
   const pyramid = new TilePyramid('vector', options, style.dispatcher);
   const source = pyramid.getSource();
   source.style = style;
@@ -106,7 +159,12 @@ beforeEach(() => {
     if (type !== MessageType.loadTile && type !== MessageType.reloadTile)
       return Promise.resolve();
     return new Promise((resolve, reject) => {
-      transport.requests.push({ type, signal: controller!.signal, resolve, reject });
+      transport.requests.push({
+        type,
+        signal: controller!.signal,
+        resolve,
+        reject,
+      });
       controller!.signal.addEventListener('abort', () => reject(new DOMException('Canceled', 'AbortError')), { once: true });
     });
   });
@@ -128,7 +186,10 @@ describe.each(['vector', 'geojson'] as const)('%s tile load generations', (type)
     await vi.waitFor(() => expect(transport.requests).toHaveLength(1));
     style.setPaintProperty('points', 'circle-radius', 10, { validate: false });
     style.setPaintProperty('points', 'circle-color', '#00ff00', { validate: false });
-    style.update(new EvaluationParameters(2, { now: 100, transition: { duration: 300 } }));
+    style.update(new EvaluationParameters(2, {
+      now: 100,
+      transition: { duration: 300 },
+    }));
     transport.requests[0].resolve(payload(compositeRadius, compositeColor));
     await new Promise<void>(resolve => setTimeout(resolve, 0));
     expect(transport.requests).toHaveLength(1);
@@ -145,7 +206,12 @@ describe.each(['vector', 'geojson'] as const)('%s tile load generations', (type)
     await first;
     const paint = circleStyleForFeature(tile.buckets.points as CircleBucket, 0);
     expect(paint.sizePx).toBe(20);
-    expect([paint.color.red, paint.color.green, paint.color.blue, paint.color.alpha]).toEqual([0, 1, 0, 1]);
+    expect([
+      paint.color.red,
+      paint.color.green,
+      paint.color.blue,
+      paint.color.alpha,
+    ]).toEqual([0, 1, 0, 1]);
   });
 
   it('rejects all current callers when the worker schema acknowledgment fails', async () => {
@@ -157,7 +223,10 @@ describe.each(['vector', 'geojson'] as const)('%s tile load generations', (type)
     const error = new Error('Worker schema update failed');
     vi.mocked(style.dispatcher.broadcast).mockRejectedValueOnce(error);
     style.setPaintProperty('points', 'circle-radius', 10, { validate: false });
-    style.update(new EvaluationParameters(2, { now: 100, transition: { duration: 300 } }));
+    style.update(new EvaluationParameters(2, {
+      now: 100,
+      transition: { duration: 300 },
+    }));
     transport.requests[0].resolve(payload(sourceRadius));
     expect(await results).toEqual([
       { status: 'rejected', reason: error },
@@ -174,7 +243,10 @@ describe.each(['vector', 'geojson'] as const)('%s tile load generations', (type)
     const first = source.loadTile!(tile);
     await vi.waitFor(() => expect(transport.requests).toHaveLength(1));
     style.setPaintProperty('points', 'circle-radius', 10, { validate: false });
-    style.update(new EvaluationParameters(2, { now: 100, transition: { duration: 300 } }));
+    style.update(new EvaluationParameters(2, {
+      now: 100,
+      transition: { duration: 300 },
+    }));
     const queued = source.loadTile!(tile);
     transport.requests[0].resolve(payload(sourceRadius));
     await new Promise<void>(resolve => setTimeout(resolve, 0));
@@ -211,7 +283,9 @@ describe.each(['vector', 'geojson'] as const)('%s tile load generations', (type)
     transport.requests[1].resolve(newest);
     await Promise.all([first, second, third]);
     expect(tile.state).toBe('loaded');
-    expect(published).toHaveBeenCalledExactlyOnceWith(newest, style, ...(type === 'geojson' ? [true] : []));
+    expect(published).toHaveBeenCalledExactlyOnceWith(newest, style, ...(type === 'geojson'
+      ? [true]
+      : []));
     expect(circleStyleForFeature(tile.buckets.points as CircleBucket, 0, 'points', 2.5).sizePx).toBe(9);
     expect(tile.loadPromise).toBeUndefined();
   });

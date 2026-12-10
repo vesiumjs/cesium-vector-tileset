@@ -37,7 +37,12 @@ export class LineBucket extends LineBucketRuntime {
     this.hasDependencies = false;
     this.patternFeatures = [];
     this.linePaths = [];
-    this.lineJoinCap = { join: 'miter', cap: 'butt', miterLimit: 2, roundLimit: 1.05 };
+    this.lineJoinCap = {
+      join: 'miter',
+      cap: 'butt',
+      miterLimit: 2,
+      roundLimit: 1.05,
+    };
     this.featureLineJoinCaps = {};
     this.programConfigurations = new ProgramConfigurationSet(options.layers, options.zoom);
     this.stateDependentLayers = this.layers.filter(layer => layer.isStateDependent());
@@ -71,7 +76,9 @@ export class LineBucket extends LineBucketRuntime {
         type: feature.type,
         sourceLayerIndex,
         index,
-        geometry: needGeometry ? evaluationFeature.geometry : loadGeometry(feature),
+        geometry: needGeometry
+          ? evaluationFeature.geometry
+          : loadGeometry(feature),
         patterns: {},
         dashes: {},
         sortKey,
@@ -155,7 +162,12 @@ export class LineBucket extends LineBucketRuntime {
       // ProgramConfiguration binders and feature-state updates intact without
       // building MapLibre's unused screen-space triangle strip.
       const paintSlotCount = this.programConfigurations.getFeatureRanges().length + 1;
-      this.programConfigurations.populatePaintArrays(paintSlotCount, feature, index, { imagePositions, dashPositions, canonical, availableImages: this.availableImages });
+      this.programConfigurations.populatePaintArrays(paintSlotCount, feature, index, {
+        imagePositions,
+        dashPositions,
+        canonical,
+        availableImages: this.availableImages,
+      });
     }
   }
 

@@ -166,7 +166,9 @@ const pixelDimensions = new Cartesian2();
 function circleGeometry(position: Cartesian3, subdivided: boolean): Geometry {
   // MapLibre's globe circle granularity 3 retains the encoded extrusion slots
   // 0, 2, 5, 7, so the interior also follows the spherical surface.
-  const extrudes = subdivided ? [-1, -3 / 7, 3 / 7, 1] : [-1, 1];
+  const extrudes = subdivided
+    ? [-1, -3 / 7, 3 / 7, 1]
+    : [-1, 1];
   const side = extrudes.length;
   const positions = new Float64Array(side * side * 3);
   const vertices = new Float32Array(side * side * 2);
@@ -181,17 +183,28 @@ function circleGeometry(position: Cartesian3, subdivided: boolean): Geometry {
       vertices[vertex * 2] = extrudes[x];
       vertices[vertex * 2 + 1] = extrudes[y];
       if (x + 1 < side && y + 1 < side) {
-        indices.set([vertex, vertex + side + 1, vertex + 1, vertex, vertex + side, vertex + side + 1], index);
+        indices.set([
+          vertex,
+          vertex + side + 1,
+          vertex + 1,
+          vertex,
+          vertex + side,
+          vertex + side + 1,
+        ], index);
         index += 6;
       }
     }
   }
-  return new Geometry({ attributes: Object.assign(new GeometryAttributes(), {
-    position: new GeometryAttribute({ componentDatatype: ComponentDatatype.DOUBLE, componentsPerAttribute: 3, values: positions }),
-    a_extrude: new GeometryAttribute({ componentDatatype: ComponentDatatype.FLOAT, componentsPerAttribute: 2, values: vertices }),
-  }), indices,
-  // Native POINTS preparation preserves coincident centers across the date line.
-  primitiveType: PrimitiveType.POINTS, boundingSphere: new BoundingSphere(position, 0) });
+  return new Geometry({
+    attributes: Object.assign(new GeometryAttributes(), {
+      position: new GeometryAttribute({ componentDatatype: ComponentDatatype.DOUBLE, componentsPerAttribute: 3, values: positions }),
+      a_extrude: new GeometryAttribute({ componentDatatype: ComponentDatatype.FLOAT, componentsPerAttribute: 2, values: vertices }),
+    }),
+    indices,
+    // Native POINTS preparation preserves coincident centers across the date line.
+    primitiveType: PrimitiveType.POINTS,
+    boundingSphere: new BoundingSphere(position, 0),
+  });
 }
 
 class CirclePrimitive extends GeometryPrimitive {
@@ -205,7 +218,13 @@ class CirclePrimitive extends GeometryPrimitive {
   private _dimensionsDirty = false;
 
   constructor(instances: GeometryInstance[], entries: CircleEntry[], appearance: MaterialAppearance, allowPicking: boolean) {
-    super({ geometryInstances: instances, appearance, allowPicking, compressVertices: false, vertexCacheOptimize: false }, 'native');
+    super({
+      geometryInstances: instances,
+      appearance,
+      allowPicking,
+      compressVertices: false,
+      vertexCacheOptimize: false,
+    }, 'native');
     this.cull = false;
     this._entries = entries;
     this._uniforms = appearance.material.uniforms;
@@ -267,7 +286,11 @@ class CirclePrimitive extends GeometryPrimitive {
         this._dimensionsDirty = false;
       }
       const dimensions = this._uniforms.u_circle_uniform_dimensions as Cartesian3;
-      const extent = (dimensions.x >= 0 ? dimensions.x : this._radius) + (dimensions.y >= 0 ? dimensions.y : this._stroke);
+      const extent = (dimensions.x >= 0
+        ? dimensions.x
+        : this._radius) + (dimensions.y >= 0
+        ? dimensions.y
+        : this._stroke);
       const ellipsoid = state.mapProjection.ellipsoid;
       // Longitude has unit angular scale; inverse-Mercator latitude has
       // derivative cos(latitude) <= 1. This bound covers every anchor in the
@@ -281,7 +304,9 @@ class CirclePrimitive extends GeometryPrimitive {
           + (source.center.z - camera.positionWC.z) * camera.directionWC.z;
         scale = Math.max(0, centerDepth + source.radius + translatePadding) / this._uniforms.u_circle_camera_distance;
       }
-      let padding = groundRadius ? Math.SQRT2 * Math.max(0, extent) * this._uniforms.u_circle_meters_per_pixel * scale : 0;
+      let padding = groundRadius
+        ? Math.SQRT2 * Math.max(0, extent) * this._uniforms.u_circle_meters_per_pixel * scale
+        : 0;
       if (state.mode === SceneMode.SCENE3D) {
         // Normal-to-ellipsoid scaling is bounded by the squared radii ratio;
         // any two surface points are at most one diameter apart.
@@ -325,7 +350,10 @@ export class CircleCollection extends RuntimeCircleCollection {
     this._mode = mode;
     this._allowPicking = allowPicking;
     registerDrawBatch(this, { layerId, tileId: this._tileId, kind: 'circle' });
-    const material = new Material({ fabric: { type: 'CvtCircle', source: materialSource }, translucent: true });
+    const material = new Material({
+      fabric: { type: 'CvtCircle', source: materialSource },
+      translucent: true,
+    });
     const uniforms = (material as Material & { _uniforms: Record<string, () => unknown> })._uniforms;
     material.uniforms.u_circle_camera_distance = 1;
     material.uniforms.u_circle_meters_per_pixel = 1;
@@ -336,7 +364,18 @@ export class CircleCollection extends RuntimeCircleCollection {
     material.uniforms.u_circle_translate = new Cartesian2();
     material.uniforms.u_circle_uniform_dimensions = new Cartesian3(-1, -1, -1);
     for (const name of Object.keys(material.uniforms)) uniforms[name] = () => material.uniforms[name];
-    this._appearance = new MaterialAppearance({ material, translucent: true, flat: true, closed: false, vertexShaderSource: vertexShader, renderState: { depthTest: { enabled: true }, depthMask: false, cull: { enabled: false } } });
+    this._appearance = new MaterialAppearance({
+      material,
+      translucent: true,
+      flat: true,
+      closed: false,
+      vertexShaderSource: vertexShader,
+      renderState: {
+        depthTest: { enabled: true },
+        depthMask: false,
+        cull: { enabled: false },
+      },
+    });
   }
 
   append(point: PointRenderPrimitive): void {
@@ -345,13 +384,31 @@ export class CircleCollection extends RuntimeCircleCollection {
     const attributes = {
       color: ColorGeometryInstanceAttribute.fromColor(style.color),
       strokeColor: ColorGeometryInstanceAttribute.fromColor(style.outlineColor),
-      circleDimensions: new GeometryInstanceAttribute({ componentDatatype: ComponentDatatype.FLOAT, componentsPerAttribute: 3, value: [...dimensions] }),
-      ...(this._allowPicking ? { show: new ShowGeometryInstanceAttribute(true) } : {}),
+      circleDimensions: new GeometryInstanceAttribute({
+        componentDatatype: ComponentDatatype.FLOAT,
+        componentsPerAttribute: 3,
+        value: [...dimensions],
+      }),
+      ...(this._allowPicking
+        ? {
+            show: new ShowGeometryInstanceAttribute(true),
+          }
+        : {}),
     };
-    const entry = { position: point.position, style: point.style, pickObject: point.pickObject, attributes, index: this._pending.length };
+    const entry = {
+      position: point.position,
+      style: point.style,
+      pickObject: point.pickObject,
+      attributes,
+      index: this._pending.length,
+    };
     this.entries.push(entry);
     this._pending.push(entry);
-    this._instances.push(new GeometryInstance({ id: point.pickObject, attributes, geometry: circleGeometry(point.position, this._subdivided) }));
+    this._instances.push(new GeometryInstance({
+      id: point.pickObject,
+      attributes,
+      geometry: circleGeometry(point.position, this._subdivided),
+    }));
     if (this._instances.length === 512)
       this.finish();
   }
@@ -369,8 +426,12 @@ export class CircleCollection extends RuntimeCircleCollection {
   updatePolicy(bucket: CircleBucket, pixelRatio: number): void {
     const layer = layerFor(bucket, this.layerId);
     const uniforms = this._appearance.material.uniforms;
-    uniforms.u_circle_pitch_map = constantValue(layer, 'circle-pitch-alignment') === 'map' ? 1 : 0;
-    uniforms.u_circle_scale_map = constantValue(layer, 'circle-pitch-scale') === 'map' ? 1 : 0;
+    uniforms.u_circle_pitch_map = constantValue(layer, 'circle-pitch-alignment') === 'map'
+      ? 1
+      : 0;
+    uniforms.u_circle_scale_map = constantValue(layer, 'circle-pitch-scale') === 'map'
+      ? 1
+      : 0;
     uniforms.u_circle_device_pixel_ratio = pixelRatio;
     const translate = constantValue(layer, 'circle-translate') as [number, number];
     this._translate.x = translate[0];
@@ -380,9 +441,15 @@ export class CircleCollection extends RuntimeCircleCollection {
     const radius = constantValue(layer, 'circle-radius');
     const stroke = constantValue(layer, 'circle-stroke-width');
     const blur = constantValue(layer, 'circle-blur');
-    dimensions.x = typeof radius === 'number' ? radius : -1;
-    dimensions.y = typeof stroke === 'number' ? stroke : -1;
-    dimensions.z = typeof blur === 'number' ? blur : -1;
+    dimensions.x = typeof radius === 'number'
+      ? radius
+      : -1;
+    dimensions.y = typeof stroke === 'number'
+      ? stroke
+      : -1;
+    dimensions.z = typeof blur === 'number'
+      ? blur
+      : -1;
     const subdivided = this._mode === SceneMode.SCENE3D && uniforms.u_circle_pitch_map === 1;
     // A globe alignment change creates a budgeted tile generation before
     // publication; uploaded owners retain their original topology.
@@ -421,7 +488,12 @@ export class CircleCollection extends RuntimeCircleCollection {
     const paints = (layer as typeof layer & {
       _transitionablePaint: { _values: Record<string, { value: { expression?: { kind?: string } } }> };
     })._transitionablePaint._values;
-    return ['circle-color', 'circle-opacity', 'circle-stroke-color', 'circle-stroke-opacity']
+    return [
+      'circle-color',
+      'circle-opacity',
+      'circle-stroke-color',
+      'circle-stroke-opacity',
+    ]
       .some(property => paints[property]?.value.expression?.kind === 'camera');
   }
 
@@ -469,9 +541,26 @@ function updateCameraUniforms(state: CircleFrame, uniforms: Material['uniforms']
         : columbusCameraFocus(camera, state.mapProjection, height);
       const distance = state.mode === SceneMode.SCENE2D
         ? 1
-        : scale?.cameraToCenterDistance ?? (camera.directionWC.x < 0 ? camera.positionWC.x / -camera.directionWC.x : 1);
+        : scale?.cameraToCenterDistance ?? (camera.directionWC.x < 0
+          ? camera.positionWC.x / -camera.directionWC.x
+          : 1);
       const pixels = camera.frustum.getPixelDimensions(width, height, distance, 1, pixelDimensions);
-      measurement = { frame: state.frameNumber, distance, metresPerPixel: pixels.x, mercator: state.mapProjection instanceof WebMercatorProjection ? 1 : 0, viewportX, viewportY, width, height, projectionX: projection[0], projectionY: projection[5], projectionOffsetX: projection[8], projectionOffsetY: projection[9] };
+      measurement = {
+        frame: state.frameNumber,
+        distance,
+        metresPerPixel: pixels.x,
+        mercator: state.mapProjection instanceof WebMercatorProjection
+          ? 1
+          : 0,
+        viewportX,
+        viewportY,
+        width,
+        height,
+        projectionX: projection[0],
+        projectionY: projection[5],
+        projectionOffsetX: projection[8],
+        projectionOffsetY: projection[9],
+      };
       cameraMeasurements.set(state, measurement);
     }
     uniforms.u_circle_camera_distance = measurement.distance;

@@ -52,7 +52,9 @@ export type TileID = CanonicalTileID | OverscaledTileID;
  * zoom and crossfades tiles instead).
  */
 export function tileZoomOf(tileID: TileID): number {
-  return 'canonical' in tileID ? tileID.canonical.z : tileID.z;
+  return 'canonical' in tileID
+    ? tileID.canonical.z
+    : tileID.z;
 }
 export interface BucketMap { [layerId: string]: Bucket }
 
@@ -145,7 +147,12 @@ export class VectorTileBuilder {
         generations = new Map();
         this._generations.set(input.buckets, generations);
       }
-      generations.set(generationId, { tileId: input.tileId, styleRevision: input.styleRevision, mode: input.mode, featureIndex });
+      generations.set(generationId, {
+        tileId: input.tileId,
+        styleRevision: input.styleRevision,
+        mode: input.mode,
+        featureIndex,
+      });
     }
     else {
       const generation = this._generations.get(input.buckets)?.get(generationId);
@@ -157,7 +164,9 @@ export class VectorTileBuilder {
         throw new Error('Cannot resume a vector generation with a different feature index');
       featureIndex = generation.featureIndex;
     }
-    const paintBuckets = [...new Set(Object.values(input.buckets))];
+    const paintBuckets = [
+      ...new Set(Object.values(input.buckets)),
+    ];
     return {
       ...input,
       generationId,
@@ -262,7 +271,9 @@ export class VectorTileBuilder {
           state.generationId,
           state.styleZoom,
           planar,
-          context.dashMaterial ? { material: context.dashMaterial, rows: state.dashRows } : undefined,
+          context.dashMaterial
+            ? { material: context.dashMaterial, rows: state.dashRows }
+            : undefined,
           this._picking,
           state.featureIndex,
         );
@@ -503,19 +514,34 @@ function* appendExtrusions(
           layerId,
           featureIndex: primitive.featureIndex,
           generationId,
-          ...(picking.enabled('fill-extrusion') ? picking.feature(layerFor(bucket, layerId), featureIndex, primitive.featureIndex) : {}),
+          ...(picking.enabled('fill-extrusion')
+            ? picking.feature(layerFor(bucket, layerId), featureIndex, primitive.featureIndex)
+            : {}),
         },
         attributes: {
-          ...(picking.enabled('fill-extrusion') ? { show: new ShowGeometryInstanceAttribute(true) } : {}),
+          ...(picking.enabled('fill-extrusion')
+            ? {
+                show: new ShowGeometryInstanceAttribute(true),
+              }
+            : {}),
           extrusionColor: new GeometryInstanceAttribute({
             componentDatatype: ComponentDatatype.FLOAT,
             componentsPerAttribute: 4,
-            value: [primitive.style.color.red, primitive.style.color.green, primitive.style.color.blue, primitive.style.color.alpha],
+            value: [
+              primitive.style.color.red,
+              primitive.style.color.green,
+              primitive.style.color.blue,
+              primitive.style.color.alpha,
+            ],
           }),
           extrusionShape: new GeometryInstanceAttribute({
             componentDatatype: ComponentDatatype.FLOAT,
             componentsPerAttribute: 3,
-            value: [primitive.style.base, primitive.style.height, primitive.style.verticalGradient ? 1 : 0],
+            value: [
+              primitive.style.base,
+              primitive.style.height,
+              primitive.style.verticalGradient ? 1 : 0,
+            ],
           }),
         },
       }));
@@ -623,7 +649,11 @@ function beginStandardPolygonBuild(
 ): StandardPolygonBuildState {
   const collection = new PrimitiveCollection();
   const entries: StandardPolygonEntry[] = [];
-  return { collection, entries, iterator: appendStandardPolygons(collection, entries, polygons, tileId, tileID, mode, allowPicking) };
+  return {
+    collection,
+    entries,
+    iterator: appendStandardPolygons(collection, entries, polygons, tileId, tileID, mode, allowPicking),
+  };
 }
 
 function stepStandardPolygonBuild(state: StandardPolygonBuildState, budget: Budget): boolean {
@@ -701,7 +731,12 @@ function* appendStandardPolygons(
           show: new ShowGeometryInstanceAttribute(show),
         },
       }));
-      entries.push({ primitive, id: polygon.pickObject, rgba: polygon.material.color.toRgba(), show });
+      entries.push({
+        primitive,
+        id: polygon.pickObject,
+        rgba: polygon.material.color.toRgba(),
+        show,
+      });
       bytes += inputBytes;
       yield;
     }
@@ -720,7 +755,10 @@ interface BufferPolygonBuildState {
 
 function beginBufferPolygonBuild(polygons: TileRenderResult['polygons'], tileID: TileID, tileId: string, heightReference: HeightReference, buckets: BucketMap, zoom: number, allowPicking: boolean): BufferPolygonBuildState {
   const entries: BufferPolygonBuildState['entries'] = [];
-  return { entries, iterator: appendBufferPolygonCollections(polygons, tileID, tileId, heightReference, buckets, zoom, entries, allowPicking) };
+  return {
+    entries,
+    iterator: appendBufferPolygonCollections(polygons, tileID, tileId, heightReference, buckets, zoom, entries, allowPicking),
+  };
 }
 
 function stepBufferPolygonBuild(state: BufferPolygonBuildState, budget: Budget): boolean {
@@ -746,7 +784,7 @@ function* appendBufferPolygonCollections(polygons: TileRenderResult['polygons'],
   for (const [layerId, layer] of layers) {
     const bucket = buckets[layerId];
     if (!(bucket instanceof FillBucket))
-      throw new Error(`Missing fill bucket ${layerId}`);
+      throw new TypeError(`Missing fill bucket ${layerId}`);
     yield* appendBufferPolygonCollection(layer, tileID, tileId, layerId, heightReference, bucket, zoom, entries, allowPicking);
   }
 }
@@ -768,7 +806,9 @@ function* appendBufferPolygonCollection(polygons: TileRenderResult['polygons'], 
   const clamped = heightReference === HeightReference.CLAMP_TO_GROUND
     || heightReference === HeightReference.CLAMP_TO_TERRAIN
     || heightReference === HeightReference.CLAMP_TO_3D_TILE;
-  const boundingVolume = clamped ? tileBoundingSphere(tileID) : yield* fillBoundingSphere(polygons);
+  const boundingVolume = clamped
+    ? tileBoundingSphere(tileID)
+    : yield* fillBoundingSphere(polygons);
   const collection = new BufferPolygonCollection({
     allowPicking,
     blendOption: opaque ? BlendOption.OPAQUE : BlendOption.TRANSLUCENT,
@@ -783,13 +823,17 @@ function* appendBufferPolygonCollection(polygons: TileRenderResult['polygons'], 
   });
   bufferPolygonFeatureIndices.set(collection, polygons.map(polygon => polygon.pickObject.featureIndex));
   const paint = new FillBufferPaint(collection, polygons.map(polygon => polygon.positions));
-  fillCameraPaintOwners.set(collection, [{ layerId, paint }]);
+  fillCameraPaintOwners.set(collection, [
+    { layerId, paint },
+  ]);
   registerDrawBatch(collection, { layerId, tileId, kind: 'fill' });
   // This build owns the allocation until all layers finish and transfer it.
   entries.push([`polygons:${layerId}`, collection]);
   // Native drillPick toggles each retained flyweight's show value. Without
   // picking, one scratch view suffices because add() copies the payload.
-  const scratch = allowPicking ? undefined : new BufferPolygon();
+  const scratch = allowPicking
+    ? undefined
+    : new BufferPolygon();
   for (const primitive of polygons) {
     const polygon = scratch ?? new BufferPolygon();
     collection.add({
@@ -797,7 +841,11 @@ function* appendBufferPolygonCollection(polygons: TileRenderResult['polygons'], 
       holes: new Uint32Array(primitive.holes),
       triangles: primitive.triangles,
       material: primitive.material,
-      ...(allowPicking ? { pickObject: { primitive: polygon, id: primitive.pickObject } } : {}),
+      ...(allowPicking
+        ? {
+            pickObject: { primitive: polygon, id: primitive.pickObject },
+          }
+        : {}),
     }, polygon);
     yield;
   }
@@ -813,7 +861,7 @@ function* appendCircleCollections(points: TileRenderResult['points'], buckets: B
       collection = new CircleCollection(layerId, tileId, pixelRatio, mode, allowPicking);
       const bucket = buckets[layerId];
       if (!(bucket instanceof CircleBucket))
-        throw new Error(`Missing circle bucket ${layerId}`);
+        throw new TypeError(`Missing circle bucket ${layerId}`);
       collection.updatePolicy(bucket, pixelRatio);
       layers.set(layerId, collection);
       entries.push([`points:${layerId}`, collection]);

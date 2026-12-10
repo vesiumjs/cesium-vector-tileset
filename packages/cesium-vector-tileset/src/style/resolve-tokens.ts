@@ -12,6 +12,8 @@ export function resolveTokens(
   text: string,
 ): string {
   return text.replace(/\{([^{}]+)\}/g, (_match, key: string) => {
-    return properties && key in properties ? String(properties[key]) : '';
+    return properties && key in properties
+      ? String(properties[key])
+      : '';
   });
 }

@@ -30,7 +30,9 @@ export interface AdmittedFrame {
  */
 export function pixelRatioCompensation(frameState: RenderFrameState): number {
   const ratio = frameState.pixelRatio ?? 0;
-  return browser.devicePixelRatio / (ratio > 0 ? ratio : 1);
+  return browser.devicePixelRatio / (ratio > 0
+    ? ratio
+    : 1);
 }
 
 /**

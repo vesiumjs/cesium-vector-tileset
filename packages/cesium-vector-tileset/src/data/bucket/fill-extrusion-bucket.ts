@@ -84,8 +84,12 @@ export class FillExtrusionBucket extends FillExtrusionBucketRuntime {
       if (!layer._featureFilter.filter(globalProperties, evaluationFeature, canonical))
         continue;
 
-      const rawGeometry = needGeometry ? evaluationFeature.geometry : loadGeometry(feature);
-      const geometry = roundedCornerDistance > 0 ? roundPolygonCorners(rawGeometry, roundedCornerDistance, canonical) : rawGeometry;
+      const rawGeometry = needGeometry
+        ? evaluationFeature.geometry
+        : loadGeometry(feature);
+      const geometry = roundedCornerDistance > 0
+        ? roundPolygonCorners(rawGeometry, roundedCornerDistance, canonical)
+        : rawGeometry;
 
       const bucketFeature: BucketFeature = {
         id,

@@ -24,7 +24,9 @@ function* projectedSourceLine(input: LineInput | CanonicalLineInput, projection:
       throw new TypeError('source line position cannot be projected to cartographic coordinates');
     if ('longitudes' in input) {
       const longitude = input.longitudes[index];
-      point.longitude = transformed ? longitude + CesiumMath.negativePiToPi(point.longitude - longitude) : longitude;
+      point.longitude = transformed
+        ? longitude + CesiumMath.negativePiToPi(point.longitude - longitude)
+        : longitude;
     }
     projection.project(point, projected);
     Cartesian3.pack(projected, source as unknown as number[], index * 6);
@@ -32,8 +34,12 @@ function* projectedSourceLine(input: LineInput | CanonicalLineInput, projection:
       yield;
   }
   for (let point = 0; point < count; point++) {
-    const prior = input.closed ? (point + count - 1) % count : Math.max(0, point - 1);
-    const following = input.closed ? (point + 1) % count : Math.min(count - 1, point + 1);
+    const prior = input.closed
+      ? (point + count - 1) % count
+      : Math.max(0, point - 1);
+    const following = input.closed
+      ? (point + 1) % count
+      : Math.min(count - 1, point + 1);
     for (let component = 0; component < 3; component++) {
       const center = source[point * 6 + component];
       const offset = (recordOffset + point) * 12 + component;
@@ -78,8 +84,12 @@ function* lineInstance(instance: GeometryInstance, projection: MapProjection, re
     sphere = BoundingSphere.transform(sphere, instance.modelMatrix);
   }
   const pointCount = positions.length / 3;
-  const projected = records.planar ? yield* projectedSourceLine({ ...input, positions }, projection, records.planar, recordOffset, transformed) : undefined;
-  const sphereCV = projected ? yield* geometryBoundingSphere(projected, 6) : undefined;
+  const projected = records.planar
+    ? yield* projectedSourceLine({ ...input, positions }, projection, records.planar, recordOffset, transformed)
+    : undefined;
+  const sphereCV = projected
+    ? yield* geometryBoundingSphere(projected, 6)
+    : undefined;
   const centers = transformed || !source.attributes.position
     ? new Float64Array(input.vertices.length * 3)
     : source.attributes.position.values as Float64Array;
@@ -101,8 +111,12 @@ function* lineInstance(instance: GeometryInstance, projection: MapProjection, re
     const record = recordOffset + point;
     if (Math.fround(record) !== record)
       throw new RangeError('line position record ID exceeds exact FLOAT integer representation');
-    const prior = input.closed ? (point + pointCount - 1) % pointCount : Math.max(0, point - 1);
-    const following = input.closed ? (point + 1) % pointCount : Math.min(pointCount - 1, point + 1);
+    const prior = input.closed
+      ? (point + pointCount - 1) % pointCount
+      : Math.max(0, point - 1);
+    const following = input.closed
+      ? (point + 1) % pointCount
+      : Math.min(pointCount - 1, point + 1);
     // Read the DOUBLE planar scratch before overwriting it with final words.
     if (projected) {
       planarCenter.x = projected[point * 6];
@@ -115,18 +129,30 @@ function* lineInstance(instance: GeometryInstance, projection: MapProjection, re
       const output = record * 12 + component;
       const center = positions[point * 3 + component];
       EncodedCartesian3.encode(center, encoded);
-      records.spatial[output] = encoded.high === 0 ? 0 : encoded.high / 65536;
+      records.spatial[output] = encoded.high === 0
+        ? 0
+        : encoded.high / 65536;
       records.spatial[output + 3] = encoded.low;
       const spatialDelta = records.spatial[output] * 65536 + records.spatial[output + 3] - center;
       spatialErrorSquared += spatialDelta * spatialDelta;
-      const previous = !input.closed && point === 0 ? center + (center - positions[following * 3 + component]) : positions[prior * 3 + component];
-      const next = !input.closed && point === pointCount - 1 ? center + (center - positions[prior * 3 + component]) : positions[following * 3 + component];
+      const previous = !input.closed && point === 0
+        ? center + (center - positions[following * 3 + component])
+        : positions[prior * 3 + component];
+      const next = !input.closed && point === pointCount - 1
+        ? center + (center - positions[prior * 3 + component])
+        : positions[following * 3 + component];
       records.spatial[output + 6] = previous - center;
       records.spatial[output + 9] = next - center;
       if (records.planar && projected) {
-        const planarValue = component === 0 ? planarCenter.x : component === 1 ? planarCenter.y : planarCenter.z;
+        const planarValue = component === 0
+          ? planarCenter.x
+          : component === 1
+            ? planarCenter.y
+            : planarCenter.z;
         EncodedCartesian3.encode(planarValue, encoded);
-        records.planar[output] = encoded.high === 0 ? 0 : encoded.high / 65536;
+        records.planar[output] = encoded.high === 0
+          ? 0
+          : encoded.high / 65536;
         records.planar[output + 3] = encoded.low;
         const delta = records.planar[output] * 65536 + records.planar[output + 3] - planarValue;
         projectionErrorSquared += delta * delta;
@@ -149,7 +175,10 @@ function* lineInstance(instance: GeometryInstance, projection: MapProjection, re
     a_lineRecord: new GeometryAttribute({ componentDatatype: ComponentDatatype.FLOAT, componentsPerAttribute: 1, values: ids }),
   };
   const geometry = Object.assign(new Geometry({ attributes: attributes as Geometry['attributes'] }), source, { attributes, boundingSphere: sphere, boundingSphereCV: sphereCV });
-  return Object.assign(new GeometryInstance({ geometry }), instance, { geometry, modelMatrix: Matrix4.clone(Matrix4.IDENTITY) });
+  return Object.assign(new GeometryInstance({ geometry }), instance, {
+    geometry,
+    modelMatrix: Matrix4.clone(Matrix4.IDENTITY),
+  });
 }
 
 /** Pack only the attributes consumed by the layout's explicit position shader. */
@@ -173,7 +202,12 @@ export function* packAttributes(geometry: Geometry, layout: GeometryLayout): Gen
   if (layout === 'line') {
     // Native needed the centres for batch IDs, cache reordering and bounds.
     // Rendering now reads immutable source records through a_lineRecord.
-    for (const name of ['position3DHigh', 'position3DLow', 'position2DHigh', 'position2DLow'])
+    for (const name of [
+      'position3DHigh',
+      'position3DLow',
+      'position2DHigh',
+      'position2DLow',
+    ])
       delete attributes[name];
   }
 }
@@ -186,7 +220,12 @@ export function* prepareLineInstances(instances: GeometryInstance[], projection:
       throw new TypeError('line geometry requires source coordinates');
     recordCount += input.positions.length / 3;
   }
-  const records = { spatial: new Float32Array(recordCount * 12), planar: scene3DOnly ? undefined : new Float32Array(recordCount * 12) };
+  const records = {
+    spatial: new Float32Array(recordCount * 12),
+    planar: scene3DOnly
+      ? undefined
+      : new Float32Array(recordCount * 12),
+  };
   const prepared: GeometryInstance[] = [];
   let recordOffset = 0;
   for (const instance of instances) {
@@ -196,12 +235,16 @@ export function* prepareLineInstances(instances: GeometryInstance[], projection:
     prepared.push(yield* lineInstance(instance, projection, records, recordOffset));
     recordOffset += input.positions.length / 3;
   }
-  return { instances: prepared, records, spheresCV: records.planar
-    ? prepared.map((instance) => {
-        const sphere = (instance.geometry as Geometry & { boundingSphereCV?: BoundingSphere }).boundingSphereCV;
-        if (!sphere)
-          throw new TypeError('Projected line geometry requires a planar bounding sphere');
-        return sphere;
-      })
-    : undefined };
+  return {
+    instances: prepared,
+    records,
+    spheresCV: records.planar
+      ? prepared.map((instance) => {
+          const sphere = (instance.geometry as Geometry & { boundingSphereCV?: BoundingSphere }).boundingSphereCV;
+          if (!sphere)
+            throw new TypeError('Projected line geometry requires a planar bounding sphere');
+          return sphere;
+        })
+      : undefined,
+  };
 }

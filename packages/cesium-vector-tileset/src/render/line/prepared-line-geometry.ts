@@ -20,13 +20,28 @@ export function prepareLineGeometry(source: LineGeometrySource, options: LineGeo
     layoutKey: lineLayoutKey(options),
     originalPositions: source.positions,
     originalTilePositions: source.tilePositions,
-    positions: geometry ? geometry.attributes.position!.values as Float64Array : new Float64Array(),
-    flags: geometry ? (geometry.attributes as unknown as Record<string, GeometryAttribute>).a_lineFlags.values as Uint8Array : new Uint8Array(),
-    indices: geometry ? geometry.indices as unknown as Uint16Array | Uint32Array : new Uint16Array(),
+    positions: geometry
+      ? geometry.attributes.position!.values as Float64Array
+      : new Float64Array(),
+    flags: geometry
+      ? (geometry.attributes as unknown as Record<string, GeometryAttribute>).a_lineFlags.values as Uint8Array
+      : new Uint8Array(),
+    indices: geometry
+      ? geometry.indices as unknown as Uint16Array | Uint32Array
+      : new Uint16Array(),
     sourcePositions: input?.positions ?? new Float64Array(),
     sourceVertices: input?.vertices ?? new Uint32Array(),
-    longitudes: input && 'longitudes' in input ? input.longitudes : new Float64Array(),
-    bounds: sphere ? new Float64Array([sphere.center.x, sphere.center.y, sphere.center.z, sphere.radius]) : new Float64Array(4),
+    longitudes: input && 'longitudes' in input
+      ? input.longitudes
+      : new Float64Array(),
+    bounds: sphere
+      ? new Float64Array([
+          sphere.center.x,
+          sphere.center.y,
+          sphere.center.z,
+          sphere.radius,
+        ])
+      : new Float64Array(4),
     closed: input?.closed ?? false,
   };
 }
@@ -46,7 +61,12 @@ export function restorePreparedLineGeometry(prepared: PreparedLineGeometry): Geo
       primitiveType: PrimitiveType.TRIANGLES,
       boundingSphere: new BoundingSphere(new Cartesian3(prepared.bounds[0], prepared.bounds[1], prepared.bounds[2]), prepared.bounds[3]),
     });
-    lineInputs.set(geometry, { positions: prepared.sourcePositions, vertices: prepared.sourceVertices, longitudes: prepared.longitudes, closed: prepared.closed });
+    lineInputs.set(geometry, {
+      positions: prepared.sourcePositions,
+      vertices: prepared.sourceVertices,
+      longitudes: prepared.longitudes,
+      closed: prepared.closed,
+    });
     geometries.set(prepared, geometry);
   }
   return geometry;

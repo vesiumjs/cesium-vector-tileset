@@ -63,11 +63,17 @@ function symbolColor(layer: Pick<SymbolStyleLayer, 'paint'>, property: string): 
  * annulus behind the glyph fill; a zero or absent width disables it.
  */
 function symbolHalo(layer: Pick<SymbolStyleLayer, 'paint'>, part: 'text' | 'icon' = 'text'): TextHalo {
-  const prefix = part === 'text' ? 'text-halo' : 'icon-halo';
+  const prefix = part === 'text'
+    ? 'text-halo'
+    : 'icon-halo';
   const widthValue = constantValue(layer, `${prefix}-width`);
-  const width = typeof widthValue === 'number' && Number.isFinite(widthValue) ? widthValue : 0;
+  const width = typeof widthValue === 'number' && Number.isFinite(widthValue)
+    ? widthValue
+    : 0;
   const blurValue = constantValue(layer, `${prefix}-blur`);
-  const blur = typeof blurValue === 'number' && Number.isFinite(blurValue) ? blurValue : 0;
+  const blur = typeof blurValue === 'number' && Number.isFinite(blurValue)
+    ? blurValue
+    : 0;
   const color = symbolColor(layer, `${prefix}-color`);
   return {
     color,
@@ -240,7 +246,12 @@ function writeAtlasCanvas(data: Uint8Array | Uint8ClampedArray, width: number, h
   const image = context.createImageData(width, height);
   image.data.set(data);
   context.putImageData(image, 0, 0);
-  return { image: canvas, width, height, shareKey };
+  return {
+    image: canvas,
+    width,
+    height,
+    shareKey,
+  };
 }
 
 interface TextHalo {
@@ -279,7 +290,9 @@ function symbolMaterial(
           halo?.color.blue ?? 0,
           halo?.color.alpha ?? 0,
         ),
-        u_halo_width: halo && halo.width > 0 ? halo.width : 0,
+        u_halo_width: halo && halo.width > 0
+          ? halo.width
+          : 0,
         u_halo_blur: halo?.blur ?? 0,
         // A Cartesian4, not a Color: Cesium only binds .red/.green/.blue for a
         // vec4 uniform when the value is a Color-compatible vec4, and a plain
@@ -304,7 +317,13 @@ function symbolMaterial(
   liveUniforms.u_symbol_opacity = () => material.uniforms.u_symbol_opacity;
   for (const uniform of ['u_symbol_size', 'u_symbol_size_t', 'u_symbol_size_kind'])
     liveUniforms[uniform] = () => 0;
-  for (const property of ['color', 'halo_color', 'opacity', 'halo_width', 'halo_blur'])
+  for (const property of [
+    'color',
+    'halo_color',
+    'opacity',
+    'halo_width',
+    'halo_blur',
+  ])
     liveUniforms[`u_symbol_${property}_t`] = () => 0;
   (material as Material & { _uniforms: Record<string, () => unknown> })._uniforms.u_camera_zoom
     = () => material.uniforms.u_camera_zoom;
@@ -405,7 +424,9 @@ export function buildSymbolHalves(options: SymbolCollectionOptions): SymbolHalf[
  */
 function symbolOpacity(layer: Pick<SymbolStyleLayer, 'paint'>, property: string): number {
   const value = constantValue(layer, property);
-  return typeof value === 'number' && Number.isFinite(value) ? Math.max(0, Math.min(1, value)) : 1;
+  return typeof value === 'number' && Number.isFinite(value)
+    ? Math.max(0, Math.min(1, value))
+    : 1;
 }
 /**
  * Uniform colors stay separate from opacity so image quads ignore fill alpha.
@@ -417,7 +438,13 @@ export function symbolLayerColors(layer: SymbolStyleLayer): { textColor: Color; 
   return { textColor, iconColor };
 }
 
-const symbolPaintProperties = ['color', 'halo-color', 'opacity', 'halo-width', 'halo-blur'] as const;
+const symbolPaintProperties = [
+  'color',
+  'halo-color',
+  'opacity',
+  'halo-width',
+  'halo-blur',
+] as const;
 const symbolPaintViews = new WeakMap<object, { buffer: ArrayBuffer; values: Float32Array }>();
 
 interface CommittedSymbolPaint {
@@ -454,7 +481,10 @@ function updateSymbolAttributePaint(paint: NonNullable<SymbolHalf['paint']>): vo
       return undefined;
     let cached = symbolPaintViews.get(array);
     if (!cached || cached.buffer !== array.arrayBuffer) {
-      cached = { buffer: array.arrayBuffer, values: new Float32Array(array.arrayBuffer) };
+      cached = {
+        buffer: array.arrayBuffer,
+        values: new Float32Array(array.arrayBuffer),
+      };
       symbolPaintViews.set(array, cached);
     }
     return { values: cached.values, components: array.bytesPerElement / Float32Array.BYTES_PER_ELEMENT };
@@ -465,18 +495,38 @@ function updateSymbolAttributePaint(paint: NonNullable<SymbolHalf['paint']>): vo
     for (let glyph = instance.vertexStart; glyph < instance.vertexStart + instance.vertexCount; glyph += 4) {
       const source = instance.paintVertexStart! + glyph - instance.vertexStart;
       const colorFrom = source * (color?.components ?? 0);
-      const colorTo = colorFrom + (color?.components === 4 ? 2 : 0);
+      const colorTo = colorFrom + (color?.components === 4
+        ? 2
+        : 0);
       const haloFrom = source * (halo?.components ?? 0);
-      const haloTo = haloFrom + (halo?.components === 4 ? 2 : 0);
+      const haloTo = haloFrom + (halo?.components === 4
+        ? 2
+        : 0);
       const opacityFrom = source * (opacity?.components ?? 0);
       const widthFrom = source * (width?.components ?? 0);
       const blurFrom = source * (blur?.components ?? 0);
       const opacityMin = opacity ? opacity.values[opacityFrom] : 1;
-      const opacityMax = opacity ? opacity.values[opacityFrom + (opacity.components === 2 ? 1 : 0)] : 1;
-      const widthMin = width ? width.values[widthFrom] : -1;
-      const widthMax = width ? width.values[widthFrom + (width.components === 2 ? 1 : 0)] : -1;
-      const blurMin = blur ? blur.values[blurFrom] : -1;
-      const blurMax = blur ? blur.values[blurFrom + (blur.components === 2 ? 1 : 0)] : -1;
+      const opacityMax = opacity
+        ? opacity.values[opacityFrom + (opacity.components === 2
+          ? 1
+          : 0)]
+        : 1;
+      const widthMin = width
+        ? width.values[widthFrom]
+        : -1;
+      const widthMax = width
+        ? width.values[widthFrom + (width.components === 2
+          ? 1
+          : 0)]
+        : -1;
+      const blurMin = blur
+        ? blur.values[blurFrom]
+        : -1;
+      const blurMax = blur
+        ? blur.values[blurFrom + (blur.components === 2
+          ? 1
+          : 0)]
+        : -1;
       for (let vertex = glyph; vertex < glyph + 4; vertex++) {
         const offset = vertex * 4;
         if (color) {
@@ -804,7 +854,9 @@ export class SymbolTileRenderer {
   private _payloadNextId = 1;
 
   get tileIds(): string[] {
-    return [...this._tiles.keys()];
+    return [
+      ...this._tiles.keys(),
+    ];
   }
 
   /** Live, replacement-held or fading resources still need current line projection. */
@@ -899,7 +951,9 @@ export class SymbolTileRenderer {
 
   /** Atomically apply a complete layout to exactly the scene's new owners. */
   activatePreparedPlacement(): boolean {
-    const owners = new Set([...this._tiles.keys()].filter(tileId => !this._hiddenPlacementTiles.has(tileId)));
+    const owners = new Set([
+      ...this._tiles.keys(),
+    ].filter(tileId => !this._hiddenPlacementTiles.has(tileId)));
     const visible = this._placementPlanFor('prospective', this._lineView?.cameraZoom ?? this.cameraZoom, owners);
     const prepared = this._preparedForOwners(visible);
     if (!prepared || (this._visiblePlacement.complete?.pass === prepared.pass && !this._visibleInputsDirty)) {
@@ -1037,13 +1091,18 @@ export class SymbolTileRenderer {
       // A tile can carry atlas payloads but no drawable symbols. Do not keep
       // their textures resident or put an empty entry into placement.
       this.releaseBuild(state);
-      return { added: [], removed: this.removeTile(state.input.tileId) };
+      return {
+        added: [],
+        removed: this.removeTile(state.input.tileId),
+      };
     }
     this._retainBuildMaterials(state, state.entry.materials);
     state.resourceOwner = 'entry';
     const previous = this._tiles.get(state.input.tileId);
     const current = this._visibleEntries.get(state.input.tileId);
-    const heldId = previous ? ++this._nextHeldId : undefined;
+    const heldId = previous
+      ? ++this._nextHeldId
+      : undefined;
     if (previous) {
       // SceneCollections keeps these primitives visible until the replacement
       // uploads. Keep the resources they sample alive for the same interval.
@@ -1215,7 +1274,12 @@ export class SymbolTileRenderer {
   glyphSourceFor(image: NonNullable<SymbolTileInput['glyphAtlasImage']>): AtlasSource {
     const shareKey = `glyph/payload${this._payloadId(image.data)}/${image.width}x${image.height}`;
     this._shared.bytes(shareKey, image.data, PixelFormat.RED, image.width, image.height);
-    return { image: Material.DefaultImageId, width: image.width, height: image.height, shareKey };
+    return {
+      image: Material.DefaultImageId,
+      width: image.width,
+      height: image.height,
+      shareKey,
+    };
   }
 
   /**
@@ -1226,7 +1290,12 @@ export class SymbolTileRenderer {
     const { image } = iconAtlas;
     const shareKey = iconAtlasShareKey(iconAtlas.iconPositions);
     const canvas = this._shared.canvas(shareKey, image.width, image.height, () => iconAtlasSource(image.data, image.width, image.height, shareKey).image);
-    return { image: canvas, width: canvas.width, height: canvas.height, shareKey };
+    return {
+      image: canvas,
+      width: canvas.width,
+      height: canvas.height,
+      shareKey,
+    };
   }
 
   /**
@@ -1243,7 +1312,9 @@ export class SymbolTileRenderer {
       isText ? 't' : 'i',
       pixelRatio,
       atlasKey(atlas),
-      iconAtlas ? atlasKey(iconAtlas) : '-',
+      iconAtlas
+        ? atlasKey(iconAtlas)
+        : '-',
     ].join('|');
   }
 
@@ -1267,7 +1338,10 @@ export class SymbolTileRenderer {
     }
     let committed = parts[part];
     if (!committed || committed.revision !== layer.paintRevision) {
-      committed = { revision: layer.paintRevision, camera: freezeSymbolCameraPaint(layer, part) };
+      committed = {
+        revision: layer.paintRevision,
+        camera: freezeSymbolCameraPaint(layer, part),
+      };
       parts[part] = committed;
     }
     return committed;
@@ -1374,7 +1448,10 @@ export class SymbolTileRenderer {
    * @internal
    */
   private _destroyAllMaterials(): void {
-    for (const material of new Set([...this._materials.values(), ...this._materialRefs.keys()])) {
+    for (const material of new Set([
+      ...this._materials.values(),
+      ...this._materialRefs.keys(),
+    ])) {
       if (!material.isDestroyed()) {
         material.destroy();
       }
@@ -1413,8 +1490,12 @@ export class SymbolTileRenderer {
    * releaseBuild when the build is abandoned.
    */
   beginBuild(input: SymbolTileInput): SymbolBuildState {
-    const glyphSource = input.glyphAtlasImage ? this.glyphSourceFor(input.glyphAtlasImage) : undefined;
-    const iconSource = input.iconAtlas ? this.iconSourceFor(input.iconAtlas) : undefined;
+    const glyphSource = input.glyphAtlasImage
+      ? this.glyphSourceFor(input.glyphAtlasImage)
+      : undefined;
+    const iconSource = input.iconAtlas
+      ? this.iconSourceFor(input.iconAtlas)
+      : undefined;
     if (glyphSource) {
       this._shared.retain(glyphSource.shareKey);
     }
@@ -1484,15 +1565,23 @@ export class SymbolTileRenderer {
       input,
       batches: state.batches,
       halves: state.halves,
-      collections: merged ? [merged.collection] : [],
-      primitives: merged ? merged.primitives : [],
+      collections: merged
+        ? [merged.collection]
+        : [],
+      primitives: merged
+        ? merged.primitives
+        : [],
       layerIds: state.layerIds,
       key: state.key,
       placed: false,
       materials: new Set(),
       atlasKeys: [
-        ...(state.glyphSource ? [state.glyphSource.shareKey] : []),
-        ...(state.iconSource && state.iconSource.shareKey !== state.glyphSource?.shareKey ? [state.iconSource.shareKey] : []),
+        ...(state.glyphSource
+          ? [state.glyphSource.shareKey]
+          : []),
+        ...(state.iconSource && state.iconSource.shareKey !== state.glyphSource?.shareKey
+          ? [state.iconSource.shareKey]
+          : []),
       ],
       bytes: 0,
     };
@@ -1657,9 +1746,15 @@ export class SymbolTileRenderer {
     const color = uniforms.u_color as Cartesian4;
     const haloColor = uniforms.u_halo_color as Cartesian4;
     const isText = uniforms.u_is_text as boolean;
-    const source = isText ? this.glyphSourceFor(entry.input.glyphAtlasImage!) : iconSource!;
+    const source = isText
+      ? this.glyphSourceFor(entry.input.glyphAtlasImage!)
+      : iconSource!;
     const paint = new Color(color.x, color.y, color.z, color.w);
-    const halo = { color: new Color(haloColor.x, haloColor.y, haloColor.z, haloColor.w), width: uniforms.u_halo_width as number, blur: uniforms.u_halo_blur as number };
+    const halo = {
+      color: new Color(haloColor.x, haloColor.y, haloColor.z, haloColor.w),
+      width: uniforms.u_halo_width as number,
+      blur: uniforms.u_halo_blur as number,
+    };
     const icon = isText ? iconSource : undefined;
     const material = this._cachedMaterial(
       this._materialKey(isText, uniforms.u_device_pixel_ratio as number, source, icon),
@@ -1696,7 +1791,9 @@ export class SymbolTileRenderer {
       if (!committed?.camera || committed === this._materialPaint.get(half.material) || replacements?.has(half.material))
         continue;
       replacements ??= new Map();
-      const iconSource = entry.input.iconAtlas ? this.iconSourceFor(entry.input.iconAtlas) : undefined;
+      const iconSource = entry.input.iconAtlas
+        ? this.iconSourceFor(entry.input.iconAtlas)
+        : undefined;
       const owner = `${this._materialPaintOwners.get(half.material)!}/held${this._payloadId(committed)}`;
       const material = this._copyMaterial(entry, half.material, iconSource, owner);
       this._materialPaint.set(material, committed);
@@ -1735,7 +1832,10 @@ export class SymbolTileRenderer {
         }
         group.push(half);
       }
-      metadata = { layers: new Map(entry.input.layers.map(layer => [layer.id, layer])), halves };
+      metadata = {
+        layers: new Map(entry.input.layers.map(layer => [layer.id, layer])),
+        halves,
+      };
       this._placementEntryIndexes.set(entry, metadata);
     }
     return metadata;
@@ -1781,9 +1881,18 @@ export class SymbolTileRenderer {
       }
     }
     ordered.sort((a, b) => b.order - a.order
-      || (a.tileId < b.tileId ? -1 : a.tileId > b.tileId ? 1 : 0)
-      || a.index - b.index);
-    this._placementPlans.set(kind, { revision: this._placementPlanRevision, entries, owners: new Set(owners), batches: ordered });
+      || (a.tileId < b.tileId
+        ? -1
+        : a.tileId > b.tileId
+          ? 1
+          : 0)
+        || a.index - b.index);
+    this._placementPlans.set(kind, {
+      revision: this._placementPlanRevision,
+      entries,
+      owners: new Set(owners),
+      batches: ordered,
+    });
     return ordered;
   }
 
@@ -1809,7 +1918,12 @@ export class SymbolTileRenderer {
       }
     }, (batchIndex, selection) => {
       const batch = batches[batchIndex];
-      this._liveSelections.set(batch.geometry, { selection, origin, order: batch.order, fresh: true });
+      this._liveSelections.set(batch.geometry, {
+        selection,
+        origin,
+        order: batch.order,
+        fresh: true,
+      });
       if (view) {
         this._updateSelectedLineBatch(view, batch.geometry, batch.halves, selection, projections);
       }
@@ -1829,11 +1943,17 @@ export class SymbolTileRenderer {
       && samePlacementView(this._liveSelectionView, view)) {
       return;
     }
-    const owners = new Set([...this._visibleEntries.keys()].filter(tileId => !this._hiddenPlacementTiles.has(tileId)));
+    const owners = new Set([
+      ...this._visibleEntries.keys(),
+    ].filter(tileId => !this._hiddenPlacementTiles.has(tileId)));
     const batches = this._placementPlanFor('visible', view.cameraZoom, owners, this._visibleEntries);
     const selected = batches.flatMap((batch) => {
       const baseline = this._liveSelections.get(batch.geometry);
-      return baseline ? [{ batch, baseline }] : [];
+      return baseline
+        ? [
+            { batch, baseline },
+          ]
+        : [];
     });
     // A just-published complete pass already made these exact-view decisions.
     const origin = selected[0]?.baseline.origin;
@@ -1880,10 +2000,16 @@ export class SymbolTileRenderer {
             if (half.paint)
               updateSymbolPaintFactors(half.paint, zoom);
           }
-          if (previous)
+          if (previous) {
             previous.zoom = zoom;
-          else
-            this._paintInputs.set(entry, { zoom, zoomDependent: entry.halves.some(half => !!this._halfPaint.get(half)?.camera || !!half.paint?.geometry.paint?.config.hasCompositeProperties()), revisions: [] });
+          }
+          else {
+            this._paintInputs.set(entry, {
+              zoom,
+              zoomDependent: entry.halves.some(half => !!this._halfPaint.get(half)?.camera || !!half.paint?.geometry.paint?.config.hasCompositeProperties()),
+              revisions: [],
+            });
+          }
         }
         continue;
       }
@@ -1898,7 +2024,22 @@ export class SymbolTileRenderer {
         continue;
       const zoomDependent = paintChanged
         ? layers.some((layer) => {
-          for (const property of ['text-color', 'text-opacity', 'text-halo-color', 'text-halo-width', 'text-halo-blur', 'icon-color', 'icon-opacity', 'icon-halo-color', 'icon-halo-width', 'icon-halo-blur', 'text-translate', 'text-translate-anchor', 'icon-translate', 'icon-translate-anchor'] as const) {
+          for (const property of [
+            'text-color',
+            'text-opacity',
+            'text-halo-color',
+            'text-halo-width',
+            'text-halo-blur',
+            'icon-color',
+            'icon-opacity',
+            'icon-halo-color',
+            'icon-halo-width',
+            'icon-halo-blur',
+            'text-translate',
+            'text-translate-anchor',
+            'icon-translate',
+            'icon-translate-anchor',
+          ] as const) {
             let value: typeof layer._transitioningPaint._values[typeof property] | undefined = layer._transitioningPaint._values[property];
             // A transition's prior camera value still follows zoom until
             // evaluation expires it, even when its new value is constant.
@@ -1959,7 +2100,9 @@ export class SymbolTileRenderer {
           }
           continue;
         }
-        const bearing = half.translation.anchor === 'viewport' ? view.bearing : undefined;
+        const bearing = half.translation.anchor === 'viewport'
+          ? view.bearing
+          : undefined;
         const previous = this._translationInputs.get(half);
         if (previous?.translation === half.translation && previous.zoom === view.cameraZoom && previous.bearing === bearing)
           continue;
@@ -1996,7 +2139,10 @@ export class SymbolTileRenderer {
     }
     this._drainPendingAttributes();
     let placementInputsChanged = false;
-    for (const entry of new Set([...this._tiles.values(), ...this._visibleEntries.values()])) {
+    for (const entry of new Set([
+      ...this._tiles.values(),
+      ...this._visibleEntries.values(),
+    ])) {
       const previous = this._placementLayerInputs.get(entry);
       const evaluated = entry.input.layers.flatMap(layer => [
         !layer.isHidden(view.cameraZoom),
@@ -2014,13 +2160,17 @@ export class SymbolTileRenderer {
       this._lineView = copyPlacementView(view);
     }
     if (this._fullReplaceNeeded) {
-      const owners = new Set([...this._tiles.keys()].filter(tileId => !this._excludedPlacementTiles.has(tileId)));
+      const owners = new Set([
+        ...this._tiles.keys(),
+      ].filter(tileId => !this._excludedPlacementTiles.has(tileId)));
       this._targetPlacement.prepare(this._placementPlanFor('target', view.cameraZoom, owners));
       this._fullReplaceNeeded = false;
       this._visibleInputsDirty = true;
     }
     if (this._visibleInputsDirty) {
-      const owners = new Set([...this._visibleEntries.keys()].filter(tileId => !this._hiddenPlacementTiles.has(tileId)));
+      const owners = new Set([
+        ...this._visibleEntries.keys(),
+      ].filter(tileId => !this._hiddenPlacementTiles.has(tileId)));
       this._visiblePlacement.prepare(this._placementPlanFor('visible', view.cameraZoom, owners, this._visibleEntries));
       this._visibleInputsDirty = false;
     }
@@ -2131,7 +2281,9 @@ export class SymbolTileRenderer {
       this._visiblePlacement.nextPlacementTime ?? Number.POSITIVE_INFINITY,
       (this._hasSeparateHandoffScope ? this._handoffPlacement.nextPlacementTime : undefined) ?? Number.POSITIVE_INFINITY,
     );
-    return Number.isFinite(time) ? time : undefined;
+    return Number.isFinite(time)
+      ? time
+      : undefined;
   }
 
   /** Recency and Native-only waits do not continue request-render frames. */
@@ -2176,7 +2328,9 @@ export class SymbolTileRenderer {
     const fading = this._takeFading(tileId);
     const retired = this._retired.take(tileId);
     // A retired tile dropped by direct removal releases like an eviction.
-    const evicted = retired ? this._evictRetired(retired) : [];
+    const evicted = retired
+      ? this._evictRetired(retired)
+      : [];
     const gone = [...evicted];
     if (fading) {
       this._releaseEntry(fading.entry);
@@ -2188,7 +2342,10 @@ export class SymbolTileRenderer {
     this._releaseEntry(entry);
     this._tiles.delete(tileId);
     this._invalidatePlacementInputs();
-    return [...entry.collections.filter((collection): collection is PrimitiveCollection => !!collection), ...gone];
+    return [
+      ...entry.collections.filter((collection): collection is PrimitiveCollection => !!collection),
+      ...gone,
+    ];
   }
 
   /**
@@ -2280,7 +2437,13 @@ export class SymbolTileRenderer {
       // No live entry: a leftover retired entry is gone for good - release
       // it like an eviction instead of leaking its refs.
       const retired = this._retired.take(tileId);
-      return { retired: [], fading: [], evicted: retired ? this._evictRetired(retired) : [] };
+      return {
+        retired: [],
+        fading: [],
+        evicted: retired
+          ? this._evictRetired(retired)
+          : [],
+      };
     }
     for (const half of entry.halves) {
       this._pendingDynamicHalves.delete(half);
@@ -2289,17 +2452,32 @@ export class SymbolTileRenderer {
     }
     this._tiles.delete(tileId);
     this._invalidatePlacementInputs();
-    const targets = fadeMs > 0 ? this._fadeTargets(entry) : undefined;
+    const targets = fadeMs > 0
+      ? this._fadeTargets(entry)
+      : undefined;
     if (targets && targets.length > 0) {
-      this._fading.set(tileId, { entry, startedMs: performance.now(), durationMs: fadeMs, targets });
-      return { retired: [], fading: liveCollectionsOf(entry), evicted: [] };
+      this._fading.set(tileId, {
+        entry,
+        startedMs: performance.now(),
+        durationMs: fadeMs,
+        targets,
+      });
+      return {
+        retired: [],
+        fading: liveCollectionsOf(entry),
+        evicted: [],
+      };
     }
     // A replaced same-key entry is gone for good: release it like an
     // eviction instead of leaking its refs (a tile rebuilt while retired
     // re-retires under the same key).
     const evicted = this._retired.retire(tileId, entry).flatMap(gone => this._evictRetired(gone.value));
     this._pendingImageEntries.delete(entry);
-    return { retired: liveCollectionsOf(entry), fading: [], evicted };
+    return {
+      retired: liveCollectionsOf(entry),
+      fading: [],
+      evicted,
+    };
   }
 
   /**
@@ -2349,7 +2527,10 @@ export class SymbolTileRenderer {
     const { entry } = fading;
     if (buckets && entry.input.buckets !== buckets) {
       this._releaseEntry(entry);
-      return { collections: liveCollectionsOf(entry), live: false };
+      return {
+        collections: liveCollectionsOf(entry),
+        live: false,
+      };
     }
     for (const target of fading.targets) {
       target.set(1);
@@ -2361,7 +2542,10 @@ export class SymbolTileRenderer {
       this._pendingImageEntries.add(entry);
     }
     this._invalidatePlacementInputs();
-    return { collections: liveCollectionsOf(entry), live: true };
+    return {
+      collections: liveCollectionsOf(entry),
+      live: true,
+    };
   }
 
   /** Inspect retired data without moving it into the live renderer. */
@@ -2425,7 +2609,9 @@ export class SymbolTileRenderer {
   }
 
   removeAll(): PrimitiveCollection[] {
-    const all = [...this._tiles.values()].flatMap(entry => entry.collections.filter((collection): collection is PrimitiveCollection => !!collection));
+    const all = [
+      ...this._tiles.values(),
+    ].flatMap(entry => entry.collections.filter((collection): collection is PrimitiveCollection => !!collection));
     this._tiles.clear();
     this._visibleEntries.clear();
     this._excludedPlacementTiles.clear();

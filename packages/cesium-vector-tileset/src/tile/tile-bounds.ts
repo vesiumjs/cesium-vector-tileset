@@ -7,10 +7,17 @@ export class TileBounds {
 
   constructor(bounds: [number, number, number, number]) {
     // make sure the bounds property contains valid longitude and latitudes
-    if (!Array.isArray(bounds) || bounds.length !== 4)
+    if (!Array.isArray(bounds) || bounds.length !== 4) {
       this.bounds = [-180, -90, 180, 90];
-    else
-      this.bounds = [Math.max(-180, bounds[0]), Math.max(-90, bounds[1]), Math.min(180, bounds[2]), Math.min(90, bounds[3])];
+    }
+    else {
+      this.bounds = [
+        Math.max(-180, bounds[0]),
+        Math.max(-90, bounds[1]),
+        Math.min(180, bounds[2]),
+        Math.min(90, bounds[3]),
+      ];
+    }
     if (this.bounds.some(Number.isNaN))
       throw new TypeError('Invalid TileJSON bounds coordinates');
     if (this.bounds[1] > 90 || this.bounds[3] < -90)

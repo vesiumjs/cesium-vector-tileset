@@ -74,6 +74,9 @@ export class MLTVectorTile implements VectorTileData {
 
   constructor(buffer: ArrayBuffer) {
     const features = decodeTile(new Uint8Array(buffer), undefined, false);
-    this.layers = features.reduce((acc, f) => ({ ...acc, [f.name]: new MLTVectorTileLayer(f) }), {});
+    this.layers = features.reduce((acc, f) => ({
+      ...acc,
+      [f.name]: new MLTVectorTileLayer(f),
+    }), {});
   }
 }

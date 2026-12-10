@@ -210,7 +210,11 @@ function getPaint(): Properties<SymbolPaintProps> {
     'icon-translate': new DataConstantProperty(styleSpec.paint_symbol['icon-translate'] as any as StylePropertySpecification, 'icon-translate'),
     'icon-translate-anchor': new DataConstantProperty(styleSpec.paint_symbol['icon-translate-anchor'] as any as StylePropertySpecification, 'icon-translate-anchor'),
     'text-opacity': new DataDrivenProperty(styleSpec.paint_symbol['text-opacity'] as any as StylePropertySpecification, 'text-opacity'),
-    'text-color': new DataDrivenProperty(styleSpec.paint_symbol['text-color'] as any as StylePropertySpecification, 'text-color', { runtimeType: ColorType, getOverride: o => o.textColor, hasOverride: o => !!o.textColor }),
+    'text-color': new DataDrivenProperty(styleSpec.paint_symbol['text-color'] as any as StylePropertySpecification, 'text-color', {
+      runtimeType: ColorType,
+      getOverride: o => o.textColor,
+      hasOverride: o => !!o.textColor,
+    }),
     'text-halo-color': new DataDrivenProperty(styleSpec.paint_symbol['text-halo-color'] as any as StylePropertySpecification, 'text-halo-color'),
     'text-halo-width': new DataDrivenProperty(styleSpec.paint_symbol['text-halo-width'] as any as StylePropertySpecification, 'text-halo-width'),
     'text-halo-blur': new DataDrivenProperty(styleSpec.paint_symbol['text-halo-blur'] as any as StylePropertySpecification, 'text-halo-blur'),

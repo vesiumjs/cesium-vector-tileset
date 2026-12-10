@@ -17,11 +17,21 @@ if (process.env.GITHUB_REF_NAME !== `v${version}`) {
 
 const directory = mkdtempSync(join(tmpdir(), 'cesium-vector-tileset-publish-'));
 const archive = join(directory, 'package.tgz');
-const tag = version.includes('-') ? 'next' : 'latest';
+const tag = version.includes('-')
+  ? 'next'
+  : 'latest';
 
 try {
   execFileSync('pnpm', ['pack', '--out', archive], { cwd, stdio: 'inherit' });
-  execFileSync('npm', ['publish', archive, '--access', 'public', '--tag', tag, ...process.argv.slice(2)], { cwd, stdio: 'inherit' });
+  execFileSync('npm', [
+    'publish',
+    archive,
+    '--access',
+    'public',
+    '--tag',
+    tag,
+    ...process.argv.slice(2),
+  ], { cwd, stdio: 'inherit' });
 }
 finally {
   rmSync(directory, { recursive: true, force: true });

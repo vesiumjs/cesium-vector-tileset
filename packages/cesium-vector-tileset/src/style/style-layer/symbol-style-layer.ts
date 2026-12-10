@@ -42,7 +42,12 @@ export class SymbolStyleLayer extends StyleLayer<
     if (iconRotationAlignment.value.kind !== 'constant' || iconRotationAlignment.value.value === 'auto') {
       this.layout._values['icon-rotation-alignment'] = new PossiblyEvaluatedPropertyValue(
         iconRotationAlignment.property,
-        { kind: 'constant', value: this.layout.get('symbol-placement') !== 'point' ? 'map' : 'viewport' },
+        {
+          kind: 'constant',
+          value: this.layout.get('symbol-placement') !== 'point'
+            ? 'map'
+            : 'viewport',
+        },
         iconRotationAlignment.parameters,
       );
     }
@@ -58,7 +63,9 @@ export class SymbolStyleLayer extends StyleLayer<
 
     // If unspecified, `*-pitch-alignment` inherits `*-rotation-alignment`
     if (this.layout.get('text-pitch-alignment') === 'auto') {
-      this.layout._values['text-pitch-alignment'] = this.layout.get('text-rotation-alignment') === 'map' ? 'map' : 'viewport';
+      this.layout._values['text-pitch-alignment'] = this.layout.get('text-rotation-alignment') === 'map'
+        ? 'map'
+        : 'viewport';
     }
     if (this.layout.get('icon-pitch-alignment') === 'auto') {
       this.layout._values['icon-pitch-alignment'] = this.layout.get('icon-rotation-alignment').constantOr('viewport');

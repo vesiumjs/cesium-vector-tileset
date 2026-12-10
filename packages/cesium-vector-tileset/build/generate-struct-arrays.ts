@@ -124,7 +124,9 @@ function createStructArrayLayoutType({ members, size, alignment }) {
 
 function camelize(str) {
   return str.replace(/(?:^|[-_])(.)/g, (_, x) => {
-    return /^\d$/.test(x) ? _ : x.toUpperCase();
+    return /^\d$/.test(x)
+      ? _
+      : x.toUpperCase();
   });
 }
 
@@ -168,25 +170,31 @@ createStructArrayType('triangle_index', createLayout([
 // paint vertex arrays
 
 // used by SourceBinder for float properties
-createStructArrayLayoutType(createLayout([{
-  name: 'dummy name (unused for StructArrayLayout)',
-  type: 'Float32',
-  components: 1,
-}], 4));
+createStructArrayLayoutType(createLayout([
+  {
+    name: 'dummy name (unused for StructArrayLayout)',
+    type: 'Float32',
+    components: 1,
+  },
+], 4));
 
 // used by SourceBinder for color properties and CompositeBinder for float properties
-createStructArrayLayoutType(createLayout([{
-  name: 'dummy name (unused for StructArrayLayout)',
-  type: 'Float32',
-  components: 2,
-}], 4));
+createStructArrayLayoutType(createLayout([
+  {
+    name: 'dummy name (unused for StructArrayLayout)',
+    type: 'Float32',
+    components: 2,
+  },
+], 4));
 
 // used by CompositeBinder for color properties
-createStructArrayLayoutType(createLayout([{
-  name: 'dummy name (unused for StructArrayLayout)',
-  type: 'Float32',
-  components: 4,
-}], 4));
+createStructArrayLayoutType(createLayout([
+  {
+    name: 'dummy name (unused for StructArrayLayout)',
+    type: 'Float32',
+    components: 4,
+  },
+], 4));
 
 const layouts = Object.keys(layoutCache).map(k => layoutCache[k]);
 

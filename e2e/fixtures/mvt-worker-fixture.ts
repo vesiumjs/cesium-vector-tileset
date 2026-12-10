@@ -51,7 +51,10 @@ const fixture = {
     const channel = styles[1].dispatcher.channels.find(channel => channel.target === window.mvtWorkers[1].worker);
     if (!channel)
       throw new Error('The fixture requires a channel for the healthy worker');
-    await channel.sendAsync({ type: MessageType.updateGlobalState, data: { alive: true } });
+    await channel.sendAsync({
+      type: MessageType.updateGlobalState,
+      data: { alive: true },
+    });
     return true;
   },
   snapshot() {

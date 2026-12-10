@@ -34,7 +34,9 @@ export function numericEvaluationFeature<F extends Feature | null | undefined>(f
     return feature;
   const properties = evaluationProperties(feature.properties);
   // Geometry can be assigned after filtering; cache only the properties view.
-  return properties === feature.properties ? feature : { ...feature, properties };
+  return properties === feature.properties
+    ? feature
+    : { ...feature, properties };
 }
 /**
  * Construct a new feature for expression evaluation, the geometry of which
@@ -43,5 +45,12 @@ export function numericEvaluationFeature<F extends Feature | null | undefined>(f
  * @param needGeometry - if set to true this will load the geometry
  */
 export function toEvaluationFeature(feature: VectorTileFeature, needGeometry: boolean): EvaluationFeature {
-  return numericEvaluationFeature({ type: feature.type, id: feature.id, properties: feature.properties, geometry: needGeometry ? loadGeometry(feature) : [] });
+  return numericEvaluationFeature({
+    type: feature.type,
+    id: feature.id,
+    properties: feature.properties,
+    geometry: needGeometry
+      ? loadGeometry(feature)
+      : [],
+  });
 }

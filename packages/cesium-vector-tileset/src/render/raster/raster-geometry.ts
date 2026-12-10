@@ -44,7 +44,9 @@ function cellCountForZoom(z: number, mode?: SceneMode): number {
   // supplied. Runtime renderers pass the current mode and use the globe tile
   // mesh policy from MapLibre.
   if (mode === undefined) {
-    return z >= Z_SUBDIVIDE ? 1 : CELLS_PER_EDGE;
+    return z >= Z_SUBDIVIDE
+      ? 1
+      : CELLS_PER_EDGE;
   }
   if (mode !== SceneMode.SCENE3D && mode !== SceneMode.MORPHING) {
     return 1;
@@ -96,7 +98,9 @@ function buildRasterGrid(
   flippedWindingOrder: boolean,
   mode: SceneMode | undefined,
 ): RasterGridData {
-  const canonical = 'canonical' in tileID ? tileID.canonical : tileID;
+  const canonical = 'canonical' in tileID
+    ? tileID.canonical
+    : tileID;
   const cells = cellCountForZoom(canonical.z, mode);
   const size = cells + 1;
   const corners = tileCoordinates?.length === 4
@@ -159,7 +163,9 @@ function buildRasterGrid(
       // texture is mirrored in V instead, which is exactly what MapLibre's
       // cull-face flip produces for such sources.
       const v = Math.max(0, Math.min(1, sourceRow / cells));
-      st[textureOffset + 1] = flippedWindingOrder ? v : 1 - v;
+      st[textureOffset + 1] = flippedWindingOrder
+        ? v
+        : 1 - v;
     }
   }
 
@@ -179,7 +185,13 @@ function buildRasterGrid(
     }
   }
 
-  return { positions, st, indices, subdivisions: cells, gridSize: size };
+  return {
+    positions,
+    st,
+    indices,
+    subdivisions: cells,
+    gridSize: size,
+  };
 }
 
 /**
@@ -229,7 +241,9 @@ export interface RasterStyle {
  */
 export function rasterStyle(layer: RasterStyleLayer): RasterStyle {
   // Expressions can produce Infinity; keep finite shader inputs.
-  const finite = (value: number, fallback: number) => Number.isFinite(value) ? value : fallback;
+  const finite = (value: number, fallback: number) => Number.isFinite(value)
+    ? value
+    : fallback;
   const resampling = layer.paint.get('resampling') === 'nearest'
     || layer.paint.get('raster-resampling') === 'nearest'
     ? 'nearest'

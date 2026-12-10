@@ -22,7 +22,10 @@ export function freezeExtrusionTranslation(layer: FillExtrusionStyleLayer) {
       held.recalculate(new EvaluationParameters(zoom, { now }), []);
       evaluatedZoom = zoom;
     }
-    return { pixels: held.paint.get('fill-extrusion-translate'), viewport: held.paint.get('fill-extrusion-translate-anchor') === 'viewport' };
+    return {
+      pixels: held.paint.get('fill-extrusion-translate'),
+      viewport: held.paint.get('fill-extrusion-translate-anchor') === 'viewport',
+    };
   };
 }
 
@@ -102,8 +105,12 @@ function createVertexColorWriter(style: ExtrusionFeatureStyle, lighting: Extrusi
   const { color, base, height, verticalGradient } = style;
   const rotation = lighting.viewportRotation;
   const [x, y, z] = lighting.position;
-  const lightX = rotation ? rotation.x * x - rotation.y * y : x;
-  const lightY = rotation ? rotation.y * x + rotation.x * y : y;
+  const lightX = rotation
+    ? rotation.x * x - rotation.y * y
+    : x;
+  const lightY = rotation
+    ? rotation.y * x + rotation.x * y
+    : y;
   const alpha = Math.round(color.alpha * 255);
   // Relative luminance of the (pre-ambient) surface color.
   const colorvalue = color.red * 0.2126 + color.green * 0.7152 + color.blue * 0.0722;
@@ -129,7 +136,9 @@ function createVertexColorWriter(style: ExtrusionFeatureStyle, lighting: Extrusi
     // y component, so north-south walls skip the gradient exactly like the
     // reference implementation (fill_extrusion.vertex.glsl).
     if (verticalGradient && ny !== 0) {
-      const t = (a0 & 1) === 1 ? 1 : 0;
+      const t = (a0 & 1) === 1
+        ? 1
+        : 0;
       const value = (t + base) * (height / 150.0) ** 0.5;
       // clamp(value, mix(0.7, 0.98, 1 - intensity), 1)
       const lower = 0.7 + (0.98 - 0.7) * (1.0 - lighting.intensity);
@@ -158,22 +167,32 @@ function createTileEcefWriter(tileID: TileID): (positions: Float64Array, offset:
   const lngByX = new Map<number, { sin: number; cos: number }>();
   const latByY = new Map<number, { sin: number; cos: number; normalRadius: number }>();
   const e2 = WGS84_F * (2 - WGS84_F);
-  const poleLongitude = { sin: Math.sin(0), cos: Math.cos(0) };
+  const poleLongitude = {
+    sin: Math.sin(0),
+    cos: Math.cos(0),
+  };
   return (positions, offset, localX, localY, height) => {
     // MapLibre reserves these localY values for the exact globe poles; the
     // geodetic position there is independent of localX.
     const pole = localY === -32768 || localY === 32767;
-    let lng = pole ? poleLongitude : lngByX.get(localX);
+    let lng = pole
+      ? poleLongitude
+      : lngByX.get(localX);
     if (lng === undefined) {
       const mx = tileLocalToMercatorFraction(tileID, localX, localY).x;
       const radians = lngFromMercatorX(mx) * Math.PI / 180;
-      lng = { sin: Math.sin(radians), cos: Math.cos(radians) };
+      lng = {
+        sin: Math.sin(radians),
+        cos: Math.cos(radians),
+      };
       lngByX.set(localX, lng);
     }
     let lat = latByY.get(localY);
     if (lat === undefined) {
       const radians = pole
-        ? localY === -32768 ? Math.PI / 2 : -Math.PI / 2
+        ? localY === -32768
+          ? Math.PI / 2
+          : -Math.PI / 2
         : latFromMercatorY(tileLocalToMercatorFraction(tileID, localX, localY).y) * Math.PI / 180;
       const sin = Math.sin(radians);
       lat = {
@@ -247,8 +266,12 @@ export function* iterateExtrusionBucketPrimitives(
   const maxVertex = ranges.reduce((max, range) => Math.max(max, range.end), 0);
   const rangeByVertex = new Int32Array(maxVertex);
   rangeByVertex.fill(-1);
-  const canonical = 'canonical' in tileID ? tileID.canonical : tileID;
-  const subdivision = mode === undefined ? 1 : surfaceGranularity('extrusion', canonical.z, mode);
+  const canonical = 'canonical' in tileID
+    ? tileID.canonical
+    : tileID;
+  const subdivision = mode === undefined
+    ? 1
+    : surfaceGranularity('extrusion', canonical.z, mode);
   const writeEcef = createTileEcefWriter(tileID);
   for (let rangeIndex = 0; rangeIndex < ranges.length; rangeIndex++) {
     const range = ranges[rangeIndex];
@@ -288,7 +311,9 @@ export function* iterateExtrusionBucketPrimitives(
     const style = extrusionStyleForFeature(bucket, range.featureIndex, layerId, zoom);
     const heightValue = style.height;
     const baseValue = style.base;
-    const writeColor = lighting && output === 'surface' ? createVertexColorWriter(style, lighting) : undefined;
+    const writeColor = lighting && output === 'surface'
+      ? createVertexColorWriter(style, lighting)
+      : undefined;
     let primitivePositions: Float64Array;
     let primitiveTilePositions: Float64Array | undefined;
     let primitiveTriangles: Uint32Array;
@@ -298,7 +323,9 @@ export function* iterateExtrusionBucketPrimitives(
     let primitiveEdgeDistances: Float32Array | undefined;
     if (subdivision > 1) {
       const localPoints: Array<[number, number]> = [];
-      const sourceColors = writeColor ? new Uint8Array(vertexCount * 4) : undefined;
+      const sourceColors = writeColor
+        ? new Uint8Array(vertexCount * 4)
+        : undefined;
       for (let i = 0; i < vertexCount; i++) {
         const sourceOffset = (range.start + i) * 6;
         localPoints.push([int16[sourceOffset], int16[sourceOffset + 1]]);
@@ -319,17 +346,29 @@ export function* iterateExtrusionBucketPrimitives(
       });
       const subdividedVertexCount = subdivided.vertices.length;
       primitivePositions = new Float64Array(subdividedVertexCount * 3);
-      primitiveTilePositions = output === 'surface' ? new Float64Array(subdividedVertexCount * 2) : undefined;
-      primitiveColors = writeColor ? new Uint8Array(subdividedVertexCount * 4) : undefined;
+      primitiveTilePositions = output === 'surface'
+        ? new Float64Array(subdividedVertexCount * 2)
+        : undefined;
+      primitiveColors = writeColor
+        ? new Uint8Array(subdividedVertexCount * 4)
+        : undefined;
       primitiveNormals = new Float32Array(subdividedVertexCount * 3);
       primitiveTopWeights = new Float32Array(subdividedVertexCount);
-      primitiveEdgeDistances = output === 'surface' ? new Float32Array(subdividedVertexCount) : undefined;
+      primitiveEdgeDistances = output === 'surface'
+        ? new Float32Array(subdividedVertexCount)
+        : undefined;
       primitiveTriangles = new Uint32Array(subdivided.indices);
       for (let i = 0; i < subdividedVertexCount; i++) {
         const vertex = subdivided.vertices[i];
-        const firstHeight = (int16[(range.start + vertex.sourceIndices[0]) * 6 + 2] & 1) === 1 ? heightValue : baseValue;
-        const secondHeight = (int16[(range.start + vertex.sourceIndices[1]) * 6 + 2] & 1) === 1 ? heightValue : baseValue;
-        const thirdHeight = (int16[(range.start + vertex.sourceIndices[2]) * 6 + 2] & 1) === 1 ? heightValue : baseValue;
+        const firstHeight = (int16[(range.start + vertex.sourceIndices[0]) * 6 + 2] & 1) === 1
+          ? heightValue
+          : baseValue;
+        const secondHeight = (int16[(range.start + vertex.sourceIndices[1]) * 6 + 2] & 1) === 1
+          ? heightValue
+          : baseValue;
+        const thirdHeight = (int16[(range.start + vertex.sourceIndices[2]) * 6 + 2] & 1) === 1
+          ? heightValue
+          : baseValue;
         const z = firstHeight * vertex.weights[0]
           + secondHeight * vertex.weights[1]
           + thirdHeight * vertex.weights[2];
@@ -375,18 +414,26 @@ export function* iterateExtrusionBucketPrimitives(
     }
     else {
       primitivePositions = new Float64Array(vertexCount * 3);
-      primitiveTilePositions = output === 'surface' ? new Float64Array(vertexCount * 2) : undefined;
-      primitiveColors = writeColor ? new Uint8Array(vertexCount * 4) : undefined;
+      primitiveTilePositions = output === 'surface'
+        ? new Float64Array(vertexCount * 2)
+        : undefined;
+      primitiveColors = writeColor
+        ? new Uint8Array(vertexCount * 4)
+        : undefined;
       primitiveNormals = new Float32Array(vertexCount * 3);
       primitiveTopWeights = new Float32Array(vertexCount);
-      primitiveEdgeDistances = output === 'surface' ? new Float32Array(vertexCount) : undefined;
+      primitiveEdgeDistances = output === 'surface'
+        ? new Float32Array(vertexCount)
+        : undefined;
       primitiveTriangles = new Uint32Array(triangleValues);
       for (let i = 0; i < vertexCount; i++) {
         const sourceOffset = (range.start + i) * 6;
         const x = int16[sourceOffset];
         const y = int16[sourceOffset + 1];
         const a0 = int16[sourceOffset + 2];
-        writeEcef(primitivePositions, i * 3, x, y, (a0 & 1) === 1 ? heightValue : baseValue);
+        writeEcef(primitivePositions, i * 3, x, y, (a0 & 1) === 1
+          ? heightValue
+          : baseValue);
         if (primitiveNormals && primitiveTopWeights) {
           primitiveNormals[i * 3] = Math.floor(a0 / 2);
           primitiveNormals[i * 3 + 1] = int16[sourceOffset + 3];

@@ -103,7 +103,7 @@ export const MessageType = {
   getResource: 'GR',
 } as const;
 
-export type MessageType = typeof MessageType[keyof typeof MessageType];
+export type MessageTypeValue = typeof MessageType[keyof typeof MessageType];
 
 /**
  * This is basically a mapping between all the calls that are made to and from the workers.
@@ -131,7 +131,7 @@ export interface RequestResponseMessageMap {
 /**
  * The message to be sent by the channel
  */
-export interface WorkerMessage<T extends MessageType> {
+export interface WorkerMessage<T extends MessageTypeValue> {
   type: T;
   data: RequestResponseMessageMap[T][0];
   targetMapId?: string | number;

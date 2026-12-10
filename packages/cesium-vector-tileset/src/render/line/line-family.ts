@@ -53,7 +53,11 @@ export function updateLineUniforms(uniforms: LinePaintUniforms, bucket: LineBuck
   // camera, style/global-state mutations and every active transition step.
   // evaluationId increments even when those evaluated inputs did not change.
   if (!cached || cached.paint !== layer.paint || cached.zoom !== zoom) {
-    cached = { paint: layer.paint, zoom, style: lineStyleForFeature(bucket, featureIndex, layerId, zoom) };
+    cached = {
+      paint: layer.paint,
+      zoom,
+      style: lineStyleForFeature(bucket, featureIndex, layerId, zoom),
+    };
     uniformLineStyles.set(layer, cached);
   }
   if (appliedUniformStyles.get(uniforms) === cached.style)
@@ -206,7 +210,14 @@ export class LineFamilyChunk {
       const uniforms = linePaintUniforms(clip, 1, CesiumColor.WHITE, zoom);
       registerDrawBatch(owner, { layerId: layer.layerId, tileId, kind: 'line' });
       registerLinePaint(owner, uniforms);
-      const paint: LayerPaint = { layer, uniforms, owner, pickIds: [], committedInstances: layer.instancePaint, committedPaint: layer.instanceCameraPaint };
+      const paint: LayerPaint = {
+        layer,
+        uniforms,
+        owner,
+        pickIds: [],
+        committedInstances: layer.instancePaint,
+        committedPaint: layer.instanceCameraPaint,
+      };
       return paint;
     });
     for (const paint of this._layers) {
@@ -251,7 +262,9 @@ export class LineFamilyChunk {
         const paint = this._layers[index];
         if (paint.owner.show === false)
           continue;
-        const entry = clones[index - 1] ?? { replay: new DrawCommandReplay(original) };
+        const entry = clones[index - 1] ?? {
+          replay: new DrawCommandReplay(original),
+        };
         const clone = entry.replay.update(original);
         if (entry.baseUniformMap !== original.uniformMap) {
           entry.baseUniformMap = original.uniformMap;
@@ -430,8 +443,12 @@ export class LineFamilyChunk {
    * @internal
    */
   private _instancePaint(paint: LayerPaint): ReadonlyMap<number, LineFeatureStyle> {
-    if (paint.heldInstances)
-      return new Map([...paint.heldInstances].map(([index, evaluate]) => [index, evaluate(this._zoom)]));
+    if (paint.heldInstances) {
+      return new Map([...paint.heldInstances].map(([index, evaluate]) => [
+        index,
+        evaluate(this._zoom),
+      ]));
+    }
     const styles = new Map<number, LineFeatureStyle>();
     for (const { featureIndex } of this._ids) {
       if (!styles.has(featureIndex))
@@ -469,7 +486,9 @@ export class LineFamilyChunk {
     paint.uniforms.width = 1;
     Cartesian3.clone(Cartesian3.ZERO, paint.uniforms.shape);
     CesiumColor.clone(CesiumColor.WHITE, paint.uniforms.color);
-    const styles = paint.heldInstances ? this._instancePaint(paint) : committed ?? this._instancePaint(paint);
+    const styles = paint.heldInstances
+      ? this._instancePaint(paint)
+      : committed ?? this._instancePaint(paint);
     for (let index = 0; index < this._ids.length; index++) {
       const featureIndex = this._ids[index].featureIndex;
       const style = styles.get(featureIndex)!;

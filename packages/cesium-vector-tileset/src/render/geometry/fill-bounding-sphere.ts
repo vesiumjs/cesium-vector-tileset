@@ -11,7 +11,10 @@ export function* fillBoundingSphere(polygons: readonly { positions: Float64Array
   const maximum = new Cartesian3(-Infinity, -Infinity, -Infinity);
   const point = new Cartesian3();
   const decoded = new Cartesian3();
-  const encoded: EncodedPosition = { high: new Cartesian3(), low: new Cartesian3() };
+  const encoded: EncodedPosition = {
+    high: new Cartesian3(),
+    low: new Cartesian3(),
+  };
   let maximumErrorSquared = 0;
   let vertices = 0;
   for (const { positions } of polygons) {

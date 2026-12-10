@@ -18,25 +18,49 @@ test('published MLT UINT64 ID survives decoding, picking and feature-state paint
       tileRequests.push(url);
       return route.fulfill({ body: tile, contentType: 'application/octet-stream' });
     }
-    return route.fulfill({ json: {
-      version: 8,
-      sources: { points: {
-        type: 'vector',
-        encoding: 'mlt',
-        tiles: [`${renderUrl}/mlt-fixture/{z}/{x}/{y}.mlt`],
-        maxzoom: 22,
-      } },
-      layers: [{
-        'id': 'points',
-        'type': 'circle',
-        'source': 'points',
-        'source-layer': 'layer1',
-        'paint': {
-          'circle-radius': 24,
-          'circle-color': ['case', ['boolean', ['feature-state', 'selected'], false], '#00ff00', ['case', ['==', ['id'], '9007199254740993'], '#0000ff', '#ff0000']],
+    return route.fulfill({
+      json: {
+        version: 8,
+        sources: {
+          points: {
+            type: 'vector',
+            encoding: 'mlt',
+            tiles: [`${renderUrl}/mlt-fixture/{z}/{x}/{y}.mlt`],
+            maxzoom: 22,
+          },
         },
-      }],
-    } });
+        layers: [
+          {
+            'id': 'points',
+            'type': 'circle',
+            'source': 'points',
+            'source-layer': 'layer1',
+            'paint': {
+              'circle-radius': 24,
+              'circle-color': [
+                'case',
+                [
+                  'boolean',
+                  ['feature-state', 'selected'],
+                  false,
+                ],
+                '#00ff00',
+                [
+                  'case',
+                  [
+                    '==',
+                    ['id'],
+                    '9007199254740993',
+                  ],
+                  '#0000ff',
+                  '#ff0000',
+                ],
+              ],
+            },
+          },
+        ],
+      },
+    });
   });
   const query = new URLSearchParams({
     style: `${renderUrl}/mlt-fixture/style.json`,
@@ -78,19 +102,24 @@ test('published MLT UINT64 ID survives decoding, picking and feature-state paint
       .sort((a, b) => Math.hypot(a.x - width / 2, a.y - height / 2) - Math.hypot(b.x - width / 2, b.y - height / 2))[0];
   }, coordinates);
   assert.ok(point, 'no decoded point projected into the viewport');
-  await testInfo.attach('mlt-projection', { body: JSON.stringify({ tiles, coordinates, point }), contentType: 'application/json' });
+  await testInfo.attach('mlt-projection', {
+    body: JSON.stringify({ tiles, coordinates, point }),
+    contentType: 'application/json',
+  });
 
   const pixel = () => page.evaluate(point => new Promise<number[]>((resolve) => {
     const { viewer } = window.renderValidation;
     const remove = viewer.scene.postRender.addEventListener(() => {
       remove();
       const { canvas } = viewer;
-      resolve([...viewer.scene.context.readPixels({
-        x: Math.floor(point.x * canvas.width / canvas.clientWidth),
-        y: canvas.height - 1 - Math.floor(point.y * canvas.height / canvas.clientHeight),
-        width: 1,
-        height: 1,
-      })]);
+      resolve([
+        ...viewer.scene.context.readPixels({
+          x: Math.floor(point.x * canvas.width / canvas.clientWidth),
+          y: canvas.height - 1 - Math.floor(point.y * canvas.height / canvas.clientHeight),
+          width: 1,
+          height: 1,
+        }),
+      ]);
     });
     viewer.scene.requestRender();
   }), point);
@@ -107,9 +136,17 @@ test('published MLT UINT64 ID survives decoding, picking and feature-state paint
     const pickedFeature = index.features?.getFeature('layer1', object.featureIndex);
     if (!pickedFeature)
       throw new Error('The picked MLT feature must remain decoded');
-    return { feature: { layerId: object.layerId, properties: object.properties }, hasRawData: 'rawTileData' in index, id: object.featureId };
+    return {
+      feature: { layerId: object.layerId, properties: object.properties },
+      hasRawData: 'rawTileData' in index,
+      id: object.featureId,
+    };
   }, point);
-  assert.deepEqual(picked, { feature: { layerId: 'points', properties: {} }, hasRawData: false, id: '9007199254740993' });
+  assert.deepEqual(picked, {
+    feature: { layerId: 'points', properties: {} },
+    hasRawData: false,
+    id: '9007199254740993',
+  });
 
   const requestsBeforeState = tileRequests.length;
   await page.evaluate(() => {

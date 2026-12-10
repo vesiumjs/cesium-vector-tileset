@@ -17,7 +17,12 @@ export interface RenderTransitionFlags {
   rasterLayerIds: ReadonlySet<string>;
 }
 
-const VECTOR_LAYER_TYPES = new Set(['fill', 'fill-extrusion', 'line', 'circle']);
+const VECTOR_LAYER_TYPES = new Set([
+  'fill',
+  'fill-extrusion',
+  'line',
+  'circle',
+]);
 const EMPTY_LAYER_IDS: ReadonlySet<string> = new Set();
 
 /**

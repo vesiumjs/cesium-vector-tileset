@@ -42,7 +42,11 @@ export const validateStyle = validateStyleMin as ValidateStyle;
 const canvasStyleSpec = {
   ...styleSpec,
   source_canvas: {
-    type: { type: 'enum', values: ['canvas'], required: true },
+    type: {
+      type: 'enum',
+      values: ['canvas'],
+      required: true,
+    },
     coordinates: styleSpec.source_image.coordinates,
     canvas: { type: '*', required: true },
     animate: { type: 'boolean' },
@@ -64,7 +68,9 @@ export function validateCanvasSource(options: ValidatorOptions): readonly Valida
   const canvas = (options.value as Record<string, unknown>).canvas;
   if (canvas !== undefined && typeof canvas !== 'string'
     && !(typeof HTMLCanvasElement !== 'undefined' && canvas instanceof HTMLCanvasElement)) {
-    errors.push(new ValidationError(key ? `${key}.canvas` : 'canvas', canvas, 'string or HTMLCanvasElement expected'));
+    errors.push(new ValidationError(key
+      ? `${key}.canvas`
+      : 'canvas', canvas, 'string or HTMLCanvasElement expected'));
   }
   return errors;
 }
@@ -86,7 +92,12 @@ export function validateStyleAndEmit(emitter: Evented, style: StyleSpecification
   const errors = validateStyle(style).filter(error => error.identifier !== 'source.canvas');
   for (const [id, source] of Object.entries(style.sources ?? {})) {
     if (source.type === 'canvas') {
-      errors.push(...validateCanvasSource({ value: source, key: `sources.${id}`, style, styleSpec }));
+      errors.push(...validateCanvasSource({
+        value: source,
+        key: `sources.${id}`,
+        style,
+        styleSpec,
+      }));
     }
   }
   if (!errors.some(error => error.severity !== 'warning')) {

@@ -172,7 +172,9 @@ export async function arrayBufferToImageBitmap(data: ArrayBuffer): Promise<Image
   if (data.byteLength === 0) {
     return createImageBitmap(new ImageData(1, 1));
   }
-  const blob: Blob = new Blob([new Uint8Array(data)], { type: 'image/png' });
+  const blob: Blob = new Blob([
+    new Uint8Array(data),
+  ], { type: 'image/png' });
   try {
     return createImageBitmap(blob);
   }
@@ -202,7 +204,11 @@ export function arrayBufferToImage(data: ArrayBuffer): Promise<HTMLImageElement>
       img.onload = null;
     };
     img.onerror = () => reject(new Error('Could not load image. Please make sure to use a supported image type such as PNG or JPEG. Note that SVGs are not supported.'));
-    const blob: Blob = new Blob([new Uint8Array(data)], { type: 'image/png' });
-    img.src = data.byteLength ? URL.createObjectURL(blob) : transparentPngUrl;
+    const blob: Blob = new Blob([
+      new Uint8Array(data),
+    ], { type: 'image/png' });
+    img.src = data.byteLength
+      ? URL.createObjectURL(blob)
+      : transparentPngUrl;
   });
 }

@@ -8,7 +8,9 @@ import type { Geometry } from 'cesium';
  */
 function viewByteLength(view: unknown): number {
   const byteLength = (view as { byteLength?: unknown } | undefined)?.byteLength;
-  return typeof byteLength === 'number' ? byteLength : 0;
+  return typeof byteLength === 'number'
+    ? byteLength
+    : 0;
 }
 
 /**

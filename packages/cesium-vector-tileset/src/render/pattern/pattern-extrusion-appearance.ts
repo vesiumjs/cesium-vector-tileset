@@ -90,7 +90,9 @@ export class PatternExtrusionAppearance extends ExtrusionAppearance<PatternExtru
       flat: true,
       closed: false,
       translucent: true,
-      renderState: { cull: { enabled: true, face: CullFace.BACK } },
+      renderState: {
+        cull: { enabled: true, face: CullFace.BACK },
+      },
       vertexShaderSource: VERTEX_SHADER,
       fragmentShaderSource: FRAGMENT_SHADER,
     });
@@ -131,7 +133,9 @@ export class PatternExtrusionAppearance extends ExtrusionAppearance<PatternExtru
       position: [position.x, position.y, position.z],
       color: { red: color.x, green: color.y, blue: color.z },
       intensity: uniforms.u_extrusionLightIntensity,
-      ...(uniforms.u_extrusionLightViewport ? { viewportRotation: uniforms.u_extrusionLightRotation } : {}),
+      ...(uniforms.u_extrusionLightViewport
+        ? { viewportRotation: uniforms.u_extrusionLightRotation }
+        : {}),
     };
   }
 }

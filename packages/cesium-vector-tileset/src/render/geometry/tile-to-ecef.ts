@@ -16,8 +16,12 @@ export function tileLocalToMercatorFraction(
   localX: number,
   localY: number,
 ): { x: number; y: number } {
-  const canonical = 'canonical' in tileID ? tileID.canonical : tileID;
-  const wrap = 'wrap' in tileID ? tileID.wrap ?? 0 : 0;
+  const canonical = 'canonical' in tileID
+    ? tileID.canonical
+    : tileID;
+  const wrap = 'wrap' in tileID
+    ? tileID.wrap ?? 0
+    : 0;
   const worldSize = 2 ** canonical.z;
   // A bucket is built from the canonical tile, but a Cesium scene can display
   // an unwrapped world copy. Keep the wrap in the mercator coordinate instead

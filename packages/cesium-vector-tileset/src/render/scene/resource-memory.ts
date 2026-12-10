@@ -20,7 +20,9 @@ const componentBytes = (ComponentDatatype as unknown as { getSizeInBytes: (datat
 export function rememberPrimitiveBytes(owner: object): void {
   if (!(owner instanceof Primitive) || primitiveBytes.has(owner))
     return;
-  const instances = Array.isArray(owner.geometryInstances) ? owner.geometryInstances : [owner.geometryInstances];
+  const instances = Array.isArray(owner.geometryInstances)
+    ? owner.geometryInstances
+    : [owner.geometryInstances];
   let bytes = 0;
   for (const instance of instances) {
     if (!instance)
@@ -53,7 +55,9 @@ export function sharePrimitiveBytes(wrapper: object, primitive: Primitive, addit
 
 /** A replay wrapper delegates readiness and allocation to this physical owner. */
 export function primitiveResourceOwner(owner: object): Primitive | undefined {
-  return sharedPrimitives.get(owner)?.primitive ?? (owner instanceof Primitive ? owner : undefined);
+  return sharedPrimitives.get(owner)?.primitive ?? (owner instanceof Primitive
+    ? owner
+    : undefined);
 }
 
 /**
@@ -120,7 +124,9 @@ export function collectionGpuBytes(collection: object, owners = new Set<object>(
   }
   if (collection instanceof BufferPolygonCollection) {
     const positionBytes = 3 * componentBytes(collection.positionDatatype);
-    const indexBytes = collection.vertexCountMax >= 65536 ? 4 : 2;
+    const indexBytes = collection.vertexCountMax >= 65536
+      ? 4
+      : 2;
     return collection.vertexCountMax * (positionBytes + 16) + collection.triangleCountMax * 3 * indexBytes;
   }
   if (collection instanceof BufferPointCollection) {

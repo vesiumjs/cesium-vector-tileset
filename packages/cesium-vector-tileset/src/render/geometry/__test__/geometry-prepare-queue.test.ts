@@ -5,11 +5,19 @@ import { GeometryPrepareQueue } from '../geometry-prepare-queue';
 const limit = 512 * 1024;
 
 function request(id: number): GeometryPrepareRequest {
-  return { parameters: { id }, geometries: [], layout: 'native', scene3DOnly: true, maximumTextureSize: 1024 };
+  return {
+    parameters: { id },
+    geometries: [],
+    layout: 'native',
+    scene3DOnly: true,
+    maximumTextureSize: 1024,
+  };
 }
 
 function result(id: number): GeometryPrepareResult {
-  return { combined: { id } };
+  return {
+    combined: { id },
+  };
 }
 
 function harness(onFailure?: (error: unknown) => void) {
@@ -22,15 +30,25 @@ function harness(onFailure?: (error: unknown) => void) {
   const dispatch = vi.fn((request: GeometryPrepareBatchRequest, transfers: ArrayBuffer[]) => new Promise<GeometryPrepareBatchResult>((resolve, reject) => {
     dispatched.push({ request, transfers, resolve, reject });
   }));
-  return { queue: new GeometryPrepareQueue(dispatch, onFailure), dispatch, dispatched };
+  return {
+    queue: new GeometryPrepareQueue(dispatch, onFailure),
+    dispatch,
+    dispatched,
+  };
 }
 
 function schedule(queue: GeometryPrepareQueue, id: number, bytes = 1, cancelled = () => false) {
-  return queue.schedule(request(id), [new ArrayBuffer(bytes)], cancelled);
+  return queue.schedule(request(id), [
+    new ArrayBuffer(bytes),
+  ], cancelled);
 }
 
 function success(ids: number[]): GeometryPrepareBatchResult {
-  return { results: ids.map(id => ({ result: result(id) })) };
+  return {
+    results: ids.map(id => ({
+      result: result(id),
+    })),
+  };
 }
 
 describe('geometry preparation queue', () => {
@@ -42,7 +60,11 @@ describe('geometry preparation queue', () => {
     const settled = Promise.allSettled([first, second]);
     await Promise.resolve();
     expect(dispatched).toHaveLength(2);
-    dispatched[0].resolve({ results: [{ result: {} }] } as GeometryPrepareBatchResult);
+    dispatched[0].resolve({
+      results: [
+        { result: {} },
+      ],
+    } as GeometryPrepareBatchResult);
     expect((await settled).map(entry => entry.status)).toEqual(['rejected', 'rejected']);
     expect(queue.hasCapacity).toBe(false);
     expect(onFailure).toHaveBeenCalledExactlyOnceWith(queue.error);
@@ -60,7 +82,10 @@ describe('geometry preparation queue', () => {
     expect(dispatch).not.toHaveBeenCalled();
     await Promise.resolve();
     expect(dispatch).toHaveBeenCalledTimes(1);
-    expect(dispatched[0].request.requests).toEqual([request(1), request(2)]);
+    expect(dispatched[0].request.requests).toEqual([
+      request(1),
+      request(2),
+    ]);
     expect(dispatched[0].transfers).toEqual([firstBuffer, secondBuffer]);
     expect(dispatched[0].transfers[0]).toBe(firstBuffer);
     dispatched[0].resolve(success([11, 22]));
@@ -94,7 +119,16 @@ describe('geometry preparation queue', () => {
     const failure = expect(first).rejects.toMatchObject({ name: 'RangeError', message: 'bad geometry', stack: 'worker stack' });
     const second = schedule(queue, 2);
     await Promise.resolve();
-    dispatched[0].resolve({ results: [{ error: { name: 'RangeError', message: 'bad geometry', stack: 'worker stack' } }, { result: result(2) }] });
+    dispatched[0].resolve({
+      results: [
+        {
+          error: { name: 'RangeError', message: 'bad geometry', stack: 'worker stack' },
+        },
+        {
+          result: result(2),
+        },
+      ],
+    });
     await failure;
     await expect(second).resolves.toEqual(result(2));
     expect(queue.error).toBeUndefined();
@@ -117,7 +151,9 @@ describe('geometry preparation queue', () => {
     cancelled = true;
     await failure;
     await expect(second).resolves.toEqual(result(2));
-    expect(received).toEqual([[kept]]);
+    expect(received).toEqual([
+      [kept],
+    ]);
     expect(discarded.byteLength).toBe(16);
     expect(kept.byteLength).toBe(0);
     expect(queue.hasCapacity).toBe(true);

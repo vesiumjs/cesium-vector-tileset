@@ -56,14 +56,27 @@ function getSizeData(
       let upper = lower;
       while (upper < zoomStops.length && zoomStops[upper] < tileZoom + 1) upper++;
       upper = Math.min(zoomStops.length - 1, upper);
-      return { kind: 'composite', minZoom: zoomStops[lower], maxZoom: zoomStops[upper], interpolationType };
+      return {
+        kind: 'composite',
+        minZoom: zoomStops[lower],
+        maxZoom: zoomStops[upper],
+        interpolationType,
+      };
     }
 
     const sizes = zoomStops.map(zoomStop => expression.evaluate(new EvaluationParameters(
-      zoomStop === -Infinity ? zoomStops[1] - 1 : zoomStop,
+      zoomStop === -Infinity
+        ? zoomStops[1] - 1
+        : zoomStop,
     )));
     const layoutSize = expression.evaluate(new EvaluationParameters(tileZoom + 1));
-    return { kind: 'camera', zoomStops, sizes, layoutSize, interpolationType };
+    return {
+      kind: 'camera',
+      zoomStops,
+      sizes,
+      layoutSize,
+      interpolationType,
+    };
   }
 }
 

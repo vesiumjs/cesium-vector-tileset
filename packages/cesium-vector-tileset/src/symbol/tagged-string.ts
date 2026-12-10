@@ -253,7 +253,9 @@ export class TaggedString {
     const leadingLength = leadingWhitespace ? leadingWhitespace[0].length : 0;
     // Require a preceding non-space character to avoid overlapping leading and trailing matches.
     const trailingWhitespace = this.text.match(/\S\s*$/);
-    const trailingLength = trailingWhitespace ? trailingWhitespace[0].length - 1 : 0;
+    const trailingLength = trailingWhitespace
+      ? trailingWhitespace[0].length - 1
+      : 0;
     this.text = this.text.substring(leadingLength, this.text.length - trailingLength);
     this.sectionIndex = this.sectionIndex.slice(leadingLength, this.sectionIndex.length - trailingLength);
   }

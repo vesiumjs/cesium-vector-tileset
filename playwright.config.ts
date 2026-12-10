@@ -10,14 +10,25 @@ export default defineConfig({
   workers: 1,
   timeout: 120_000,
   expect: { timeout: 15_000 },
-  reporter: [['list'], ['html', { open: 'never', outputFolder: './node_modules/.cache/playwright/report' }]],
+  reporter: [
+    ['list'],
+    [
+      'html',
+      { open: 'never', outputFolder: './node_modules/.cache/playwright/report' },
+    ],
+  ],
   use: {
     browserName: 'chromium',
     headless: true,
     viewport: { width: 1280, height: 720 },
     launchOptions: {
       args: hardware
-        ? ['--enable-gpu', '--use-angle=vulkan', '--enable-features=Vulkan', '--disable-vulkan-surface']
+        ? [
+            '--enable-gpu',
+            '--use-angle=vulkan',
+            '--enable-features=Vulkan',
+            '--disable-vulkan-surface',
+          ]
         : ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'],
     },
     screenshot: 'only-on-failure',

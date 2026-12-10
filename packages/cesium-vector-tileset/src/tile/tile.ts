@@ -38,16 +38,16 @@ export type TileState = 'loading' | 'loaded' | 'reloading' | 'unloaded' | 'error
  * @internal
  */
 interface CrossFadeArgs {
-  fadingRole: FadingRoles;
-  fadingDirection: FadingDirections;
+  fadingRole: FadingRole;
+  fadingDirection: FadingDirection;
   fadingParentID?: OverscaledTileID;
   fadeEndTime: number;
 }
 
 export const FadingRoles = { Base: 0, Parent: 1 } as const;
-export type FadingRoles = typeof FadingRoles[keyof typeof FadingRoles];
+export type FadingRole = typeof FadingRoles[keyof typeof FadingRoles];
 export const FadingDirections = { Departing: 0, Incoming: 1 } as const;
-export type FadingDirections = typeof FadingDirections[keyof typeof FadingDirections];
+export type FadingDirection = typeof FadingDirections[keyof typeof FadingDirections];
 
 /**
  * A tile object is the combination of a Coordinate, which defines
@@ -93,8 +93,8 @@ export class Tile {
   expirationTime?: number;
   expiredRequestCount: number;
   state: TileState;
-  fadingRole?: FadingRoles;
-  fadingDirection?: FadingDirections;
+  fadingRole?: FadingRole;
+  fadingDirection?: FadingDirection;
   fadingParentID?: OverscaledTileID;
   selfFading = false;
   timeAdded: number = 0;

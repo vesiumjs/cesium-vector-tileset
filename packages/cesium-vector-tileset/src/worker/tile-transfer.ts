@@ -47,7 +47,9 @@ export function createTileTransferRegistry(): TransferRegistry {
       }
       else {
         const overload = input.overload;
-        const selected = typeof overload === 'number' ? definition.overloads[overload] : undefined;
+        const selected = typeof overload === 'number'
+          ? definition.overloads[overload]
+          : undefined;
         if (!selected)
           throw new Error(`Invalid overload for expression ${expression.name}`);
         expression._evaluate = selected[1];

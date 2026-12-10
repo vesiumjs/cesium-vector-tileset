@@ -6,16 +6,28 @@ type TileID = CanonicalTileID | OverscaledTileID;
 
 /** Parent UV subrect in Native's bottom-up texture coordinates. */
 export function rasterParentTransform(child: TileID, parent: TileID): { scale: number; offset: Cartesian2 } | undefined {
-  const c = 'canonical' in child ? child.canonical : child;
-  const p = 'canonical' in parent ? parent.canonical : parent;
-  if (('wrap' in child ? child.wrap : 0) !== ('wrap' in parent ? parent.wrap : 0) || c.z <= p.z)
+  const c = 'canonical' in child
+    ? child.canonical
+    : child;
+  const p = 'canonical' in parent
+    ? parent.canonical
+    : parent;
+  if (('wrap' in child
+    ? child.wrap
+    : 0) !== ('wrap' in parent
+    ? parent.wrap
+    : 0) || c.z <= p.z) {
     return undefined;
+  }
   const scale = 2 ** (p.z - c.z);
   const x = c.x * scale - p.x;
   const y = c.y * scale - p.y;
   if (x < 0 || y < 0 || x + scale > 1 || y + scale > 1)
     return undefined;
-  return { scale, offset: new Cartesian2(x, 1 - y - scale) };
+  return {
+    scale,
+    offset: new Cartesian2(x, 1 - y - scale),
+  };
 }
 
 /** Exact dyadic footprints of scene-ready fading bases; independent of image alpha. */
@@ -46,7 +58,13 @@ export class RasterCoverage {
       for (let row = y; row < y + length; row++)
         data.fill(255, row * size + x, row * size + x + length);
     }
-    this.source = { type: 'bytes', data, width: size, height: size, pixelFormat: PixelFormat.RED };
+    this.source = {
+      type: 'bytes',
+      data,
+      width: size,
+      height: size,
+      pixelFormat: PixelFormat.RED,
+    };
     return true;
   }
 }

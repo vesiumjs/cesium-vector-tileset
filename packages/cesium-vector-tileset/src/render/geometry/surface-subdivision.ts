@@ -37,12 +37,18 @@ export function surfaceGranularity(
   if (mode !== SCENE3D && mode !== MORPHING) {
     return 1;
   }
-  const base = kind === 'line' ? 512 : 128;
-  const safeZoom = Math.max(0, Math.floor(Number.isFinite(zoom) ? zoom : 0));
+  const base = kind === 'line'
+    ? 512
+    : 128;
+  const safeZoom = Math.max(0, Math.floor(Number.isFinite(zoom)
+    ? zoom
+    : 0));
   // At z14 a whole equatorial tile's diagonal sags only 0.24 m below the
   // ellipsoid; fills already sit at least 1 m above it. Split coarser fills
   // so their long ECEF chords do not sink into the globe.
-  const minimum = kind === 'fill' && safeZoom < 14 ? 2 : 0;
+  const minimum = kind === 'fill' && safeZoom < 14
+    ? 2
+    : 0;
   return Math.max(Math.floor(base / (2 ** safeZoom)), minimum, 1);
 }
 
@@ -75,7 +81,9 @@ function clipPolygon(
   const result: SubdividedVertex[] = [];
   const inside = (point: SubdividedVertex): boolean => {
     const difference = value(point) - boundary;
-    return keepGreater ? difference >= -1e-9 : difference <= 1e-9;
+    return keepGreater
+      ? difference >= -1e-9
+      : difference <= 1e-9;
   };
 
   let previous = polygon[polygon.length - 1];
@@ -225,7 +233,9 @@ function subdivideDegenerateTriangle(
   const edge = edges.reduce((longest, candidate) => {
     const currentLength = Math.hypot(candidate[1].x - candidate[0].x, candidate[1].y - candidate[0].y);
     const longestLength = Math.hypot(longest[1].x - longest[0].x, longest[1].y - longest[0].y);
-    return currentLength > longestLength ? candidate : longest;
+    return currentLength > longestLength
+      ? candidate
+      : longest;
   });
   const dx = edge[1].x - edge[0].x;
   const dy = edge[1].y - edge[0].y;
@@ -236,7 +246,10 @@ function subdivideDegenerateTriangle(
   const cuts = [0, 1];
   if (granularity >= 2) {
     const cellSize = EXTENT / granularity;
-    for (const [start, end] of [[edge[0].x, edge[1].x], [edge[0].y, edge[1].y]]) {
+    for (const [start, end] of [
+      [edge[0].x, edge[1].x],
+      [edge[0].y, edge[1].y],
+    ]) {
       const minimum = Math.min(start, end);
       const maximum = Math.max(start, end);
       for (let cell = Math.floor(minimum / cellSize) + 1; cell * cellSize < maximum; cell++)
@@ -296,7 +309,9 @@ export function subdivideTriangles(
   const clipToTile = options.clipToTile ?? false;
   const vertices: SubdividedVertex[] = [];
   const indices: number[] = [];
-  const dictionary = shareVertices ? new Map<string, number>() : undefined;
+  const dictionary = shareVertices
+    ? new Map<string, number>()
+    : undefined;
   const cellSize = EXTENT / Math.max(1, granularity);
 
   const addVertex = (point: SubdividedVertex): number => {
@@ -329,11 +344,28 @@ export function subdivideTriangles(
 
     const normalizePoleCoordinate = (value: number): number => value === NORTH_POLE_Y
       ? NORTH_POLE_Y + 1
-      : value === SOUTH_POLE_Y ? SOUTH_POLE_Y - 1 : value;
+      : value === SOUTH_POLE_Y
+        ? SOUTH_POLE_Y - 1
+        : value;
     const source: [SubdividedVertex, SubdividedVertex, SubdividedVertex] = [
-      { x: a[0], y: normalizePoleCoordinate(a[1]), weights: [1, 0, 0], sourceIndices: [aIndex, bIndex, cIndex] },
-      { x: b[0], y: normalizePoleCoordinate(b[1]), weights: [0, 1, 0], sourceIndices: [aIndex, bIndex, cIndex] },
-      { x: c[0], y: normalizePoleCoordinate(c[1]), weights: [0, 0, 1], sourceIndices: [aIndex, bIndex, cIndex] },
+      {
+        x: a[0],
+        y: normalizePoleCoordinate(a[1]),
+        weights: [1, 0, 0],
+        sourceIndices: [aIndex, bIndex, cIndex],
+      },
+      {
+        x: b[0],
+        y: normalizePoleCoordinate(b[1]),
+        weights: [0, 1, 0],
+        sourceIndices: [aIndex, bIndex, cIndex],
+      },
+      {
+        x: c[0],
+        y: normalizePoleCoordinate(c[1]),
+        weights: [0, 0, 1],
+        sourceIndices: [aIndex, bIndex, cIndex],
+      },
     ];
     const minX = Math.min(a[0], b[0], c[0]);
     const maxX = Math.max(a[0], b[0], c[0]);
@@ -354,14 +386,26 @@ export function subdivideTriangles(
     const cellXMax = Math.ceil(maxX / cellSize);
     const cellYMin = Math.floor(minY / cellSize);
     const cellYMax = Math.ceil(maxY / cellSize);
-    const xStart = clipToTile ? Math.max(0, cellXMin) : cellXMin;
+    const xStart = clipToTile
+      ? Math.max(0, cellXMin)
+      : cellXMin;
     const xEnd = granularity < 2
-      ? clipToTile ? 1 : cellXMin + 1
-      : clipToTile ? Math.min(granularity, cellXMax) : cellXMax;
-    const yStart = clipToTile ? Math.max(0, cellYMin) : cellYMin;
+      ? clipToTile
+        ? 1
+        : cellXMin + 1
+      : clipToTile
+        ? Math.min(granularity, cellXMax)
+        : cellXMax;
+    const yStart = clipToTile
+      ? Math.max(0, cellYMin)
+      : cellYMin;
     const yEnd = granularity < 2
-      ? clipToTile ? 1 : cellYMin + 1
-      : clipToTile ? Math.min(granularity, cellYMax) : cellYMax;
+      ? clipToTile
+        ? 1
+        : cellYMin + 1
+      : clipToTile
+        ? Math.min(granularity, cellYMax)
+        : cellYMax;
 
     for (let cellY = yStart; cellY < yEnd; cellY++) {
       for (let cellX = xStart; cellX < xEnd; cellX++) {
@@ -382,7 +426,9 @@ export function subdivideTriangles(
           continue;
         }
 
-        const polygon = signedArea(clipped) * sourceSign < 0 ? [...clipped].reverse() : clipped;
+        const polygon = signedArea(clipped) * sourceSign < 0
+          ? [...clipped].reverse()
+          : clipped;
         const first = addVertex(polygon[0]);
         for (let i = 1; i + 1 < polygon.length; i++) {
           indices.push(first, addVertex(polygon[i]), addVertex(polygon[i + 1]));
@@ -479,15 +525,23 @@ export function subdivideVertexLine(
   const last = linePoints[linePoints.length - 1];
   const addLastToFirstSegment = isRing && !samePoint(first, last);
   if (granularity < 2) {
-    return addLastToFirstSegment ? [...linePoints, first] : [...linePoints];
+    return addLastToFirstSegment
+      ? [...linePoints, first]
+      : [...linePoints];
   }
 
-  const result: TilePoint[] = [[first[0], first[1]]];
+  const result: TilePoint[] = [
+    [first[0], first[1]],
+  ];
   const totalPoints = linePoints.length;
-  const lastIndex = addLastToFirstSegment ? totalPoints : totalPoints - 1;
+  const lastIndex = addLastToFirstSegment
+    ? totalPoints
+    : totalPoints - 1;
   for (let pointIndex = 0; pointIndex < lastIndex; pointIndex++) {
     const point0 = linePoints[pointIndex];
-    const point1 = pointIndex < totalPoints - 1 ? linePoints[pointIndex + 1] : first;
+    const point1 = pointIndex < totalPoints - 1
+      ? linePoints[pointIndex + 1]
+      : first;
     visitSubdividedLineSegment(point0[0], point0[1], point1[0], point1[1], granularity, (x, y) => result.push([x, y]));
   }
   return result;
@@ -540,8 +594,12 @@ export function visitSubdividedLineSegment(
     const distanceBoundaryY = Math.abs(currentY - nextBoundaryY);
     const distanceEndX = Math.abs(currentX - endX);
     const distanceEndY = Math.abs(currentY - endY);
-    const realBoundaryX = nonZeroX ? distanceBoundaryX / absX : Infinity;
-    const realBoundaryY = nonZeroY ? distanceBoundaryY / absY : Infinity;
+    const realBoundaryX = nonZeroX
+      ? distanceBoundaryX / absX
+      : Infinity;
+    const realBoundaryY = nonZeroY
+      ? distanceBoundaryY / absY
+      : Infinity;
     if ((distanceEndX <= distanceBoundaryX || !nonZeroX)
       && (distanceEndY <= distanceBoundaryY || !nonZeroY)) {
       break;

@@ -365,7 +365,21 @@ function staticBounds(geometry: SymbolPrimitiveGeometry): SymbolBounds {
     lineOffset = Math.max(lineOffset, Math.abs(instance.line.lineOffsetY) / 24);
     sourceLineOffset = Math.max(sourceLineOffset, Math.abs(instance.line.lineOffsetY) * size / 24);
   }
-  const bounds = { sphere, mapPitch: geometry.mapPitch, viewportPerspective: geometry.viewportPerspective, sizePerspective: geometry.sizePerspective, viewportGroundAxes: geometry.pointMapRotation === 'viewport', text, offset, sourceOffset, minimum, pixels, lineOffset, sourceLineOffset, variable: geometry.variableBounds };
+  const bounds = {
+    sphere,
+    mapPitch: geometry.mapPitch,
+    viewportPerspective: geometry.viewportPerspective,
+    sizePerspective: geometry.sizePerspective,
+    viewportGroundAxes: geometry.pointMapRotation === 'viewport',
+    text,
+    offset,
+    sourceOffset,
+    minimum,
+    pixels,
+    lineOffset,
+    sourceLineOffset,
+    variable: geometry.variableBounds,
+  };
   boundsCache.set(geometry.offsets, bounds);
   return bounds;
 }
@@ -404,7 +418,11 @@ export function symbolGeometry(geometry: SymbolPrimitiveGeometry, indices: Uint3
   const symbolModes = new Float32Array(geometry.positions.length / 3 * 2);
   const sizes = new Float32Array(geometry.sizes.length * 4);
   for (let index = 0; index < geometry.positions.length / 3; index++) {
-    symbolModes[index * 2] = geometry.mapPitch ? (geometry.sizePerspective ? 2 : 4) : geometry.viewportPerspective ? (geometry.sizePerspective ? 1 : 3) : 0;
+    symbolModes[index * 2] = geometry.mapPitch
+      ? (geometry.sizePerspective ? 2 : 4)
+      : geometry.viewportPerspective
+        ? (geometry.sizePerspective ? 1 : 3)
+        : 0;
     symbolModes[index * 2 + 1] = -1;
     sizes[index * 4] = geometry.sizes[index];
     sizes[index * 4 + 1] = sizes[index * 4 + 2] = 1;
@@ -415,7 +433,9 @@ export function symbolGeometry(geometry: SymbolPrimitiveGeometry, indices: Uint3
   const sizeAnchors = new Float32Array(geometry.sizesMax.length * 4);
   for (let index = 0; index < geometry.sizesMax.length; index++) {
     sizeAnchors[index * 4] = geometry.sizesMax[index];
-    sizeAnchors[index * 4 + 3] = geometry.pointMapRotation === 'viewport' ? 1 : 0;
+    sizeAnchors[index * 4 + 3] = geometry.pointMapRotation === 'viewport'
+      ? 1
+      : 0;
   }
   for (const instance of geometry.instances) {
     if (!instance.line || (!geometry.viewportPerspective && !geometry.mapPitch))
@@ -661,9 +681,17 @@ export class SymbolGpuResources extends RuntimePrimitive {
       u_symbol_translation: () => this._halves[0].translationOffset,
       u_symbol_size: () => this._evaluatedSize.uSize,
       u_symbol_size_t: () => this._evaluatedSize.uSizeT,
-      u_symbol_size_kind: () => this._sizeData.kind === 'constant' || this._sizeData.kind === 'camera' ? 0 : 1,
+      u_symbol_size_kind: () => this._sizeData.kind === 'constant' || this._sizeData.kind === 'camera'
+        ? 0
+        : 1,
     };
-    for (const [index, property] of ['color', 'halo_color', 'opacity', 'halo_width', 'halo_blur'].entries())
+    for (const [index, property] of [
+      'color',
+      'halo_color',
+      'opacity',
+      'halo_width',
+      'halo_blur',
+    ].entries())
       this._paintUniforms[`u_symbol_${property}_t`] = () => factors?.[index] ?? 0;
     this._fadeInstanceIds = instances.map(instance => instance.id);
     for (const { half, vertexStart } of halves) {
@@ -739,10 +767,12 @@ export class SymbolGpuResources extends RuntimePrimitive {
       const attributes = this.getGeometryInstanceAttributes(id) as Record<string, unknown> | undefined;
       if (!attributes)
         return undefined;
-      targets.push({ set: (value) => {
-        if (!this.isDestroyed())
-          attributes[SYMBOL_FADE_ATTRIBUTE] = [value];
-      } });
+      targets.push({
+        set: (value) => {
+          if (!this.isDestroyed())
+            attributes[SYMBOL_FADE_ATTRIBUTE] = [value];
+        },
+      });
     }
     return targets;
   }
@@ -750,8 +780,11 @@ export class SymbolGpuResources extends RuntimePrimitive {
   private _syncVisibility(half: SymbolHalf): void {
     const visible = !half.opacity || half.opacity.geometry.opacities.some(opacity => opacity > 0);
     const previous = this._halfVisibility.get(half) ?? false;
-    if (visible !== previous)
-      this._visibleHalves += visible ? 1 : -1;
+    if (visible !== previous) {
+      this._visibleHalves += visible
+        ? 1
+        : -1;
+    }
     this._halfVisibility.set(half, visible);
   }
 
@@ -824,14 +857,28 @@ export class SymbolGpuResources extends RuntimePrimitive {
         const material = this.appearance.material.uniforms;
         const orthographic = material.u_symbol_orthographic === 1;
         const centerDistance = material.u_symbol_camera_distance as number;
-        const viewportRatio = orthographic ? 1 : 0.5 + 0.5 * centerDistance / distance;
-        const mapRatio = orthographic ? 1 : Math.min(4, 0.5 + 0.5 * distance / centerDistance);
+        const viewportRatio = orthographic
+          ? 1
+          : 0.5 + 0.5 * centerDistance / distance;
+        const mapRatio = orthographic
+          ? 1
+          : Math.min(4, 0.5 + 0.5 * distance / centerDistance);
         let padding = 0;
         const uniformSize = this._sizeData.kind === 'constant' || this._sizeData.kind === 'camera';
         for (const bounds of this._bounds) {
-          const sizeOffset = uniformSize ? bounds.offset * this._evaluatedSize.uSize / (bounds.text ? 24 : 1) : bounds.sourceOffset;
-          const lineOffset = uniformSize ? bounds.lineOffset * this._evaluatedSize.uSize : bounds.sourceLineOffset;
-          const ratio = bounds.sizePerspective ? bounds.mapPitch ? mapRatio : bounds.viewportPerspective ? Math.min(4, viewportRatio) : 1 : 1;
+          const sizeOffset = uniformSize
+            ? bounds.offset * this._evaluatedSize.uSize / (bounds.text ? 24 : 1)
+            : bounds.sourceOffset;
+          const lineOffset = uniformSize
+            ? bounds.lineOffset * this._evaluatedSize.uSize
+            : bounds.sourceLineOffset;
+          const ratio = bounds.sizePerspective
+            ? bounds.mapPitch
+              ? mapRatio
+              : bounds.viewportPerspective
+                ? Math.min(4, viewportRatio)
+                : 1
+            : 1;
           const reach = sizeOffset * ratio + bounds.minimum + bounds.pixels;
           const variable = bounds.variable;
           const variableOffset = variable
@@ -846,7 +893,9 @@ export class SymbolGpuResources extends RuntimePrimitive {
           const variableDistance = bounds.mapPitch
             ? Math.max(camera.frustum.near, distance - 2 * (base.radius + translationPadding))
             : distance;
-          const variableRatio = orthographic ? 1 : 0.5 + 0.5 * centerDistance / variableDistance;
+          const variableRatio = orthographic
+            ? 1
+            : 0.5 + 0.5 * centerDistance / variableDistance;
           const variableReach = variableOffset * variableRatio;
           const metres = bounds.mapPitch
             // Independently normalized inverse label axes can add, rather
@@ -860,7 +909,10 @@ export class SymbolGpuResources extends RuntimePrimitive {
         const original = command.uniformMap!;
         let uniforms = this._paintUniformMaps.get(original);
         if (!uniforms) {
-          uniforms = { ...original, ...this._paintUniforms };
+          uniforms = {
+            ...original,
+            ...this._paintUniforms,
+          };
           this._paintUniformMaps.set(original, uniforms);
           this._paintUniformMaps.set(uniforms, uniforms);
         }
@@ -926,12 +978,16 @@ function pickGeometries(half: SymbolHalf): Geometry[] {
       const { values, componentsPerAttribute } = attribute;
       const start = range.vertexStart * componentsPerAttribute;
       const end = start + range.vertexCount * componentsPerAttribute;
-      Object.assign(attributes, { [name]: new GeometryAttribute({
-        componentDatatype: attribute.componentDatatype,
-        componentsPerAttribute,
-        normalize: attribute.normalize,
-        values: Array.isArray(values) ? values.slice(start, end) : values.subarray(start, end),
-      }) });
+      Object.assign(attributes, {
+        [name]: new GeometryAttribute({
+          componentDatatype: attribute.componentDatatype,
+          componentsPerAttribute,
+          normalize: attribute.normalize,
+          values: Array.isArray(values)
+            ? values.slice(start, end)
+            : values.subarray(start, end),
+        }),
+      });
     }
     return new Geometry({
       attributes,
@@ -974,21 +1030,38 @@ export function mergeSymbolHalves(tileId: string, halves: readonly SymbolHalf[])
       byMaterial.set(half.material, groups);
     }
     const config = half.paint?.geometry.paint?.config;
-    const paintConfig = config?.hasCompositeProperties() ? config : undefined;
+    const paintConfig = config?.hasCompositeProperties()
+      ? config
+      : undefined;
     const sizeData = half.sizeData;
     const allowPicking = half.pickInstances !== undefined;
     let group = groups.find(candidate => candidate.paintConfig === paintConfig && candidate.sizeData === sizeData && candidate.allowPicking === allowPicking
       && candidate.translation.anchor === half.translation.anchor
       && Cartesian2.equals(candidate.translation.pixels, half.translation.pixels));
     if (!group) {
-      group = { instances: [], halves: [], vertexCount: 0, paintConfig, sizeData, translation: half.translation, allowPicking };
+      group = {
+        instances: [],
+        halves: [],
+        vertexCount: 0,
+        paintConfig,
+        sizeData,
+        translation: half.translation,
+        allowPicking,
+      };
       groups.push(group);
     }
-    const geometries = allowPicking ? pickGeometries(half) : [half.geometry];
+    const geometries = allowPicking
+      ? pickGeometries(half)
+      : [half.geometry];
     for (const [index, geometry] of geometries.entries()) {
       const instance = new GeometryInstance({
         geometry,
-        id: half.pickInstances?.[index].id ?? { type: 'symbol', tileId, layerId: half.layerId, part: half.part },
+        id: half.pickInstances?.[index].id ?? {
+          type: 'symbol',
+          tileId,
+          layerId: half.layerId,
+          part: half.part,
+        },
         attributes: {
           [SYMBOL_FADE_ATTRIBUTE]: new GeometryInstanceAttribute({
             componentDatatype: ComponentDatatype.FLOAT,
@@ -996,7 +1069,11 @@ export function mergeSymbolHalves(tileId: string, halves: readonly SymbolHalf[])
             value: [1],
           }),
           // Native drillPick hides and restores this individual instance.
-          ...(allowPicking ? { show: new ShowGeometryInstanceAttribute(true) } : {}),
+          ...(allowPicking
+            ? {
+                show: new ShowGeometryInstanceAttribute(true),
+              }
+            : {}),
         },
       });
       group.instances.push(instance);

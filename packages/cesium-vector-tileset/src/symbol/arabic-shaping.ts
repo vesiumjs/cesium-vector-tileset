@@ -27,13 +27,13 @@ const Form = {
   Initial: 2,
   Medial: 3,
 } as const;
-type Form = typeof Form[keyof typeof Form];
+type FormValue = typeof Form[keyof typeof Form];
 
 /** One character of the text, with the shape the joining rules gave it. */
 interface ShapedCharacter {
   codePoint: number;
   type: JoiningType;
-  form: Form | null;
+  form: FormValue | null;
 }
 
 /**
@@ -81,7 +81,7 @@ function joinsBackward(type: JoiningType): boolean {
  * stands alone or closes a word. A letter that never joins is left as it was written: it has one
  * shape, so naming it by a presentation form would say nothing the code point does not already say.
  */
-function formFor(type: JoiningType, joinedBefore: boolean, joinedAfter: boolean): Form | null {
+function formFor(type: JoiningType, joinedBefore: boolean, joinedAfter: boolean): FormValue | null {
   if (type === 'D') {
     if (joinedBefore && joinedAfter)
       return Form.Medial;
@@ -103,7 +103,11 @@ function toCharacters(text: string): ShapedCharacter[] {
   return [...text].map((character) => {
     // String iteration yields one nonempty Unicode code point at a time.
     const codePoint = character.codePointAt(0)!;
-    return { codePoint, type: joiningType(codePoint), form: null };
+    return {
+      codePoint,
+      type: joiningType(codePoint),
+      form: null,
+    };
   });
 }
 

@@ -53,8 +53,12 @@ export class ErrorEvent extends Event {
   error: Error;
 
   constructor(error: ErrorLike, data: unknown = {}) {
-    const properties = typeof data === 'object' && data !== null ? data : {};
-    const exception = error instanceof Error ? error : new Error(error.message);
+    const properties = typeof data === 'object' && data !== null
+      ? data
+      : {};
+    const exception = error instanceof Error
+      ? error
+      : new Error(error.message);
     super('error', { ...properties, error: exception });
     this.error = exception;
   }
@@ -153,7 +157,9 @@ export abstract class Evented<EventType extends { [K in keyof EventType]: Event 
 
       const parent = this._eventedParent;
       if (parent) {
-        const parentData = typeof this._eventedParentData === 'function' ? this._eventedParentData() : this._eventedParentData;
+        const parentData = typeof this._eventedParentData === 'function'
+          ? this._eventedParentData()
+          : this._eventedParentData;
         if (typeof parentData === 'object' && parentData !== null) {
           Object.assign(event, parentData);
         }

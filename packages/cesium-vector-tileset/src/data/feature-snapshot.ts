@@ -40,11 +40,15 @@ function findIndex(indices: Uint32Array, index: number): number {
     else
       end = middle;
   }
-  return start < indices.length && indices[start] === index ? start : -1;
+  return start < indices.length && indices[start] === index
+    ? start
+    : -1;
 }
 
 function scalarKey(value: Scalar): string {
-  return `${typeof value}:${Object.is(value, -0) ? '-0' : String(value)}`;
+  return `${typeof value}:${Object.is(value, -0)
+    ? '-0'
+    : String(value)}`;
 }
 
 function isScalar(value: unknown): value is Scalar {
@@ -69,7 +73,9 @@ export class FeatureSnapshot {
     const sorted = [...inputs].sort((left, right) =>
       left.sourceLayer < right.sourceLayer
         ? -1
-        : left.sourceLayer > right.sourceLayer ? 1 : left.index - right.index,
+        : left.sourceLayer > right.sourceLayer
+          ? 1
+          : left.index - right.index,
     );
 
     const encodeKey = (key: string): number => {
@@ -83,12 +89,16 @@ export class FeatureSnapshot {
     };
     const encodeValue = (value: unknown): number => {
       const scalar = isScalar(value);
-      const key = scalar ? scalarKey(value) : value;
+      const key = scalar
+        ? scalarKey(value)
+        : value;
       let index = valueIndices.get(key);
       if (index === undefined) {
         index = this.values.length;
         valueIndices.set(key, index);
-        this.values.push(scalar ? value : structuredClone(value));
+        this.values.push(scalar
+          ? value
+          : structuredClone(value));
       }
       return index;
     };
@@ -134,7 +144,13 @@ export class FeatureSnapshot {
       }
 
       this.sourceLayers.push(sourceLayer);
-      const layer: SnapshotLayer = { indices, offsets, entries: new Uint32Array(entries), types, ids };
+      const layer: SnapshotLayer = {
+        indices,
+        offsets,
+        entries: new Uint32Array(entries),
+        types,
+        ids,
+      };
       if (geometryIndices.length) {
         layer.geometry = {
           indices: new Uint32Array(geometryIndices),
@@ -161,7 +177,12 @@ export class FeatureSnapshot {
       const key = this.keys[layer.entries[entry]!]!;
       const valueIndex = layer.entries[entry + 1]!;
       const stored = this.values[valueIndex];
-      properties.push([key, isScalar(stored) ? stored : structuredClone(stored)]);
+      properties.push([
+        key,
+        isScalar(stored)
+          ? stored
+          : structuredClone(stored),
+      ]);
     }
     const feature: Feature = {
       id: layer.ids[position],
@@ -190,5 +211,7 @@ export class FeatureSnapshot {
 }
 
 export function registerFeatureSnapshotTransfers(registry: TransferRegistry): void {
-  registry.register('FeatureSnapshot', FeatureSnapshot, { shallow: ['values'] });
+  registry.register('FeatureSnapshot', FeatureSnapshot, {
+    shallow: ['values'],
+  });
 }

@@ -103,7 +103,11 @@ export function prepareGeometry(request: GeometryPrepareRequest, transfers: Arra
       transfers.push(lineBoundsCV.buffer as ArrayBuffer);
     }
   }
-  return { combined: primitivePipeline.packCombineGeometryResults(combined, transfers), linePositions, lineBoundsCV };
+  return {
+    combined: primitivePipeline.packCombineGeometryResults(combined, transfers),
+    linePositions,
+    lineBoundsCV,
+  };
 }
 
 /** Preserve owner order and isolate assembly failures within a Worker batch. */
@@ -119,8 +123,12 @@ export function prepareGeometryBatch(batch: GeometryPrepareBatchRequest, transfe
         return { result };
       }
       catch (error) {
-        const failure = error instanceof Error ? error : new Error(String(error));
-        return { error: { name: failure.name, message: failure.message, stack: failure.stack } };
+        const failure = error instanceof Error
+          ? error
+          : new Error(String(error));
+        return {
+          error: { name: failure.name, message: failure.message, stack: failure.stack },
+        };
       }
     }),
   };

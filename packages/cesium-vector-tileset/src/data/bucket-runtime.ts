@@ -219,12 +219,40 @@ export class SymbolBucket implements Bucket {
 
 /** Worker builder subclasses retain these wire identities through their runtime parent. */
 export function registerBucketTransfers(registry: TransferRegistry): void {
-  registry.register<CircleBucket & { availableImages?: string[] }>('CircleBucket', CircleBucket, { omit: ['layers', 'stateDependentLayers', 'availableImages'], serialize: serializeProjectedBucket, restore: restoreProjectedBucket });
-  registry.register<FillBucket & { patternFeatures?: unknown; availableImages?: string[] }>('FillBucket', FillBucket, { omit: ['layers', 'patternFeatures', 'stateDependentLayers', 'availableImages'], serialize: serializeProjectedBucket, restore: restoreProjectedBucket });
-  registry.register<FillExtrusionBucket & { features?: unknown; availableImages?: string[] }>('FillExtrusionBucket', FillExtrusionBucket, { omit: ['layers', 'features', 'stateDependentLayers', 'availableImages'] });
+  registry.register<CircleBucket & { availableImages?: string[] }>('CircleBucket', CircleBucket, {
+    omit: ['layers', 'stateDependentLayers', 'availableImages'],
+    serialize: serializeProjectedBucket,
+    restore: restoreProjectedBucket,
+  });
+  registry.register<FillBucket & { patternFeatures?: unknown; availableImages?: string[] }>('FillBucket', FillBucket, {
+    omit: [
+      'layers',
+      'patternFeatures',
+      'stateDependentLayers',
+      'availableImages',
+    ],
+    serialize: serializeProjectedBucket,
+    restore: restoreProjectedBucket,
+  });
+  registry.register<FillExtrusionBucket & { features?: unknown; availableImages?: string[] }>('FillExtrusionBucket', FillExtrusionBucket, {
+    omit: [
+      'layers',
+      'features',
+      'stateDependentLayers',
+      'availableImages',
+    ],
+  });
   registry.register<LineBucket & { patternFeatures?: unknown; availableImages?: string[] }>('LineBucket', LineBucket, {
-    omit: ['layers', 'patternFeatures', 'stateDependentLayers', 'availableImages'],
-    serialize: bucket => ({ ...serializeProjectedBucket(bucket), linePaths: serializeLinePaths(bucket.linePaths) }),
+    omit: [
+      'layers',
+      'patternFeatures',
+      'stateDependentLayers',
+      'availableImages',
+    ],
+    serialize: bucket => ({
+      ...serializeProjectedBucket(bucket),
+      linePaths: serializeLinePaths(bucket.linePaths),
+    }),
     restore: (bucket) => {
       const packed = bucket as unknown as { linePaths: PackedLinePaths };
       bucket.linePaths = restoreLinePaths(packed.linePaths);
@@ -233,7 +261,13 @@ export function registerBucketTransfers(registry: TransferRegistry): void {
   });
   registry.register('SymbolBuffers', SymbolBuffers);
   registry.register<SymbolBucket & { collisionBoxArray?: unknown; features?: unknown; compareText?: unknown; availableImages?: string[] }>('SymbolBucket', SymbolBucket, {
-    omit: ['layers', 'collisionBoxArray', 'features', 'compareText', 'availableImages'],
+    omit: [
+      'layers',
+      'collisionBoxArray',
+      'features',
+      'compareText',
+      'availableImages',
+    ],
   });
 }
 

@@ -187,7 +187,9 @@ function lineRanges(text: string, breakPoints: number[]): Array<[number, number]
   // requested newline and cannot introduce an empty paragraph between them.
   const inside = breakPoints.filter(point => point > 0 && point < text.length
     && !(text[point - 1] === '\r' && text[point] === '\n'));
-  const bounds = [...new Set([0, ...inside, text.length])].sort((a, b) => a - b);
+  const bounds = [
+    ...new Set([0, ...inside, text.length]),
+  ].sort((a, b) => a - b);
 
   const ranges: Array<[number, number]> = [];
   for (let i = 0; i + 1 < bounds.length; i++) {
@@ -226,5 +228,8 @@ export function processStyledBidirectionalText(
   lineBreakPoints: number[],
 ): Array<[string, number[]]> {
   return processLines(text, lineBreakPoints).map(line =>
-    [line.text, line.sourceIndices.map(index => styleIndices[index] ?? 0)]);
+    [
+      line.text,
+      line.sourceIndices.map(index => styleIndices[index] ?? 0),
+    ]);
 }

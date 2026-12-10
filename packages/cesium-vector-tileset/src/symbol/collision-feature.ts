@@ -38,7 +38,9 @@ export class CollisionFeature {
       // Note that the pixel based 'text-padding' is applied at runtime
       let top = shaped.top;
       let bottom = shaped.bottom;
-      const collisionPadding = 'collisionPadding' in shaped ? shaped.collisionPadding : undefined;
+      const collisionPadding = 'collisionPadding' in shaped
+        ? shaped.collisionPadding
+        : undefined;
 
       if (collisionPadding) {
         top -= collisionPadding[1];
@@ -69,7 +71,9 @@ export class CollisionFeature {
       icon.x1 = icon.x1 * boxScale - padding[3];
       icon.x2 = icon.x2 * boxScale + padding[1];
 
-      const collisionPadding = 'collisionPadding' in shaped ? shaped.collisionPadding : undefined;
+      const collisionPadding = 'collisionPadding' in shaped
+        ? shaped.collisionPadding
+        : undefined;
       if (collisionPadding) {
         icon.x1 -= collisionPadding[0] * boxScale;
         icon.y1 -= collisionPadding[1] * boxScale;

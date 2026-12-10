@@ -4,6 +4,7 @@ import type { VectorTileFeature } from '../../source/vector-tile-data';
 import type { SymbolStyleLayer } from '../../style/style-layer/symbol-style-layer';
 import type { Anchor } from '../../symbol/anchor';
 import type { SymbolQuad } from '../../symbol/quads';
+import type { WritingModeValue } from '../../symbol/shaping';
 import type { CanonicalTileID } from '../../tile/tile-id';
 import type { StructArray } from '../../util/struct-array';
 import type { CollisionBoxArray } from '../array-types.g';
@@ -12,8 +13,8 @@ import type {
   IndexedFeature,
   PopulateParameters,
 } from '../bucket';
-import { VectorTileFeature as MapboxVectorTileFeature } from '@mapbox/vector-tile';
 
+import { VectorTileFeature as MapboxVectorTileFeature } from '@mapbox/vector-tile';
 import { Formatted, ResolvedImage } from '@maplibre/maplibre-gl-style-spec';
 import { EvaluationParameters } from '../../style/evaluation-parameters';
 import { getOverlapMode } from '../../style/style-layer/overlap-mode';
@@ -64,8 +65,12 @@ function addVertex(
   minFontScaleX: number,
   minFontScaleY: number,
 ) {
-  const aSizeX = sizeVertex ? Math.min(MAX_PACKED_SIZE, Math.round(sizeVertex[0])) : 0;
-  const aSizeY = sizeVertex ? Math.min(MAX_PACKED_SIZE, Math.round(sizeVertex[1])) : 0;
+  const aSizeX = sizeVertex
+    ? Math.min(MAX_PACKED_SIZE, Math.round(sizeVertex[0]))
+    : 0;
+  const aSizeY = sizeVertex
+    ? Math.min(MAX_PACKED_SIZE, Math.round(sizeVertex[1]))
+    : 0;
   array.emplaceBack(
     // a_pos_offset
     anchorX,
@@ -127,7 +132,7 @@ export class SymbolBucket extends SymbolBucketRuntime {
 
   sourceLayerIndex: number;
   sourceID: string;
-  writingModes: WritingMode[];
+  writingModes: WritingModeValue[];
   allowVerticalPlacement: boolean;
   availableImages?: string[];
 
@@ -367,7 +372,7 @@ export class SymbolBucket extends SymbolBucketRuntime {
     return result;
   }
 
-  addSymbols(arrays: SymbolBuffers, quads: SymbolQuad[], sizeVertex: [number, number] | null, lineOffset: [number, number], alongLine: boolean, feature: SymbolFeature, writingMode: WritingMode, labelAnchor: Anchor, lineStartIndex: number, lineLength: number, associatedIconIndex: number, canonical: CanonicalTileID): void {
+  addSymbols(arrays: SymbolBuffers, quads: SymbolQuad[], sizeVertex: [number, number] | null, lineOffset: [number, number], alongLine: boolean, feature: SymbolFeature, writingMode: WritingModeValue, labelAnchor: Anchor, lineStartIndex: number, lineLength: number, associatedIconIndex: number, canonical: CanonicalTileID): void {
     const indexArray = arrays.indexArray;
     const layoutVertexArray = arrays.layoutVertexArray;
 
@@ -396,7 +401,12 @@ export class SymbolBucket extends SymbolBucketRuntime {
       this.glyphOffsetArray.emplaceBack(glyphOffset[0]);
 
       if (i === quads.length - 1 || sectionIndex !== quads[i + 1].sectionIndex) {
-        arrays.programConfigurations.populatePaintArrays(layoutVertexArray.length, feature, feature.index, { imagePositions: {}, canonical, formattedSection: sections?.[sectionIndex], availableImages: this.availableImages });
+        arrays.programConfigurations.populatePaintArrays(layoutVertexArray.length, feature, feature.index, {
+          imagePositions: {},
+          canonical,
+          formattedSection: sections?.[sectionIndex],
+          availableImages: this.availableImages,
+        });
       }
     }
 

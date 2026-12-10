@@ -41,7 +41,12 @@ export function cameraFrame(options: CameraOptions = {}) {
     camera.direction = new Cartesian3(0, 0, -1);
     camera.up = new Cartesian3(0, 1, 0);
     camera.right = new Cartesian3(1, 0, 0);
-    camera.frustum = new OrthographicOffCenterFrustum({ left: -1, right: 1, top: height / width, bottom: -height / width });
+    camera.frustum = new OrthographicOffCenterFrustum({
+      left: -1,
+      right: 1,
+      top: height / width,
+      bottom: -height / width,
+    });
   }
   else if (options.fovY !== undefined) {
     (camera.frustum as PerspectiveFrustum).fov = width > height
@@ -53,5 +58,11 @@ export function cameraFrame(options: CameraOptions = {}) {
     destination: Cartesian3.fromDegrees(options.longitude ?? 0, options.latitude ?? 0, options.height ?? 10_000),
     orientation: { heading: options.heading ?? 0, pitch: options.pitch ?? -Math.PI / 2, roll: options.roll ?? 0 },
   });
-  return { mode, camera, mapProjection: scene.mapProjection, pixelRatio, context: scene };
+  return {
+    mode,
+    camera,
+    mapProjection: scene.mapProjection,
+    pixelRatio,
+    context: scene,
+  };
 }

@@ -28,7 +28,9 @@ export class GeometryPrepareWorker {
    * @internal
    */
   private readonly onError = (event: ErrorEvent): void => {
-    this.fail(event.error instanceof Error ? event.error : new Error(`Cesium geometry worker failed: ${event.message}`));
+    this.fail(event.error instanceof Error
+      ? event.error
+      : new Error(`Cesium geometry worker failed: ${event.message}`));
   };
 
   /**
@@ -72,7 +74,9 @@ export class GeometryPrepareWorker {
   private fail(error: unknown): void {
     if (this.failure !== undefined)
       return;
-    this.failure = error === undefined ? new Error('Cesium geometry worker failed') : error;
+    this.failure = error === undefined
+      ? new Error('Cesium geometry worker failed')
+      : error;
     this.queue.fail(this.failure);
     const entry = this.entry;
     if (!entry)
@@ -95,7 +99,9 @@ export class GeometryPrepareWorker {
       let entry = this.entry;
       if (!entry) {
         const workerUrl = new URL(geometryWorkerUrl, window.location.href).href;
-        entry = this.entry = { processor: new TaskProcessor(workerUrl) };
+        entry = this.entry = {
+          processor: new TaskProcessor(workerUrl),
+        };
         if (new URL(workerUrl).origin !== window.location.origin) {
           // TaskProcessor owns transport; this module owns its cross-origin shim URL.
           entry.bootstrapUrl = URL.createObjectURL(new Blob([`import ${JSON.stringify(workerUrl)};`], { type: 'application/javascript' }));

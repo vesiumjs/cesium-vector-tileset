@@ -5,7 +5,15 @@ export type FrozenSymbolCameraPaint = (zoom: number) => SymbolStyleLayer['paint'
 
 /** Keep the committed transition weights and globals, but evaluate camera curves at the new zoom. */
 export function freezeSymbolCameraPaint(layer: SymbolStyleLayer, part: 'text' | 'icon'): FrozenSymbolCameraPaint | undefined {
-  const properties = [`${part}-color`, `${part}-opacity`, `${part}-halo-color`, `${part}-halo-width`, `${part}-halo-blur`, `${part}-translate`, `${part}-translate-anchor`] as const;
+  const properties = [
+    `${part}-color`,
+    `${part}-opacity`,
+    `${part}-halo-color`,
+    `${part}-halo-width`,
+    `${part}-halo-blur`,
+    `${part}-translate`,
+    `${part}-translate-anchor`,
+  ] as const;
   const transitioning = layer._transitioningPaint;
   const camera = properties.some((property) => {
     let value: typeof transitioning._values[typeof property] | undefined = transitioning._values[property];

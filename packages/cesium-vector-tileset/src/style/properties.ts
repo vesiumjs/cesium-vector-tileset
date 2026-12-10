@@ -75,7 +75,9 @@ export class PropertyValue<T, R> {
     this.property = property;
     this.value = value;
     this.expression = normalizePropertyExpression<unknown>(
-      value === undefined ? property.specification.default : value,
+      value === undefined
+        ? property.specification.default
+        : value,
       rootKey,
       property.specification,
       globalState,
@@ -174,7 +176,9 @@ export class Transitionable<Props> {
     }
     // Note that we do not _remove_ an own property in the case where a value is being reset
     // to the default: the transition might still be non-default.
-    this._values[name].value = new PropertyValue(this._values[name].property, value === null ? undefined : clone(value), this._propertyRootKey(name), this._globalState);
+    this._values[name].value = new PropertyValue(this._values[name].property, value === null
+      ? undefined
+      : clone(value), this._propertyRootKey(name), this._globalState);
   }
 
   getTransition<S extends keyof Props>(name: S): TransitionSpecification | undefined {
@@ -397,7 +401,9 @@ export class Layout<Props> {
   }
 
   setValue<S extends keyof Props>(name: S, value: any): void {
-    this._values[name] = new PropertyValue(this._values[name].property, value === null ? undefined : clone(value), this._propertyRootKey(name), this._globalState) as any;
+    this._values[name] = new PropertyValue(this._values[name].property, value === null
+      ? undefined
+      : clone(value), this._propertyRootKey(name), this._globalState) as any;
   }
 
   serialize(): any {
@@ -487,7 +493,9 @@ export class PossiblyEvaluatedPropertyValue<T> {
     canonical?: ICanonicalTileID,
     availableImages?: string[],
   ): T {
-    return this.property.evaluate(this.value, this.parameters, this.value.kind === 'constant' ? feature : numericEvaluationFeature(feature), featureState, canonical, availableImages);
+    return this.property.evaluate(this.value, this.parameters, this.value.kind === 'constant'
+      ? feature
+      : numericEvaluationFeature(feature), featureState, canonical, availableImages);
   }
 }
 
@@ -518,7 +526,9 @@ function getArrayValueLength(value: unknown): number | undefined {
     return value.length;
   }
   const values = (value as { values?: unknown })?.values;
-  return Array.isArray(values) ? values.length : undefined;
+  return Array.isArray(values)
+    ? values.length
+    : undefined;
 }
 
 /**
@@ -591,7 +601,10 @@ export class DataDrivenProperty<T> implements Property<T, PossiblyEvaluatedPrope
     availableImages?: string[],
   ): PossiblyEvaluatedPropertyValue<T> {
     if (value.expression.kind === 'constant' || value.expression.kind === 'camera') {
-      return new PossiblyEvaluatedPropertyValue(this, { kind: 'constant', value: value.expression.evaluate(parameters, undefined, {}, canonical, availableImages) }, parameters);
+      return new PossiblyEvaluatedPropertyValue(this, {
+        kind: 'constant',
+        value: value.expression.evaluate(parameters, undefined, {}, canonical, availableImages),
+      }, parameters);
     }
     else {
       return new PossiblyEvaluatedPropertyValue(this, value.expression, parameters);
@@ -616,7 +629,9 @@ export class DataDrivenProperty<T> implements Property<T, PossiblyEvaluatedPrope
     // `Properties.defaultPossiblyEvaluatedValues`, which serves as the prototype of
     // `PossiblyEvaluated._values`.
     if (a.value.value === undefined || b.value.value === undefined) {
-      return a.value.value === undefined ? a : b;
+      return a.value.value === undefined
+        ? a
+        : b;
     }
 
     if (isNonInterpolableArrayChange(a.value.value, b.value.value)) {
@@ -671,7 +686,9 @@ export class CrossFadedDataDrivenProperty<T> extends DataDrivenProperty<CrossFad
     else if (value.expression.kind === 'constant') {
       const evaluatedValue = value.expression.evaluate(parameters, undefined, {}, canonical, availableImages);
       const isImageExpression = (value.property.specification.type as string) === 'resolvedImage';
-      const constantValue = isImageExpression && typeof evaluatedValue !== 'string' ? evaluatedValue.name : evaluatedValue;
+      const constantValue = isImageExpression && typeof evaluatedValue !== 'string'
+        ? evaluatedValue.name
+        : evaluatedValue;
       const constant = this._calculate(constantValue, constantValue, constantValue, parameters);
       return new PossiblyEvaluatedPropertyValue(this, { kind: 'constant', value: constant }, parameters);
     }
@@ -705,7 +722,9 @@ export class CrossFadedDataDrivenProperty<T> extends DataDrivenProperty<CrossFad
     else if (value.kind === 'composite') {
       return this._calculate(
         value.evaluate({ zoom: Math.floor(globals.zoom) - 1.0 }, feature, featureState),
-        value.evaluate({ zoom: Math.floor(globals.zoom) }, feature, featureState),
+        value.evaluate({
+          zoom: Math.floor(globals.zoom),
+        }, feature, featureState),
         value.evaluate({ zoom: Math.floor(globals.zoom) + 1.0 }, feature, featureState),
         globals,
       );
@@ -717,7 +736,9 @@ export class CrossFadedDataDrivenProperty<T> extends DataDrivenProperty<CrossFad
 
   private _calculate(min: T, mid: T, max: T, parameters: EvaluationParameters): CrossFaded<T> {
     const z = parameters.zoom;
-    return z > parameters.zoomHistory.lastIntegerZoom ? { from: min, to: mid } : { from: max, to: mid };
+    return z > parameters.zoomHistory.lastIntegerZoom
+      ? { from: min, to: mid }
+      : { from: max, to: mid };
   }
 
   interpolate(a: PossiblyEvaluatedPropertyValue<CrossFaded<T> | undefined>): PossiblyEvaluatedPropertyValue<CrossFaded<T> | undefined> {
@@ -763,7 +784,9 @@ export class CrossFadedProperty<T> implements Property<T, CrossFaded<T> | undefi
 
   private _calculate(min: T, mid: T, max: T, parameters: EvaluationParameters): CrossFaded<T> {
     const z = parameters.zoom;
-    return z > parameters.zoomHistory.lastIntegerZoom ? { from: min, to: mid } : { from: max, to: mid };
+    return z > parameters.zoomHistory.lastIntegerZoom
+      ? { from: min, to: mid }
+      : { from: max, to: mid };
   }
 
   interpolate(a: CrossFaded<T> | undefined, _b: CrossFaded<T> | undefined, _t: number): CrossFaded<T> | undefined {

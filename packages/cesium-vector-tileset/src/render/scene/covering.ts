@@ -15,11 +15,22 @@ export interface CameraBounds { minX: number; maxX: number; minY: number; maxY: 
 
 export function planarCameraBounds(camera: Pick<Camera, 'positionWC' | 'rightWC' | 'upWC' | 'frustum'>, projection: MapProjection): CameraBounds | undefined {
   const frustum = camera.frustum as { left: number; right: number; top: number; bottom: number };
-  if (![frustum.left, frustum.right, frustum.top, frustum.bottom].every(Number.isFinite))
+  if (![
+    frustum.left,
+    frustum.right,
+    frustum.top,
+    frustum.bottom,
+  ].every(Number.isFinite)) {
     return undefined;
+  }
   const circumference = 2 * Math.PI * projection.ellipsoid.maximumRadius;
   const mercator = new WebMercatorProjection(projection.ellipsoid);
-  const bounds: CameraBounds = { minX: Infinity, maxX: -Infinity, minY: Infinity, maxY: -Infinity };
+  const bounds: CameraBounds = {
+    minX: Infinity,
+    maxX: -Infinity,
+    minY: Infinity,
+    maxY: -Infinity,
+  };
   const position = new Cartesian3();
   for (const x of [frustum.left, frustum.right]) {
     for (const y of [frustum.bottom, frustum.top]) {
@@ -50,8 +61,12 @@ export function planarTileIDs(bounds: CameraBounds, targetZoom: number): Oversca
   if (maxY <= minY || bounds.maxX <= bounds.minX)
     return [];
   const fullWorld = bounds.maxX - bounds.minX >= 1;
-  const x0 = fullWorld ? 0 : Math.floor(bounds.minX * world);
-  const x1 = fullWorld ? world - 1 : Math.ceil(bounds.maxX * world) - 1;
+  const x0 = fullWorld
+    ? 0
+    : Math.floor(bounds.minX * world);
+  const x1 = fullWorld
+    ? world - 1
+    : Math.ceil(bounds.maxX * world) - 1;
   const y0 = Math.floor(minY * world);
   const y1 = Math.ceil(maxY * world) - 1;
   const tiles: OverscaledTileID[] = [];
@@ -112,7 +127,9 @@ export function cameraZoom(input: CameraZoomInput): number | undefined {
     const span = frustum.right - frustum.left;
     const circumference = 2 * Math.PI * input.projection.ellipsoid.maximumRadius;
     const zoom = Math.log2(circumference * input.width / (MAPLIBRE_TILE_SIZE * span));
-    return Number.isFinite(zoom) ? zoom : undefined;
+    return Number.isFinite(zoom)
+      ? zoom
+      : undefined;
   }
   const mercator = new WebMercatorProjection(input.projection.ellipsoid);
   const y = input.sampleY ?? input.height / 2;
@@ -127,5 +144,7 @@ export function cameraZoom(input: CameraZoomInput): number | undefined {
   const longitudeDistance = Math.abs(end.x - start.x) % circumference;
   const metersPerPixel = Math.hypot(Math.min(longitudeDistance, circumference - longitudeDistance), end.y - start.y);
   const zoom = Math.log2(circumference / (metersPerPixel * MAPLIBRE_TILE_SIZE));
-  return Number.isFinite(zoom) ? zoom : undefined;
+  return Number.isFinite(zoom)
+    ? zoom
+    : undefined;
 }

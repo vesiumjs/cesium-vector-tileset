@@ -202,7 +202,14 @@ export class TilePublishQueue {
     const pixelRatio = this._options.vector.pixelRatio;
     const layerOrder = this._options.layerOrder();
     if (style._changed !== false || style.getRenderTransitionFlags().any !== false
-      || ![style.styleRevision, style.renderRevision, mode, zoom, lightRevision, pixelRatio].every(Number.isFinite)
+      || ![
+        style.styleRevision,
+        style.renderRevision,
+        mode,
+        zoom,
+        lightRevision,
+        pixelRatio,
+      ].every(Number.isFinite)
       || pixelRatio <= 0) {
       return { jobs: [], renderNeeded: true };
     }
@@ -288,7 +295,9 @@ export class TilePublishQueue {
       const layer = style.getLayer(id);
       // SourceRenderSync refreshes patterns independently, even when this
       // tile has no vector geometry and therefore no vector generation.
-      return tile.buckets[id] && layer?.source === sourceId && !isPatternStyleLayer(layer) ? [layer] : [];
+      return tile.buckets[id] && layer?.source === sourceId && !isPatternStyleLayer(layer)
+        ? [layer]
+        : [];
     });
     if (layers.length === 0)
       return;
@@ -364,7 +373,9 @@ export class TilePublishQueue {
       tile,
       generation: generation ?? new TileGeneration(tile, this._options.style().styleRevision, this._options.sceneMode()),
       tileId,
-      surfaces: generation?.publication.vector === 'complete' ? generation.publication.pattern ? 'done' : 'pattern' : 'surface',
+      surfaces: generation?.publication.vector === 'complete'
+        ? generation.publication.pattern ? 'done' : 'pattern'
+        : 'surface',
       symbols: generation?.publication.symbol ? 'done' : 'pending',
     });
     this._options.requestRender();
@@ -481,7 +492,15 @@ export class TilePublishQueue {
     this._nextTrack = tracks[1];
     for (const track of tracks) {
       const phases = track === 'surfaces'
-        ? ['surface-ready', 'lines-ready', 'vector-ready', 'surface', 'vector', 'pattern', 'done'] as const
+        ? [
+            'surface-ready',
+            'lines-ready',
+            'vector-ready',
+            'surface',
+            'vector',
+            'pattern',
+            'done',
+          ] as const
         : ['pending', 'ready'] as const;
       for (const phase of phases) {
         for (const job of jobs) {
@@ -511,8 +530,12 @@ export class TilePublishQueue {
       if (budget.exhausted && (admitted || !minimum))
         break;
       const pending = [
-        ...[...this._jobs.keys()].map(tileId => ({ tileId, refresh: false })),
-        ...[...this._patternRefreshes.keys()].map(tileId => ({ tileId, refresh: true })),
+        ...[
+          ...this._jobs.keys(),
+        ].map(tileId => ({ tileId, refresh: false })),
+        ...[
+          ...this._patternRefreshes.keys(),
+        ].map(tileId => ({ tileId, refresh: true })),
       ];
       const key = (entry: typeof pending[number]): string => `${entry.refresh ? 'refresh' : 'tile'}/${entry.tileId}`;
       const previous = pending.findIndex(entry => key(entry) === this._minimumJob);
@@ -535,8 +558,12 @@ export class TilePublishQueue {
       this._begin(job);
       const track = job.surfaces === 'done'
         ? 'symbols'
-        : job.symbols === 'done' ? 'surfaces' : job.nextTrack ?? 'surfaces';
-      job.nextTrack = track === 'surfaces' ? 'symbols' : 'surfaces';
+        : job.symbols === 'done'
+          ? 'surfaces'
+          : job.nextTrack ?? 'surfaces';
+      job.nextTrack = track === 'surfaces'
+        ? 'symbols'
+        : 'surfaces';
       committed += this._stepTrack(job, track, budget);
     }
     this._requestBuildContinuation();
@@ -569,7 +596,11 @@ export class TilePublishQueue {
         this._buildVector(job, budget);
       if (job.surfaces !== 'surface-ready' && job.surfaces !== 'lines-ready' && job.surfaces !== 'vector-ready')
         return 0;
-      this._commitVector(job, job.surfaces === 'surface-ready' ? 'surface' : job.surfaces === 'lines-ready' ? 'lines' : 'vector');
+      this._commitVector(job, job.surfaces === 'surface-ready'
+        ? 'surface'
+        : job.surfaces === 'lines-ready'
+          ? 'lines'
+          : 'vector');
     }
     else {
       return 0;
@@ -705,11 +736,21 @@ export class TilePublishQueue {
     const { vector } = this._options;
     const { sourceId, tileId } = job;
     const complete = stage === 'vector';
-    const previousVector = job.surfacePublished ? [] : [...vector.getTileCollections(tileId)];
-    const retiredVector = job.surfacePublished ? [] : vector.takeRetired(tileId);
+    const previousVector = job.surfacePublished
+      ? []
+      : [
+          ...vector.getTileCollections(tileId),
+        ];
+    const retiredVector = job.surfacePublished
+      ? []
+      : vector.takeRetired(tileId);
     const addedVector = job.surfacePublished
       ? vector.appendTileBuild(job.vectorBuild!)
-      : (vector.commitTileBuild(job.vectorBuild!, job.generation) ? [...vector.getTileCollections(tileId)] : []);
+      : (vector.commitTileBuild(job.vectorBuild!, job.generation)
+          ? [
+              ...vector.getTileCollections(tileId),
+            ]
+          : []);
     job.surfaces = complete ? 'pattern' : 'vector';
     job.generation.publication.vector = complete ? 'complete' : 'surface';
     if (complete && (job.generation.publication.pattern || this._options.patternLayers(sourceId).length === 0)) {
@@ -720,7 +761,9 @@ export class TilePublishQueue {
       previousVector,
       retiredVector,
       addedVector,
-      raster: job.surfacePublished ? { removed: [], added: [], removedMaterials: [] } : this._addRaster(job),
+      raster: job.surfacePublished
+        ? { removed: [], added: [], removedMaterials: [] }
+        : this._addRaster(job),
       retainedSurfaces: job.surfacePublished
         ? undefined
         : [
@@ -829,7 +872,9 @@ export class TilePublishQueue {
    */
   private _commitSymbol(job: PublishJob): void {
     const { symbol } = this._options;
-    const built = job.symbolBuild ? symbol.commitBuild(job.symbolBuild) : undefined;
+    const built = job.symbolBuild
+      ? symbol.commitBuild(job.symbolBuild)
+      : undefined;
     // Atlas holds have transferred to the committed renderer entry.
     job.symbolBuild = undefined;
     job.symbols = 'done';
@@ -866,7 +911,9 @@ export class TilePublishQueue {
       firstUpdateSymbols: [],
       featureIndex: job.generation.featureIndex,
       ...(stage === 'complete' && this._options.symbolLayers(job.sourceId).length === 0
-        ? { removedSymbols: this._removeUnusedSymbols(job.sourceId, job.tileId) }
+        ? {
+            removedSymbols: this._removeUnusedSymbols(job.sourceId, job.tileId),
+          }
         : {}),
       ...resources,
     });
@@ -884,6 +931,8 @@ export class TilePublishQueue {
       const layer = style.getLayer(id);
       return layer?.type === 'symbol' && layer.source === sourceId;
     });
-    return declared ? [] : this._options.symbol.removeTile(tileId);
+    return declared
+      ? []
+      : this._options.symbol.removeTile(tileId);
   }
 }

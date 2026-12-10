@@ -35,7 +35,9 @@ export class TileGeneration {
     this.styleRevision = styleRevision;
     this.mode = mode;
     this._id = id;
-    this.publication = publication ? { ...publication } : { vector: 'pending', pattern: false, symbol: false };
+    this.publication = publication
+      ? { ...publication }
+      : { vector: 'pending', pattern: false, symbol: false };
   }
 
   get reservedId(): number | undefined {

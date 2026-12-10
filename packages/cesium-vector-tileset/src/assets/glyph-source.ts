@@ -147,7 +147,9 @@ export class GlyphSource {
       }
       entry.ranges[range] = true;
       const glyph = response[codePoint];
-      return glyph ? { stack, id, glyph } : { stack, id };
+      return glyph
+        ? { stack, id, glyph }
+        : { stack, id };
     }
     catch (e) {
       // Drop the failed request so the range can be retried. Leaving the
@@ -236,11 +238,15 @@ export class GlyphSource {
       id: id.codePointAt(0)!,
       bitmap: new AlphaImage({ width: char.width || 30 * textureScale, height: char.height || 30 * textureScale }, char.data),
       metrics: {
-        width: isControl ? 0 : (char.glyphWidth / textureScale || 24),
+        width: isControl
+          ? 0
+          : (char.glyphWidth / textureScale || 24),
         height: char.glyphHeight / textureScale || 24,
         left: (char.glyphLeft / textureScale + leftAdjustment) || 0,
         top: char.glyphTop / textureScale - topAdjustment || -8,
-        advance: isControl ? 0 : (char.glyphAdvance / textureScale || 24),
+        advance: isControl
+          ? 0
+          : (char.glyphAdvance / textureScale || 24),
         isDoubleResolution: true,
       },
     };
@@ -251,10 +257,14 @@ export class GlyphSource {
    */
   private async _createTinySDF(stack: string | false, emsWide: number = 1): Promise<TinySDF> {
     // Escape and quote the font family list for use in CSS.
-    const fontFamilies = stack ? stack.split(',') : [];
+    const fontFamilies = stack
+      ? stack.split(',')
+      : [];
     fontFamilies.push(defaultGenericFontFamily);
     const fontFamily = fontFamilies.map(fontName =>
-      /[-\w]+/.test(fontName) ? fontName : `'${CSS.escape(fontName)}'`,
+      /[-\w]+/.test(fontName)
+        ? fontName
+        : `'${CSS.escape(fontName)}'`,
     ).join(',');
 
     const fontSize = 24 * textureScale;

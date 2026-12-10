@@ -392,7 +392,9 @@ export class TilePyramid extends Evented<SourceEventType> {
         continue;
       }
       if (sourceDataChanged) {
-        this.reloadTile(id, tile.state === 'errored' ? 'loading' : 'expired');
+        this.reloadTile(id, tile.state === 'errored'
+          ? 'loading'
+          : 'expired');
       }
       else if (tile.state !== 'errored') {
         this.reloadTile(id, 'reloading');
@@ -499,7 +501,11 @@ export class TilePyramid extends Evented<SourceEventType> {
         group.push(id);
         zooms.set(id.overscaledZ, group);
       }
-      cached = { revision: this._loadedTileRevision, zooms, ranges: new Map() };
+      cached = {
+        revision: this._loadedTileRevision,
+        zooms,
+        ranges: new Map(),
+      };
       this._loadedTileIDs = cached;
     }
     const key = `${minZoom}/${maxZoom}`;
@@ -698,7 +704,9 @@ export class TilePyramid extends Evented<SourceEventType> {
     }
     else if (this._source.tileID) { // image source
       const { z, x, y } = this._source.tileID;
-      idealTileIDs = [new OverscaledTileID(z, 0, z, x, y)];
+      idealTileIDs = [
+        new OverscaledTileID(z, 0, z, x, y),
+      ];
     }
     else {
       idealTileIDs = covering.idealTileIDs;
@@ -1220,13 +1228,22 @@ export class TilePyramid extends Evented<SourceEventType> {
       if (!parent)
         return { opacity: 1, mix: 0, tileOpacity: 1 };
       const parentElapsed = Math.max(0, Math.min(1, (performance.now() - parent.timeAdded) / this._rasterFadeDuration));
-      const tileOpacity = tile.fadingDirection === FadingDirections.Incoming ? clamped : 1 - parentElapsed;
-      return { opacity: 1, mix: 1 - tileOpacity, parent: parent.tileID, tileOpacity };
+      const tileOpacity = tile.fadingDirection === FadingDirections.Incoming
+        ? clamped
+        : 1 - parentElapsed;
+      return {
+        opacity: 1,
+        mix: 1 - tileOpacity,
+        parent: parent.tileID,
+        tileOpacity,
+      };
     }
     if (tile.selfFading) {
       return { opacity: clamped, mix: 0, tileOpacity: clamped };
     }
-    const tileOpacity = tile.fadingDirection === FadingDirections.Incoming ? clamped : 1 - clamped;
+    const tileOpacity = tile.fadingDirection === FadingDirections.Incoming
+      ? clamped
+      : 1 - clamped;
     return { opacity: 1, mix: 0, tileOpacity };
   }
 

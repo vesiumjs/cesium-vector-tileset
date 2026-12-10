@@ -84,7 +84,13 @@ export class VectorTileSource extends Evented<SourceEventType> implements Source
     this.tiles = options.tiles ?? [];
     this.url = options.url;
 
-    Object.assign(this, pick(options, ['url', 'scheme', 'tileSize', 'promoteId', 'encoding']));
+    Object.assign(this, pick(options, [
+      'url',
+      'scheme',
+      'tileSize',
+      'promoteId',
+      'encoding',
+    ]));
     this._options = Object.assign({ type: 'vector' }, options);
 
     this._collectResourceTiming = options.collectResourceTiming ?? false;

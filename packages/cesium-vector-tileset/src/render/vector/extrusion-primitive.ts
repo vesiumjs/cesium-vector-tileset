@@ -85,7 +85,9 @@ export class ExtrusionPrimitive extends ExtrusionGeometryPrimitive {
       // MapLibre extrusions draw outward faces once, including when alpha < 1.
       // Native closed translucent volumes would instead draw two passes.
       closed: false,
-      renderState: { cull: { enabled: true, face: CullFace.BACK } },
+      renderState: {
+        cull: { enabled: true, face: CullFace.BACK },
+      },
       vertexShaderSource: VERTEX_SHADER,
     });
     appearance.uniforms = {

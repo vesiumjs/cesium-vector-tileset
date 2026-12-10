@@ -40,9 +40,53 @@ declare global {
 }
 
 const tile = Buffer.from(fromGeojsonVt({
-  ground: { features: [{ type: 3, geometry: [[[0, 0], [4096, 0], [4096, 4096], [0, 4096], [0, 0]]], tags: {} }] },
-  parcels: { features: [{ id: 200, type: 3, geometry: [[[768, 768], [2304, 768], [2304, 2304], [768, 2304], [768, 768]]], tags: {} }] },
-  points: { features: [{ id: 300, type: 1, geometry: [[3072, 3072]], tags: {} }] },
+  ground: {
+    features: [
+      {
+        type: 3,
+        geometry: [
+          [
+            [0, 0],
+            [4096, 0],
+            [4096, 4096],
+            [0, 4096],
+            [0, 0],
+          ],
+        ],
+        tags: {},
+      },
+    ],
+  },
+  parcels: {
+    features: [
+      {
+        id: 200,
+        type: 3,
+        geometry: [
+          [
+            [768, 768],
+            [2304, 768],
+            [2304, 2304],
+            [768, 2304],
+            [768, 768],
+          ],
+        ],
+        tags: {},
+      },
+    ],
+  },
+  points: {
+    features: [
+      {
+        id: 300,
+        type: 1,
+        geometry: [
+          [3072, 3072],
+        ],
+        tags: {},
+      },
+    ],
+  },
 }, { version: 2, extent: 4096 }));
 
 test('3D fill and circle alpha crossings preserve Native collection, GPU buffers and pick identity', async ({ page, renderUrl }, testInfo) => {
@@ -51,17 +95,47 @@ test('3D fill and circle alpha crossings preserve Native collection, GPU buffers
   const style = {
     version: 8,
     transition: { duration: 0, delay: 0 },
-    sources: { city: { type: 'vector', tiles: [`${renderUrl}/buffer-paint/{z}/{x}/{y}.pbf`], maxzoom: 14 } },
+    sources: {
+      city: {
+        type: 'vector',
+        tiles: [`${renderUrl}/buffer-paint/{z}/{x}/{y}.pbf`],
+        maxzoom: 14,
+      },
+    },
     layers: [
-      { 'id': 'ground', 'type': 'fill', 'source': 'city', 'source-layer': 'ground', 'paint': { 'fill-color': '#000000', 'fill-antialias': false } },
-      { 'id': 'parcels', 'type': 'fill', 'source': 'city', 'source-layer': 'parcels', 'paint': { 'fill-color': '#ff0000', 'fill-antialias': false } },
-      { 'id': 'points', 'type': 'circle', 'source': 'city', 'source-layer': 'points', 'paint': { 'circle-color': '#00ff00', 'circle-radius': 18 } },
+      {
+        'id': 'ground',
+        'type': 'fill',
+        'source': 'city',
+        'source-layer': 'ground',
+        'paint': { 'fill-color': '#000000', 'fill-antialias': false },
+      },
+      {
+        'id': 'parcels',
+        'type': 'fill',
+        'source': 'city',
+        'source-layer': 'parcels',
+        'paint': { 'fill-color': '#ff0000', 'fill-antialias': false },
+      },
+      {
+        'id': 'points',
+        'type': 'circle',
+        'source': 'city',
+        'source-layer': 'points',
+        'paint': { 'circle-color': '#00ff00', 'circle-radius': 18 },
+      },
     ],
   } satisfies StyleSpecification;
   await page.route('**/buffer-paint/**', route => route.request().url().endsWith('.pbf')
     ? route.fulfill({ body: tile, contentType: 'application/x-protobuf' })
     : route.fulfill({ json: style }));
-  const query = new URLSearchParams({ mode: '3d', antialias: '0', style: `${renderUrl}/buffer-paint/style.json`, synthetic: '4096', picking: 'true' });
+  const query = new URLSearchParams({
+    mode: '3d',
+    antialias: '0',
+    style: `${renderUrl}/buffer-paint/style.json`,
+    synthetic: '4096',
+    picking: 'true',
+  });
   await page.goto(`${renderUrl}/e2e/fixtures/render-fixture.html?${query}`);
   await expect.poll(() => page.evaluate(() => !!window.renderValidation)).toBe(true);
   await expect.poll(() => page.evaluate(() => {
@@ -89,12 +163,36 @@ test('3D fill and circle alpha crossings preserve Native collection, GPU buffers
             const style = collection.entries[0].style;
             return { color: style.color, outlineColor: style.outlineColor, outlineWidth: style.outlineWidthPx };
           };
-          return { tileId, collection, layerId: collection.layerId, material: refresh(), array: mesh._va?.[0], pickIds: mesh._pickIds ?? [], picks: () => mesh._pickIds ?? [], refresh, context: () => mesh._va?.[0] && mesh._colorCommands[0] && ({ vertexArray: mesh._va[0], command: mesh._colorCommands[0], renderState: mesh._colorCommands[0].renderState }) };
+          return {
+            tileId,
+            collection,
+            layerId: collection.layerId,
+            material: refresh(),
+            array: mesh._va?.[0],
+            pickIds: mesh._pickIds ?? [],
+            picks: () => mesh._pickIds ?? [],
+            refresh,
+            context: () => mesh._va?.[0] && mesh._colorCommands[0] && ({ vertexArray: mesh._va[0], command: mesh._colorCommands[0], renderState: mesh._colorCommands[0].renderState }),
+          };
         }
         const collection = source as NativeBufferCollection;
         const primitive = new (collection._getPrimitiveClass())();
         const material = new (collection._getMaterialClass())();
-        return { tileId, collection, layerId: drawBatch(collection)!.layerId, material, array: collection._renderContext?.vertexArray, pickIds: [...collection._pickIds.values()].flat(), picks: () => [...collection._pickIds.values()].flat(), refresh: () => collection.get(0, primitive).getMaterial(material), context: () => collection._renderContext };
+        return {
+          tileId,
+          collection,
+          layerId: drawBatch(collection)!.layerId,
+          material,
+          array: collection._renderContext?.vertexArray,
+          pickIds: [
+            ...collection._pickIds.values(),
+          ].flat(),
+          picks: () => [
+            ...collection._pickIds.values(),
+          ].flat(),
+          refresh: () => collection.get(0, primitive).getMaterial(material),
+          context: () => collection._renderContext,
+        };
       }));
     const uploaded = window.bufferOwners.filter(owner => owner.array);
     window.bufferHandles = new Set(uploaded.flatMap(({ array }) => [
@@ -154,20 +252,31 @@ test('3D fill and circle alpha crossings preserve Native collection, GPU buffers
           count++;
           if (!position && matches(x - 2, y) && matches(x + 2, y) && matches(x, y - 2) && matches(x, y + 2)) {
             position = { x: (x + 0.5) * canvas.clientWidth / canvas.width, y: (canvas.height - y - 0.5) * canvas.clientHeight / canvas.height };
-            color = [...pixels.slice((y * canvas.width + x) * 4, (y * canvas.width + x) * 4 + 4)];
+            color = [
+              ...pixels.slice((y * canvas.width + x) * 4, (y * canvas.width + x) * 4 + 4),
+            ];
           }
         }
       }
       const hit = position && scene.pick(position) as { id?: BufferPick } | BufferPick | undefined;
-      const picked = hit && ('id' in hit ? hit.id : hit as BufferPick);
+      const picked = hit && ('id' in hit
+        ? hit.id
+        : hit as BufferPick);
       if (position && !window.bufferInitialPicks)
         window.bufferInitialPicks = [];
       if (picked && !window.bufferInitialPicks![channel])
         window.bufferInitialPicks![channel] = picked;
-      return { count, color, picked, samePick: window.bufferOwners.some(owner => owner.pickIds.some((pick) => {
-        const object = pick.object as { id?: BufferPick } | BufferPick | undefined;
-        return object && ('id' in object ? object.id : object) === picked;
-      })) };
+      return {
+        count,
+        color,
+        picked,
+        samePick: window.bufferOwners.some(owner => owner.pickIds.some((pick) => {
+          const object = pick.object as { id?: BufferPick } | BufferPick | undefined;
+          return object && ('id' in object
+            ? object.id
+            : object) === picked;
+        })),
+      };
     };
     window.circleCoverage = () => {
       const pixels = window.bufferPixels;
@@ -257,7 +366,9 @@ test('3D fill and circle alpha crossings preserve Native collection, GPU buffers
       const sample = await page.evaluate(channel => window.bufferSample(channel), channel);
       samples.push({ alpha, channel, ...sample });
       if (alpha > 0) {
-        assert.equal(sample.picked?.layerId, channel === 0 ? 'parcels' : 'points');
+        assert.equal(sample.picked?.layerId, channel === 0
+          ? 'parcels'
+          : 'points');
         assert.ok(sample.samePick, 'paint changed the actual Native pick object');
         if (alpha === 0.5)
           assert.ok(sample.color![channel] < 240, 'translucent paint rendered as opaque');
@@ -289,7 +400,9 @@ test('3D fill and circle alpha crossings preserve Native collection, GPU buffers
     assert.ok(lifecycle.blends.every(({ layerId, enabled }) => enabled === (layerId === 'points')));
     const channels: Array<{ channel: number } & BufferSample> = [];
     for (const channel of [1, 2]) {
-      const visible = channel === 1 ? phase.fill > 0 : phase.stroke > 0 && phase.width > 0;
+      const visible = channel === 1
+        ? phase.fill > 0
+        : phase.stroke > 0 && phase.width > 0;
       if (visible)
         await expect.poll(() => page.evaluate(channel => window.bufferSample(channel).count, channel)).toBeGreaterThan(30);
       else
@@ -308,7 +421,13 @@ test('3D fill and circle alpha crossings preserve Native collection, GPU buffers
   }
   const final = await page.evaluate(() => {
     const { viewer, tileset, renderErrors } = window.renderValidation;
-    const result = { stable: window.bufferStable(), uploads: window.bufferUploads, fps: viewer.scene.debugShowFramesPerSecond, renderErrors, destroyed: false };
+    const result = {
+      stable: window.bufferStable(),
+      uploads: window.bufferUploads,
+      fps: viewer.scene.debugShowFramesPerSecond,
+      renderErrors,
+      destroyed: false,
+    };
     window.stopBufferPixels();
     viewer.scene.primitives.remove(tileset);
     result.destroyed = window.bufferOwners.every(owner => !owner.context()
@@ -322,6 +441,11 @@ test('3D fill and circle alpha crossings preserve Native collection, GPU buffers
   assert.deepEqual(final.renderErrors, []);
   assert.deepEqual(errors, []);
   const output = testInfo.outputPath('buffer-paint.json');
-  await writeFile(output, JSON.stringify({ initial, samples, strokeSamples, final }, null, 2));
+  await writeFile(output, JSON.stringify({
+    initial,
+    samples,
+    strokeSamples,
+    final,
+  }, null, 2));
   await testInfo.attach('buffer-paint', { path: output, contentType: 'application/json' });
 });

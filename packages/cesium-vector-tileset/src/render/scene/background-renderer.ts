@@ -14,7 +14,9 @@ function imageName(value: unknown): string | undefined {
   }
   if (typeof value === 'object' && value !== null) {
     const name = (value as { name?: unknown }).name;
-    return typeof name === 'string' ? name : undefined;
+    return typeof name === 'string'
+      ? name
+      : undefined;
   }
   return undefined;
 }
@@ -38,14 +40,23 @@ function backgroundPaint(layer: StyleLayer, style: Style): BackgroundPaint | und
     return {
       color: Color.TRANSPARENT,
       opacity,
-      pattern: { from, to, fade: crossfade.t, fromScale: crossfade.fromScale, toScale: crossfade.toScale },
+      pattern: {
+        from,
+        to,
+        fade: crossfade.t,
+        fromScale: crossfade.fromScale,
+        toScale: crossfade.toScale,
+      },
     };
   }
   const value = constantValue(layer, 'background-color') as { r: number; g: number; b: number; a: number };
   if (value.a <= 0) {
     return undefined;
   }
-  return { color: new Color(value.r * opacity, value.g * opacity, value.b * opacity, value.a * opacity), opacity };
+  return {
+    color: new Color(value.r * opacity, value.g * opacity, value.b * opacity, value.a * opacity),
+    opacity,
+  };
 }
 
 /** Owns every style background and submits them into the common paint order. */

@@ -7,7 +7,15 @@ import { findRange, layerFor, lineStyleForFeature, lineStyleForPaint } from '../
 
 export type FrozenLineCameraPaint = (zoom: number) => LineFeatureStyle;
 
-const properties = ['line-width', 'line-gap-width', 'line-offset', 'line-blur', 'line-color', 'line-opacity', 'line-layer-opacity'] as const;
+const properties = [
+  'line-width',
+  'line-gap-width',
+  'line-offset',
+  'line-blur',
+  'line-color',
+  'line-opacity',
+  'line-layer-opacity',
+] as const;
 const emptyConfiguration: FeaturePaintConfiguration = {
   getAttributeArray: () => undefined,
   getInterpolationFactor: () => 0,
@@ -18,7 +26,9 @@ const featureRange: FeaturePaintRange = { index: 0, start: 0, end: 1 };
 export function freezeLineCameraPaint(layer: LineStyleLayer): FrozenLineCameraPaint {
   const now = layer.paint.get('line-width').parameters.now;
   const transitions = layer._transitioningPaint.snapshot(properties);
-  return zoom => lineStyleForPaint({ paint: transitions.possiblyEvaluate(new EvaluationParameters(zoom, { now })) }, emptyConfiguration, featureRange, zoom);
+  return zoom => lineStyleForPaint({
+    paint: transitions.possiblyEvaluate(new EvaluationParameters(zoom, { now })),
+  }, emptyConfiguration, featureRange, zoom);
 }
 
 interface FeaturePaintSnapshot {
@@ -77,7 +87,9 @@ export function freezeLineFeaturePaint(bucket: LineBucket, layerId: string, indi
             const lower = bucket.zoom;
             factors.set(property, (zoom) => {
               const factor = expression.interpolationFactor(zoom, lower, lower + 1);
-              return Math.max(0, Math.min(1, Number.isFinite(factor) ? factor : 0));
+              return Math.max(0, Math.min(1, Number.isFinite(factor)
+                ? factor
+                : 0));
             });
           }
         }

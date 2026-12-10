@@ -144,7 +144,10 @@ export class RasterTileSource extends Evented<SourceEventType> implements Source
     // newer texture and the two calls race over tile.abortController.
     if (tile.loadPromise) {
       return new Promise<void>((resolve, reject) => {
-        tile.reloadPromises.push({ resolve: () => resolve(), reject });
+        tile.reloadPromises.push({
+          resolve: () => resolve(),
+          reject,
+        });
       });
     }
 

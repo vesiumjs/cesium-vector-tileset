@@ -7,7 +7,9 @@ export class AbortError extends Error {
   name: string = ABORT_ERROR;
 
   constructor(messageOrError: string | Error = ABORT_ERROR) {
-    super(messageOrError instanceof Error ? messageOrError.message : messageOrError);
+    super(messageOrError instanceof Error
+      ? messageOrError.message
+      : messageOrError);
     if (messageOrError instanceof Error && messageOrError.stack) {
       this.stack = messageOrError.stack;
     }

@@ -101,7 +101,9 @@ export class StyleImages extends Evented {
       image.spriteData = undefined;
     }
 
-    return hasImageData(image) ? image : undefined;
+    return hasImageData(image)
+      ? image
+      : undefined;
   }
 
   addImage(id: string, image: StyleImage): void {
@@ -118,7 +120,9 @@ export class StyleImages extends Evented {
    */
   private _validate(id: string, image: StyleImage): boolean {
     let valid = true;
-    const data = hasImageData(image) ? image.data : image.spriteData;
+    const data = hasImageData(image)
+      ? image.data
+      : image.spriteData;
     if (!data) {
       this.fire(new ErrorEvent(new Error(`Image "${id}" has no pixel or sprite data`)));
       return false;
@@ -186,7 +190,9 @@ export class StyleImages extends Evented {
     const oldImage = this.images[id];
     if (!oldImage)
       throw new Error(`Image id ${id} does not exist, use addImage instead`);
-    const data = hasImageData(image) ? image.data : image.spriteData;
+    const data = hasImageData(image)
+      ? image.data
+      : image.spriteData;
     if (!data)
       throw new Error(`Image "${id}" has no pixel or sprite data`);
     if (validate) {

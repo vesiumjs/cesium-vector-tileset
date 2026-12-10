@@ -69,7 +69,9 @@ export class CanvasSource extends ImageSource {
     this.type = 'canvas';
 
     this.options = options;
-    this.animate = options.animate !== undefined ? options.animate : true;
+    this.animate = options.animate !== undefined
+      ? options.animate
+      : true;
   }
 
   async load(): Promise<void> {
@@ -185,6 +187,8 @@ export class CanvasSource extends ImageSource {
       return configuredCanvas;
     }
     const element = document.getElementById(configuredCanvas);
-    return element instanceof HTMLCanvasElement ? element : undefined;
+    return element instanceof HTMLCanvasElement
+      ? element
+      : undefined;
   }
 }

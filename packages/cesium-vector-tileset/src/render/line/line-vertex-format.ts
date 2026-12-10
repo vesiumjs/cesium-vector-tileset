@@ -41,5 +41,7 @@ export const LINE_FAN_PARAMETERS = [
 
 export const LINE_FAN_PARAMETER_SHADER = `
 const float lineFanParameters[${LINE_FAN_PARAMETERS.length}] = float[${LINE_FAN_PARAMETERS.length}](
-    ${LINE_FAN_PARAMETERS.map(value => Number.isInteger(value) ? `${value}.0` : String(value)).join(', ')}
+    ${LINE_FAN_PARAMETERS.map(value => Number.isInteger(value)
+      ? `${value}.0`
+      : String(value)).join(', ')}
 );`;

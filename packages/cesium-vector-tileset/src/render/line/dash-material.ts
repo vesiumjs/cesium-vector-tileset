@@ -127,7 +127,10 @@ export function dashRowsForFeature(
     const toRow = dashRows[toKey];
     const fromRow = dashRows[fromKey];
     return toRow && fromRow
-      ? { to: dashRowForKey(toKey, toRow), from: dashRowForKey(fromKey, fromRow) }
+      ? {
+          to: dashRowForKey(toKey, toRow),
+          from: dashRowForKey(fromKey, fromRow),
+        }
       : undefined;
   }
   const constant = constantValue(layer, 'line-dasharray') as

@@ -25,7 +25,19 @@ function shape(text: Formatted, availableText = text.toString(), maxWidth = Infi
   }
   for (const char of availableGlyphs) {
     const id = char.codePointAt(0)!;
-    glyphs[char] = { id, bitmap: new AlphaImage({ width: 16, height: 24 }), metrics: { width: 10, height: 18, left: 0, top: 18, advance: /^\p{M}+$/u.test(char) ? 0 : 12 } };
+    glyphs[char] = {
+      id,
+      bitmap: new AlphaImage({ width: 16, height: 24 }),
+      metrics: {
+        width: 10,
+        height: 18,
+        left: 0,
+        top: 18,
+        advance: /^\p{M}+$/u.test(char)
+          ? 0
+          : 12,
+      },
+    };
   }
   const glyphMap = { Test: glyphs, Emphasis: glyphs };
   const atlas = new GlyphAtlas(glyphMap);
@@ -78,7 +90,11 @@ describe('default bidirectional label layout', () => {
     ]);
     const shaping = shape(text, ' אב');
     expect(shaping.positionedLines[0].positionedGlyphs.map(glyph => [glyph.glyph, glyph.fontStack, glyph.scale]))
-      .toEqual([[' ', 'Emphasis', 2], ['ב', 'Test', 1], ['א', 'Test', 1]]);
+      .toEqual([
+        [' ', 'Emphasis', 2],
+        ['ב', 'Test', 1],
+        ['א', 'Test', 1],
+      ]);
   });
 });
 
@@ -89,8 +105,14 @@ describe('text line boundaries and vertical mixed-script geometry', () => {
     const layer = new SymbolStyleLayer({ id: 'labels', type: 'symbol', source: 'places' }, {});
     layer.recalculate(new EvaluationParameters(0), []);
     for (const [text, upright] of [
-      ['반포대로21길', ['2', '1']],
-      ['国道A1号', ['A', '1']],
+      [
+        '반포대로21길',
+        ['2', '1'],
+      ],
+      [
+        '国道A1号',
+        ['A', '1'],
+      ],
       ['国道ISHIKAWA号', []],
     ] as const) {
       const shaped = shape(Formatted.fromString(text), text, Infinity, WritingMode.vertical);
@@ -102,7 +124,12 @@ describe('text line boundaries and vertical mixed-script geometry', () => {
           continue;
         const vertical = (upright as readonly string[]).includes(char);
         expect(glyph.vertical, `${text}/${char}`).toBe(vertical);
-        const corners = [quads[index].tl, quads[index].tr, quads[index].br, quads[index].bl];
+        const corners = [
+          quads[index].tl,
+          quads[index].tr,
+          quads[index].br,
+          quads[index].bl,
+        ];
         const width = Math.max(...corners.map(point => point.x)) - Math.min(...corners.map(point => point.x));
         const height = Math.max(...corners.map(point => point.y)) - Math.min(...corners.map(point => point.y));
         expect(width).toBeCloseTo(vertical ? 26 : 18);
@@ -167,25 +194,48 @@ describe('variable text-anchor layout', () => {
       sourceLayerIndex: 0,
       sourceID: 'places',
     });
-    bucket.features = [{
-      index: 0,
-      sourceLayerIndex: 0,
-      type: 'Point',
-      geometry: [[new Point(4096, 4096)]],
-      properties: {},
-      sortKey: undefined,
-      text: Formatted.fromString('AB'),
-      icon: new ResolvedImage({ name: '', available: false }),
-    }];
+    bucket.features = [
+      {
+        index: 0,
+        sourceLayerIndex: 0,
+        type: 'Point',
+        geometry: [
+          [
+            new Point(4096, 4096),
+          ],
+        ],
+        properties: {},
+        sortKey: undefined,
+        text: Formatted.fromString('AB'),
+        icon: new ResolvedImage({ name: '', available: false }),
+      },
+    ];
     const glyphs: Record<string, StyleGlyph> = {};
     for (const char of ['A', 'B']) {
       const id = char.codePointAt(0)!;
-      glyphs[char] = { id, bitmap: new AlphaImage({ width: 10, height: 18 }), metrics: { width: 10, height: 18, left: 0, top: 18, advance: 12 } };
+      glyphs[char] = {
+        id,
+        bitmap: new AlphaImage({ width: 10, height: 18 }),
+        metrics: {
+          width: 10,
+          height: 18,
+          left: 0,
+          top: 18,
+          advance: 12,
+        },
+      };
     }
     const glyphMap = { Test: glyphs };
     const atlas = new GlyphAtlas(glyphMap);
 
-    performSymbolLayout({ bucket, glyphMap, glyphPositions: atlas.positions, imageMap: {}, imagePositions: {}, canonical: new CanonicalTileID(0, 0, 0) });
+    performSymbolLayout({
+      bucket,
+      glyphMap,
+      glyphPositions: atlas.positions,
+      imageMap: {},
+      imagePositions: {},
+      canonical: new CanonicalTileID(0, 0, 0),
+    });
 
     expect(bucket.symbolInstances.length).toBe(1);
     expect(bucket.text.placedSymbolArray.length).toBe(1);

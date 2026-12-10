@@ -27,7 +27,11 @@ function sourceRecords(geometry: NonNullable<ReturnType<typeof createLineGeometr
     positions: Array.from(input.positions),
     vertices: Array.from(input.vertices),
     closed: input.closed,
-    ...('longitudes' in input ? { longitudes: Array.from(input.longitudes) } : {}),
+    ...('longitudes' in input
+      ? {
+          longitudes: Array.from(input.longitudes),
+        }
+      : {}),
   };
 }
 
@@ -36,24 +40,76 @@ async function workerLines(dashed = false, longPath = false, paint: LineLayerSpe
     id: join,
     type: 'line',
     source: 'roads',
-    filter: ['==', ['get', 'join'], join],
-    layout: { 'line-join': join as 'round' | 'miter', 'line-cap': join === 'round' ? 'round' : 'square' },
-    paint: { ...paint, ...(dashed ? { 'line-dasharray': [2, 1] } : {}) },
+    filter: [
+      '==',
+      ['get', 'join'],
+      join,
+    ],
+    layout: {
+      'line-join': join as 'round' | 'miter',
+      'line-cap': join === 'round'
+        ? 'round'
+        : 'square',
+    },
+    paint: {
+      ...paint,
+      ...(dashed
+        ? {
+            'line-dasharray': [2, 1],
+          }
+        : {}),
+    },
   }));
   const index = new StyleLayerIndex(layers);
-  const worker = new GeoJSONWorkerSource({ sendAsync: vi.fn().mockResolvedValue({}) } as unknown as WorkerMessageSender, index, []);
+  const worker = new GeoJSONWorkerSource({
+    sendAsync: vi.fn().mockResolvedValue({}),
+  } as unknown as WorkerMessageSender, index, []);
   const paths = [
-    [[-10, 20], [-8, 21], [-8, 21], [-7, 20]],
-    [[170, 10], [190, 15], [170, 20]],
-    [[10, 20], [11, 22], [13, 20], [10, 20]],
+    [
+      [-10, 20],
+      [-8, 21],
+      [-8, 21],
+      [-7, 20],
+    ],
+    [
+      [170, 10],
+      [190, 15],
+      [170, 20],
+    ],
+    [
+      [10, 20],
+      [11, 22],
+      [13, 20],
+      [10, 20],
+    ],
   ];
   const data: FeatureCollection = {
     type: 'FeatureCollection',
-    features: ['round', 'miter'].flatMap(join => paths.map(coordinates => ({ type: 'Feature' as const, properties: { join, gap: 4, offset: -12, blur: 0 }, geometry: { type: 'LineString' as const, coordinates } }))),
+    features: ['round', 'miter'].flatMap(join => paths.map(coordinates => ({
+      type: 'Feature' as const,
+      properties: { join, gap: 4, offset: -12, blur: 0 },
+      geometry: { type: 'LineString' as const, coordinates },
+    }))),
   };
-  await worker.loadData({ type: 'geojson', source: 'roads', data, geojsonVtOptions: { extent: 8192, tolerance: 0 } });
+  await worker.loadData({
+    type: 'geojson',
+    source: 'roads',
+    data,
+    geojsonVtOptions: { extent: 8192, tolerance: 0 },
+  });
   const tileID = new OverscaledTileID(0, 0, 0, 0, 0);
-  const parameters: WorkerTileParameters = { uid: 'roads', type: 'geojson', source: 'roads', tileID, zoom: 0, tileSize: 512, pixelRatio: 1, promoteId: undefined, request: { url: '' }, encoding: 'mvt' };
+  const parameters: WorkerTileParameters = {
+    uid: 'roads',
+    type: 'geojson',
+    source: 'roads',
+    tileID,
+    zoom: 0,
+    tileSize: 512,
+    pixelRatio: 1,
+    promoteId: undefined,
+    request: { url: '' },
+    encoding: 'mvt',
+  };
   const parsed = await worker.loadTile(parameters) as WorkerTileWithData;
   if (longPath) {
     const bucket = parsed.buckets.find(bucket => bucket instanceof LineBucket && bucket.layers[0].id === 'round') as LineBucket;
@@ -70,15 +126,25 @@ async function workerLines(dashed = false, longPath = false, paint: LineLayerSpe
     if (!(bucket instanceof LineBucket))
       continue;
     expected.set(bucket.layers[0].id, Array.from(bucket.projectedGeometry!.lines!, (source) => {
-      const geometry = createLineGeometry(source.positions, { ...(bucket.featureLineJoinCaps[source.featureIndex] ?? bucket.lineJoinCap), widthPx: 255 }, false, { tileID: tileID.canonical, tilePositions: source.tilePositions })!;
-      return { geometry, featureIndex: source.featureIndex, input: sourceRecords(geometry) };
+      const geometry = createLineGeometry(source.positions, {
+        ...(bucket.featureLineJoinCaps[source.featureIndex] ?? bucket.lineJoinCap),
+        widthPx: 255,
+      }, false, { tileID: tileID.canonical, tilePositions: source.tilePositions })!;
+      return {
+        geometry,
+        featureIndex: source.featureIndex,
+        input: sourceRecords(geometry),
+      };
     }));
   }
   const transfers: Transferable[] = [];
   const serialized = createTileTransferRegistry().serialize(parsed, transfers);
   const restored = createTileTransferRegistry().deserialize(structuredClone(serialized, { transfer: transfers })) as WorkerTileWithData;
   const tile = new Tile(tileID, 512);
-  tile.loadVectorData(restored, { hasLayer: (id: string) => id in index._layers, getLayer: (id: string) => index._layers[id] } as unknown as Style);
+  tile.loadVectorData(restored, {
+    hasLayer: (id: string) => id in index._layers,
+    getLayer: (id: string) => index._layers[id],
+  } as unknown as Style);
   return { tile, tileID, expected };
 }
 
@@ -91,9 +157,25 @@ describe('worker solid line compilation', () => {
   it('uploads data shape and keeps its committed interpolation before the held first draw', async () => {
     const { tile, tileID } = await workerLines(false, false, {
       'line-width': 2,
-      'line-gap-width': ['interpolate', ['linear'], ['zoom'], 0, ['get', 'gap'], 1, 12],
+      'line-gap-width': [
+        'interpolate',
+        ['linear'],
+        ['zoom'],
+        0,
+        ['get', 'gap'],
+        1,
+        12,
+      ],
       'line-offset': ['get', 'offset'],
-      'line-blur': ['interpolate', ['linear'], ['zoom'], 0, ['get', 'blur'], 1, 4],
+      'line-blur': [
+        'interpolate',
+        ['linear'],
+        ['zoom'],
+        0,
+        ['get', 'blur'],
+        1,
+        4,
+      ],
     });
     const conversion = beginTileConversion(tile.buckets, tileID, 7, 'roads', undefined, 0.25, SceneMode.SCENE3D);
     advanceTileConversion(conversion, UNBOUNDED_BUDGET);
@@ -154,7 +236,13 @@ describe('worker solid line compilation', () => {
           expect(Array.from(indices)).toEqual(Array.from(expectedIndices));
           expect(instance.geometry.boundingSphere).toEqual(references[index].geometry.boundingSphere);
           expect(sourceRecords(instance.geometry)).toEqual(references[index].input);
-          expect(instance.id).toEqual({ type: 'line', tileId: 'roads/0', layerId: layer.layerId, featureIndex: references[index].featureIndex, generationId: 7 });
+          expect(instance.id).toEqual({
+            type: 'line',
+            tileId: 'roads/0',
+            layerId: layer.layerId,
+            featureIndex: references[index].featureIndex,
+            generationId: 7,
+          });
           if (publication === 0)
             firstGeometries.push(instance.geometry);
           else expect(instance.geometry).toBe(firstGeometries[geometryIndex]);
@@ -194,7 +282,10 @@ describe('worker solid line compilation', () => {
     for (const layer of build.byLayer) {
       const bucket = tile.buckets[layer.layerId] as LineBucket;
       for (const [index, source] of layer.sources.entries()) {
-        const expected = createLineGeometry(source.positions, { ...(bucket.featureLineJoinCaps[source.featureIndex] ?? bucket.lineJoinCap), widthPx: 255 }, true, { tileID: tileID.canonical, tilePositions: source.tilePositions })!;
+        const expected = createLineGeometry(source.positions, {
+          ...(bucket.featureLineJoinCaps[source.featureIndex] ?? bucket.lineJoinCap),
+          widthPx: 255,
+        }, true, { tileID: tileID.canonical, tilePositions: source.tilePositions })!;
         expect(layer.instances![index].geometry.attributes).toEqual(expected.attributes);
         expect(layer.instances![index].geometry.indices).toEqual(expected.indices);
         expect(sourceRecords(layer.instances![index].geometry)).toEqual(sourceRecords(expected));
@@ -220,7 +311,12 @@ describe('worker solid line compilation', () => {
     discardLineBuild(changed);
     bucket.featureLineJoinCaps[source.featureIndex] = original;
     compiler.mockClear();
-    const replaced = beginLineBuild([{ ...source, positions: source.positions.slice() }], tile.buckets, 'roads/0', tileID, 7, 0);
+    const replaced = beginLineBuild([
+      {
+        ...source,
+        positions: source.positions.slice(),
+      },
+    ], tile.buckets, 'roads/0', tileID, 7, 0);
     expect(stepLineBuild(replaced, UNBOUNDED_BUDGET)).toBe(true);
     expect(compiler).toHaveBeenCalledTimes(1);
     discardLineBuild(replaced);
@@ -231,7 +327,9 @@ describe('worker solid line compilation', () => {
     const preparation = vi.spyOn(preparedGeometry, 'prepareLineGeometry');
     const { tile, tileID } = await workerLines(true);
     expect(preparation).not.toHaveBeenCalled();
-    const dash = { material: new DashMaterial(new DashAtlas(256, 64)) };
+    const dash = {
+      material: new DashMaterial(new DashAtlas(256, 64)),
+    };
     const compiler = vi.spyOn(LineGeometryCache.prototype, 'compile');
     const conversion = beginTileConversion(tile.buckets, tileID, 7, 'roads', undefined, 0, SceneMode.SCENE3D);
     advanceTileConversion(conversion, UNBOUNDED_BUDGET);
@@ -243,7 +341,12 @@ describe('worker solid line compilation', () => {
       const bucket = tile.buckets[layer.layerId] as LineBucket;
       for (const [index, source] of layer.sources.entries()) {
         const rows = dashRowsForFeature(bucket, source.featureIndex, layer.layerId, undefined, dash.material.atlas)!;
-        const expected = createLineGeometry(source.positions, { ...(bucket.featureLineJoinCaps[source.featureIndex] ?? bucket.lineJoinCap), widthPx: 255, dashFrom: rows.from, dashTo: rows.to }, false, { tileID: tileID.canonical, tilePositions: source.tilePositions })!;
+        const expected = createLineGeometry(source.positions, {
+          ...(bucket.featureLineJoinCaps[source.featureIndex] ?? bucket.lineJoinCap),
+          widthPx: 255,
+          dashFrom: rows.from,
+          dashTo: rows.to,
+        }, false, { tileID: tileID.canonical, tilePositions: source.tilePositions })!;
         expect(layer.instances![index].geometry.attributes).toEqual(expected.attributes);
         expect(layer.instances![index].geometry.indices).toEqual(expected.indices);
         expect(sourceRecords(layer.instances![index].geometry)).toEqual(sourceRecords(expected));

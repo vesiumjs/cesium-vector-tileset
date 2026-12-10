@@ -46,7 +46,9 @@ export class FillBufferPaint {
         // Cesium's projection clamps at 85 degrees. Keep the full latitude
         // range here; exact poles remain fixed under finite Mercator offsets.
         mercator[offset + 1] = Math.abs(cartographic.latitude) === Math.PI / 2
-          ? (cartographic.latitude > 0 ? -Infinity : Infinity)
+          ? (cartographic.latitude > 0
+              ? -Infinity
+              : Infinity)
           : 0.5 - Math.log(Math.tan(Math.PI / 4 + cartographic.latitude / 2)) / (2 * Math.PI);
         mercator[offset + 2] = cartographic.height;
         this._maximumHeight = Math.max(this._maximumHeight, cartographic.height);
