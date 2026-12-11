@@ -100,17 +100,17 @@ The library implements a subset of MapLibre's version 8 style features.
 
 ### Rendering and styles
 
-| Feature                                       | Support     | Details                                                                                                                                                                         |
-| --------------------------------------------- | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Scene modes                                   | Supported   | 3D globe, 2D and Columbus View.                                                                                                                                                 |
-| Layer types                                   | Supported   | `background`, `fill`, `line`, `circle`, `symbol`, `fill-extrusion` and `raster`.                                                                                                |
-| Style expressions and filters                 | Supported   | Includes data-driven styling, icons and image patterns.                                                                                                                         |
-| Text                                          | Supported   | Includes bidirectional text; fonts must cover the displayed glyphs.                                                                                                             |
-| Draping                                       | Partial     | Ordinary fills can drape onto terrain or 3D Tiles through `heightReference` on compatible Cesium scenes. Other layers, including fill patterns, retain their ellipsoid heights. |
-| Feature picking                               | Supported   | Enable through `allowPicking` and use Cesium's native `scene.pick` / `scene.drillPick`, including labels and icons.                                                             |
-| `heatmap`, `hillshade`, `color-relief`        | Unsupported | These layer types are not implemented.                                                                                                                                          |
-| `line-gradient`                               | Unsupported | This line paint property is not implemented.                                                                                                                                    |
-| `*-layer-blend`, `pitch`/`bearing` in filters | Unsupported | Rejected during style validation. `*-layer-blend: "normal"` is accepted.                                                                                                        |
+| Feature                                | Support     | Details                                                                                                                                                                         |
+| -------------------------------------- | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Scene modes                            | Supported   | 3D globe, 2D and Columbus View.                                                                                                                                                 |
+| Layer types                            | Supported   | `background`, `fill`, `line`, `circle`, `symbol`, `fill-extrusion` and `raster`.                                                                                                |
+| Style expressions and filters          | Supported   | Includes data-driven styling, icons and image patterns.                                                                                                                         |
+| Text                                   | Supported   | Includes bidirectional text; fonts must cover the displayed glyphs.                                                                                                             |
+| Draping                                | Partial     | Ordinary fills can drape onto terrain or 3D Tiles through `heightReference` on compatible Cesium scenes. Other layers, including fill patterns, retain their ellipsoid heights. |
+| Feature picking                        | Supported   | Enable through `allowPicking` and use Cesium's native `scene.pick` / `scene.drillPick`, including labels and icons.                                                             |
+| `heatmap`, `hillshade`, `color-relief` | Unsupported | These layer types are not implemented.                                                                                                                                          |
+| `line-gradient`                        | Ignored     | Not implemented; lines draw with `line-color` and a warning is logged.                                                                                                          |
+| `*-layer-blend`                        | Ignored     | Values other than `"normal"` draw as `"normal"` and log a warning.                                                                                                              |
 
 ### DEM and terrain
 
