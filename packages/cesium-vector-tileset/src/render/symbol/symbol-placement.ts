@@ -1,5 +1,6 @@
 import type { OverlapMode } from '../../style/style-layer/overlap-mode';
 import type { EvaluatedZoomSize } from '../../symbol/symbol-size';
+import type { SymbolCameraFilter } from './symbol-camera-filter';
 import type { SymbolPrimitiveGeometry, SymbolTileGeometry } from './symbol-geometry';
 import type { SymbolTranslation, TranslatedSymbolPosition } from './symbol-translation';
 import Point from '@mapbox/point-geometry';
@@ -44,8 +45,10 @@ export interface PlacementView {
    * shader draws (`u_camera_zoom`).
    */
   cameraZoom: number;
-  /** Actual ground bearing from the same frozen public camera basis. */
+  /** Actual ground bearing from the same frozen public camera basis, in radians. */
   bearing?: number;
+  /** MapLibre pitch from the same basis, in radians; 0 looks straight down. */
+  pitch?: number;
   /** Focus distance and clip W share Native world units. */
   cameraToCenterDistance: number | undefined;
   orthographic: boolean;
@@ -61,7 +64,7 @@ function projectionSnapshot(view: PlacementView): PlacementView {
   if (previous
     && previous.width === view.width && previous.height === view.height
     && previous.pixelRatio === view.pixelRatio && previous.cameraZoom === view.cameraZoom
-    && previous.bearing === view.bearing
+    && previous.bearing === view.bearing && previous.pitch === view.pitch
     && previous.cameraToCenterDistance === view.cameraToCenterDistance
     && previous.orthographic === view.orthographic && previous.mercatorProjection === view.mercatorProjection
     && previous.projectPosition === view.projectPosition && previous.isPointVisible === view.isPointVisible
@@ -351,6 +354,8 @@ export interface SymbolPlacementOptions {
   iconOptional?: boolean;
   textTranslation?: SymbolTranslation;
   iconTranslation?: SymbolTranslation;
+  /** Present only for a layer whose filter uses pitch or bearing. */
+  cameraFilter?: SymbolCameraFilter;
 }
 
 interface SymbolSelectionVisibility {
@@ -555,6 +560,19 @@ export class SymbolTilePlacement {
     const icon = pair.icon === -1
       ? undefined
       : this._icon!;
+    // A full generation evaluates the camera filter like MapLibre: a failing
+    // symbol is hidden and reserves nothing. Selection refiltering visits only
+    // the generation's placed pairs and never re-evaluates it.
+    if (!this._eligibility && this._options.cameraFilter && !this._options.cameraFilter.passes(pair, this._view)) {
+      if (text) {
+        this._setVisibility(this._textVisibility, pair.text, 0);
+        if (pair.textAlternative !== undefined)
+          this._setVisibility(this._textVisibility, pair.textAlternative, 0);
+      }
+      if (icon)
+        this._setVisibility(this._iconVisibility, pair.icon, 0);
+      return;
+    }
     const textAlwaysShow = text?.overlapMode === 'always' && (icon?.overlapMode === 'always' || !icon || this._options.iconOptional === true);
     const iconAlwaysShow = icon?.overlapMode === 'always' && (text?.overlapMode === 'always' || !text || this._options.textOptional === true);
     const textTranslation = this._options.textTranslation ?? NO_SYMBOL_TRANSLATION;

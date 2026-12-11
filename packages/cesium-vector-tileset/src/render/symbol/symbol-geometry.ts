@@ -1,6 +1,6 @@
 import type { CollisionBoxArray, TextAnchorOffsetArray } from '../../data/array-types.g';
 import type { SymbolBucket } from '../../data/bucket-runtime';
-import type { ProgramConfiguration } from '../../data/program-configuration';
+import type { FeaturePaintRange, ProgramConfiguration } from '../../data/program-configuration';
 import type { OverlapMode } from '../../style/style-layer/overlap-mode';
 import type { TextAnchor } from '../../style/style-layer/variable-text-anchor';
 import type { SizeData } from '../../symbol/symbol-size';
@@ -126,6 +126,33 @@ export interface LineLabelView {
   writingMode: number;
   /** The other worker writing orientation, in this part's instance array. */
   alternate?: number;
+}
+
+/**
+ * Source feature index of an extracted instance. Worker SymbolInstanceArray
+ * stores a Uint16 featureIndex; original paint ranges retain the full source
+ * ordinal, including line labels whose runtime collision circles have no
+ * worker collision box.
+ *
+ * @param featureRanges - the half's ProgramConfigurationSet feature ranges, in vertex order
+ * @returns undefined when no range covers the instance's first paint slot
+ */
+export function symbolSourceFeatureIndex(featureRanges: readonly FeaturePaintRange[], instance: SymbolInstance): number | undefined {
+  const vertex = instance.paintVertexStart;
+  if (vertex === undefined)
+    return undefined;
+  let start = 0;
+  let end = featureRanges.length;
+  while (start < end) {
+    const middle = (start + end) >>> 1;
+    if (featureRanges[middle].end <= vertex)
+      start = middle + 1;
+    else end = middle;
+  }
+  const range = featureRanges[start];
+  return range && vertex >= range.start && vertex < range.end
+    ? range.index
+    : undefined;
 }
 
 export interface SymbolTileGeometry {

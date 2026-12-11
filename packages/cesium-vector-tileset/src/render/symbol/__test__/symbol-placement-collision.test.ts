@@ -1,4 +1,4 @@
-import type { SymbolLayerSpecification } from '@maplibre/maplibre-gl-style-spec';
+import type { FilterSpecification, SymbolLayerSpecification } from '@maplibre/maplibre-gl-style-spec';
 import type { SymbolBucket } from '../../../data/bucket/symbol-bucket';
 import type { WorkerMessageSender } from '../../../worker/worker-channel';
 import type { SymbolPrimitiveGeometry } from '../symbol-geometry';
@@ -34,6 +34,7 @@ import { getTileSkewVectors } from '../../../../../../node_modules/maplibre-gl/s
 import { OverscaledTileID as MapTileID } from '../../../../../../node_modules/maplibre-gl/src/tile/tile_id';
 // eslint-disable-next-line antfu/no-import-node-modules-by-path -- Independent MapLibre paint-to-tile conversion.
 import { translatePosition } from '../../../../../../node_modules/maplibre-gl/src/util/util';
+import { GEOJSON_TILE_LAYER_NAME } from '../../../data/feature-index';
 import { GeoJSONWorkerSource } from '../../../source/geojson-worker-source';
 import { StyleLayerIndex } from '../../../style/style-layer-index';
 import { OverscaledTileID } from '../../../tile/tile-id';
@@ -41,6 +42,7 @@ import { AlphaImage, RGBAImage } from '../../../util/image';
 import { cameraFrame } from '../../scene/__test__/camera-helper';
 import { UNBOUNDED_BUDGET } from '../../scene/frame-budget';
 import { captureCameraForFrame, zoomForFrame } from '../../scene/render-frame';
+import { SymbolCameraFilter } from '../symbol-camera-filter';
 import { symbolFrame } from '../symbol-frame';
 import { projectGlyphsAlongLine, symbolBucketGeometry } from '../symbol-geometry';
 import { symbolGeometry } from '../symbol-gpu-resources';
@@ -1145,7 +1147,7 @@ it('updates real collision visibility when a zero composite lower stop grows at 
 });
 
 // Dense labels must try worker candidates; multiline candidates must draw once.
-async function variableLabels(variable: boolean, multiline = false, count = 2, options: { layerId?: string; layout?: SymbolLayerSpecification['layout']; paint?: SymbolLayerSpecification['paint']; bearing?: number; pitch?: number; cameraZoom?: number; sourceZoom?: number; coordinates?: [number, number]; focusOffset?: number } = {}) {
+async function variableLabels(variable: boolean, multiline = false, count = 2, options: { layerId?: string; layout?: SymbolLayerSpecification['layout']; paint?: SymbolLayerSpecification['paint']; bearing?: number; pitch?: number; cameraZoom?: number; sourceZoom?: number; coordinates?: [number, number]; focusOffset?: number; filter?: FilterSpecification } = {}) {
   const zoom = options.cameraZoom ?? 14;
   const sourceZoom = options.sourceZoom ?? zoom;
   const coordinates = options.coordinates ?? [0.001, -0.001];
@@ -1156,6 +1158,7 @@ async function variableLabels(variable: boolean, multiline = false, count = 2, o
     id: options.layerId ?? 'labels',
     type: 'symbol',
     source: 'points',
+    filter: options.filter,
     layout: {
       'text-field': ['get', 'label'],
       'text-font': ['Test'],
@@ -1205,25 +1208,23 @@ async function variableLabels(variable: boolean, multiline = false, count = 2, o
       ]));
     },
   } as unknown as WorkerMessageSender, new StyleLayerIndex([layer]), ['square']);
+  const features = Array.from({ length: count }, (_, id) => ({
+    type: 'Feature' as const,
+    id,
+    properties: {
+      label: multiline
+        ? 'ABC\nA'
+        : id === 0
+          ? 'ABC'
+          : 'DEF',
+    },
+    geometry: { type: 'Point' as const, coordinates },
+  }));
   await worker.loadData({
     type: 'geojson',
     source: 'points',
     geojsonVtOptions: { maxZoom: sourceZoom, extent: 8192 },
-    data: {
-      type: 'FeatureCollection',
-      features: Array.from({ length: count }, (_, id) => ({
-        type: 'Feature',
-        id,
-        properties: {
-          label: multiline
-            ? 'ABC\nA'
-            : id === 0
-              ? 'ABC'
-              : 'DEF',
-        },
-        geometry: { type: 'Point', coordinates },
-      })),
-    },
+    data: { type: 'FeatureCollection', features },
   });
   const result = await worker.loadTile({
     uid: `${variable}-${multiline}`,
@@ -1303,6 +1304,17 @@ async function variableLabels(variable: boolean, multiline = false, count = 2, o
     iconOptional: bucket.layers[0].layout.get('icon-optional'),
     textTranslation,
     iconTranslation,
+    ...(bucket.layers[0]._featureFilter.needCamera
+      ? {
+          cameraFilter: new SymbolCameraFilter(bucket.layers[0]._featureFilter, {
+            geometry: extracted,
+            bucket,
+            featureIndex: result.featureIndex,
+            sourceLayer: GEOJSON_TILE_LAYER_NAME,
+            tileID,
+          }),
+        }
+      : {}),
   });
   native.advance(Infinity, new SymbolProjectionContext());
   native.commit();
@@ -1313,7 +1325,18 @@ async function variableLabels(variable: boolean, multiline = false, count = 2, o
   const mapID = new MapTileID(sourceZoom, 0, sourceZoom, sourceX, sourceY);
   const mapTile = {
     getBucket: () => mapBucket,
-    latestFeatureIndex: result.featureIndex,
+    // Map's camera filter reads the original source feature; GeoJSON tile
+    // features keep input order. Other Map paths use the real index.
+    latestFeatureIndex: Object.assign(Object.create(result.featureIndex), {
+      loadVTLayers: () => ({
+        [GEOJSON_TILE_LAYER_NAME]: {
+          feature: (index: number) => ({ ...features[index], type: 1 }),
+        },
+      }),
+      sourceLayerCoder: {
+        decode: () => GEOJSON_TILE_LAYER_NAME,
+      },
+    }),
     tileID: mapID,
     tileSize: 512,
     collisionBoxArray: result.collisionBoxArray,
@@ -1383,6 +1406,42 @@ it('draws one requested multiline label rather than all worker justification can
   const variable = await variableLabels(true, true, 1);
   expect(variable.mapGlyphs).toBe(4);
   expect(variable.nativeVisibleTriangles).toBe(variable.mapVisibleTriangles);
+});
+
+it.each([
+  [20, 35, 2],
+  [50, 35, 1],
+  [20, -35, 1],
+])('hides labels failing a pitch/bearing filter at pitch %d bearing %d as official Placement does', async (pitch, bearing, visible) => {
+  const { mapVisible, nativeVisible, bucket } = await variableLabels(false, false, 2, {
+    pitch,
+    bearing,
+    layout: { 'text-allow-overlap': true },
+    filter: [
+      'any',
+      [
+        '==',
+        ['get', 'label'],
+        'ABC',
+      ],
+      [
+        'all',
+        [
+          '<',
+          ['pitch'],
+          30,
+        ],
+        [
+          '>',
+          ['bearing'],
+          0,
+        ],
+      ],
+    ],
+  });
+  expect(bucket.symbolInstances.length).toBe(2);
+  expect(mapVisible).toBe(visible);
+  expect(nativeVisible).toBe(visible);
 });
 
 function publishVariableTile(renderer: SymbolTileRenderer, data: Awaited<ReturnType<typeof variableLabels>>, tileId = 'variable') {

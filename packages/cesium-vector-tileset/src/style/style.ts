@@ -1435,7 +1435,8 @@ export class Style extends Evented<StyleEventType> {
       return;
     }
 
-    if (this._validate(validateStyle.filter, `layers.${layer.id}.filter`, filter, null, options)) {
+    // The layer type lets the spec accept pitch/bearing only in symbol filters.
+    if (this._validate(validateStyle.filter, `layers.${layer.id}.filter`, filter, { layerType: layer.type }, options)) {
       return;
     }
 
@@ -1635,7 +1636,7 @@ export class Style extends Evented<StyleEventType> {
   /**
    * @internal
    */
-  private _validate(validate: Validator, key: string, value: unknown, props: Pick<ValidatorOptions, 'arrayIndex'> | null, options: StyleSetterOptions = {}): boolean {
+  private _validate(validate: Validator, key: string, value: unknown, props: Pick<ValidatorOptions, 'arrayIndex' | 'layerType'> | null, options: StyleSetterOptions = {}): boolean {
     if (options.validate === false)
       return false;
     return validateAndEmit(this, validate, {

@@ -63,6 +63,7 @@ export function symbolFrame(snapshot: CameraFrameSnapshot, cameraZoom: number): 
     pixelRatio: snapshot.pixelRatio,
     cameraZoom,
     bearing: snapshot.bearing,
+    pitch: snapshot.pitch,
     mercatorProjection: mapProjection instanceof WebMercatorProjection,
     cameraToCenterDistance: snapshot.cameraToCenterDistance,
     orthographic: snapshot.orthographic,
