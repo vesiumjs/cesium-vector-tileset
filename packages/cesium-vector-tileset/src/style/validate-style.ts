@@ -162,8 +162,8 @@ function unsupportedError(key: string, value: unknown, feature: string): Validat
 }
 
 /**
- * The layer still draws without the property, so it is skipped with a logged warning rather than
- * rejecting the style: `line-gradient` falls back to `line-color`, `*-layer-blend` to `normal`.
+ * The layer still draws as `normal` blending, so it is skipped with a logged warning rather than
+ * rejecting the style.
  */
 function ignoredPaintWarning(key: string, value: unknown, feature: string): ValidationError {
   return new ValidationError(key, value, `${feature} is not supported by the Cesium Primitive renderer and is ignored.`, null, 'warning');
@@ -173,9 +173,11 @@ function ignoredPaintWarning(key: string, value: unknown, feature: string): Vali
 function unsupportedPaintProperty(name: string, value: unknown, key: string): ValidationError[] {
   if (value === undefined || value === null)
     return [];
+  // Code generation leaves `line-gradient` out of the line paint properties, so a layer
+  // carrying it cannot be constructed; the style has to be rejected.
   if (name === 'line-gradient') {
     return [
-      ignoredPaintWarning(key, value, name),
+      unsupportedError(key, value, name),
     ];
   }
   if (name.endsWith('-layer-blend') && value !== 'normal') {

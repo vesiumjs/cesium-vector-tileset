@@ -109,7 +109,7 @@ The library implements a subset of MapLibre's version 8 style features.
 | Draping                                | Partial     | Ordinary fills can drape onto terrain or 3D Tiles through `heightReference` on compatible Cesium scenes. Other layers, including fill patterns, retain their ellipsoid heights. |
 | Feature picking                        | Supported   | Enable through `allowPicking` and use Cesium's native `scene.pick` / `scene.drillPick`, including labels and icons.                                                             |
 | `heatmap`, `hillshade`, `color-relief` | Unsupported | These layer types are not implemented.                                                                                                                                          |
-| `line-gradient`                        | Ignored     | Not implemented; lines draw with `line-color` and a warning is logged.                                                                                                          |
+| `line-gradient`                        | Unsupported | This line paint property is not implemented.                                                                                                                                    |
 | `*-layer-blend`                        | Ignored     | Values other than `"normal"` draw as `"normal"` and log a warning.                                                                                                              |
 
 ### DEM and terrain
