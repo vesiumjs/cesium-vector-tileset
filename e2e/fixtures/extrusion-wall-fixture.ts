@@ -6,14 +6,10 @@ import { Cartesian3, Cartesian4, Color, EllipsoidTerrainProvider, Matrix4, Scene
 import { Map as MapLibre, setWorkerUrl } from 'maplibre-gl';
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url';
 import { CesiumVectorTileset } from '../../packages/cesium-vector-tileset';
+import { referenceCamera } from './maplibre-reference-camera';
 import 'cesium/Build/Cesium/Widgets/widgets.css';
 import 'maplibre-gl/dist/maplibre-gl.css';
 
-interface ReferenceTransform {
-  projectionMatrix: ArrayLike<number>;
-  modelViewProjectionMatrix: ArrayLike<number>;
-  cameraPosition: ArrayLike<number>;
-}
 interface ExtrusionDraw { globe: boolean; transition?: number; tileMercator?: number[] }
 
 // Inspect the actual linked program, including MapLibre's std140 uniforms.
@@ -210,7 +206,7 @@ async function createWallComparison() {
   }) as unknown as TestViewer;
   viewer.scene.globe.baseColor = Color.BLACK;
   viewer.scene.renderError.addEventListener((_scene, error: Error) => errors.push(error.stack ?? error.message));
-  const transform = (reference as unknown as { _camera: { transform: ReferenceTransform } })._camera.transform;
+  const transform = referenceCamera(reference);
   const view = Matrix4.multiply(Matrix4.inverse(Matrix4.fromArray(Array.from(transform.projectionMatrix)), new Matrix4()), Matrix4.fromArray(Array.from(transform.modelViewProjectionMatrix)), new Matrix4());
   const direction = Cartesian3.normalize(new Cartesian3(-view[2], -view[6], -view[10]), new Cartesian3());
   const up = Cartesian3.normalize(new Cartesian3(view[1], view[5], view[9]), new Cartesian3());
