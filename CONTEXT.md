@@ -13,6 +13,9 @@ _避免_：把 Bucket 称为可见瓦片或 Cesium Primitive。
 地球的已渲染矩形只授权区域——它自身的地形四叉树级别不参与选级——级别由来源的派生 LOD 与来源 zoom 范围决定。
 _避免_：把 Covering 称为已绘制瓦片集合；把 Cesium 的屏幕空间误差当作来源选级依据。
 
+**瓦片格网（Tile grid / world）**：来源瓦片 z/x/y 与地理位置之间的对应关系，由样式 `projection` 选择，同一地图内所有来源共用。内置 Web Mercator 与 EPSG:4326，其他投影通过 `CesiumVectorTileset.addProjection` 注册。格网只决定瓦片选取与放置；地图缩放级别和像素度量始终按 Web Mercator 计算。瓦片 ID 携带所属格网，Worker 依据请求中的格网描述重建。
+_避免_：把格网称为 Cesium 的 TilingScheme 或场景投影（scene mode）。
+
 **可渲染瓦片（Renderable tile）**：当前有数据、可用于覆盖视口的瓦片；加载或缩放期间可由父级或子级瓦片代替理想瓦片。
 
 **活动瓦片（Active tile）**：仍参与当前来源调度的瓦片，包括加载中的理想瓦片、父子替代瓦片以及等待淡出结束的瓦片；活动不表示已经可见或可绘制。
