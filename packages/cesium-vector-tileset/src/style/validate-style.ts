@@ -165,7 +165,7 @@ function unsupportedError(key: string, value: unknown, feature: string): Validat
 function unsupportedPaintProperty(name: string, value: unknown, key: string): ValidationError[] {
   if (value === undefined || value === null)
     return [];
-  if (name === 'line-gradient' || name === 'fill-rounded-corner-distance') {
+  if (name === 'line-gradient') {
     return [
       unsupportedError(key, value, name),
     ];
