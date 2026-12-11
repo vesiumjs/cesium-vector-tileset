@@ -21,6 +21,7 @@ export function writeThirdPartyNotices(): void {
     ['gl-matrix', '../node_modules/gl-matrix/LICENSE.md'],
     ['pbf', '../node_modules/pbf/LICENSE'],
     ['potpack', '../node_modules/potpack/LICENSE'],
+    ['proj4 (loaded by the tile Worker for a registered CRS)', '../node_modules/proj4/LICENSE.md'],
     ['tinyqueue', '../node_modules/tinyqueue/LICENSE'],
   ];
 
@@ -34,6 +35,16 @@ export function writeThirdPartyNotices(): void {
     const license = new URL('./LICENSE.md', pathToFileURL(entry));
     notices.push(`${name} (geometry Worker runtime and upstream notices)\n\n${readFileSync(license, 'utf8').trim()}`);
     runtimeRequire = createRequire(entry);
+  }
+
+  // proj4 bundles its own dependencies into the same lazily loaded Worker chunk.
+  const proj4Require = createRequire(packageRequire.resolve('proj4'));
+  for (const [name, file] of [
+    ['mgrs', 'license.md'],
+    ['wkt-parser', 'LICENSE.md'],
+  ]) {
+    const license = new URL(`./${file}`, pathToFileURL(proj4Require.resolve(`${name}/package.json`)));
+    notices.push(`${name} (bundled with proj4)\n\n${readFileSync(license, 'utf8').trim()}`);
   }
 
   // murmurhash-js publishes its complete MIT license only in the README.

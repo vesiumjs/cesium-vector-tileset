@@ -34,6 +34,7 @@ import { getTileSkewVectors } from '../../../../../../node_modules/maplibre-gl/s
 import { OverscaledTileID as MapTileID } from '../../../../../../node_modules/maplibre-gl/src/tile/tile_id';
 // eslint-disable-next-line antfu/no-import-node-modules-by-path -- Independent MapLibre paint-to-tile conversion.
 import { translatePosition } from '../../../../../../node_modules/maplibre-gl/src/util/util';
+import { mercatorWorld } from '../../../geo/world-coordinate-helper';
 import { GeoJSONWorkerSource } from '../../../source/geojson-worker-source';
 import { StyleLayerIndex } from '../../../style/style-layer-index';
 import { OverscaledTileID } from '../../../tile/tile-id';
@@ -157,7 +158,7 @@ function placeIcons(icon: SymbolPrimitiveGeometry, view: PlacementView, index: S
 async function workerIcons(size: NonNullable<SymbolLayerSpecification['layout']>['icon-size'], spriteSize = { width: 20, height: 10 }, allowOverlap = false, coordinates = [
   [0, 0],
   [0.001, 0],
-], tileID = new OverscaledTileID(15, 0, 15, 16384, 16384), pitchAlignment: 'map' | 'viewport' = 'viewport') {
+], tileID = new OverscaledTileID(15, 0, 15, 16384, 16384, mercatorWorld), pitchAlignment: 'map' | 'viewport' = 'viewport') {
   const worker = new GeoJSONWorkerSource({
     sendAsync: async () => ({
       square: {
@@ -186,6 +187,7 @@ async function workerIcons(size: NonNullable<SymbolLayerSpecification['layout']>
   await worker.loadData({
     type: 'geojson',
     source: 'points',
+    world: mercatorWorld.descriptor,
     geojsonVtOptions: { maxZoom: tileID.canonical.z, extent: 8192 },
     data: {
       type: 'FeatureCollection',
@@ -200,6 +202,7 @@ async function workerIcons(size: NonNullable<SymbolLayerSpecification['layout']>
     uid: 'layout-box',
     type: 'geojson',
     source: 'points',
+    world: mercatorWorld.descriptor,
     tileID,
     zoom: tileID.overscaledZ,
     pixelRatio: 1,
@@ -245,7 +248,7 @@ describe('symbol collision', () => {
       ? 2 ** zoom - 1
       : 2 ** (zoom - 1), latitude
       ? 0
-      : 2 ** (zoom - 1));
+      : 2 ** (zoom - 1), mercatorWorld);
     const { icon, result } = await workerIcons(size, { width: 20, height: 10 }, false, [
       [longitude, latitude],
     ], tileID, pitchAlignment);
@@ -274,6 +277,7 @@ describe('symbol collision', () => {
     const snapshot = captureCameraForFrame(frame, cameraCache, SceneMode.COLUMBUS_VIEW)!;
     const actualZoom = zoomForFrame({
       getSource: () => ({ type: 'geojson', maxzoom: zoom }),
+      world: mercatorWorld,
     }, frame, cameraCache)!.styleZoom;
     expect(Math.abs(actualZoom - map.zoom)).toBeLessThan(1e-6);
     const view = symbolFrame(snapshot, actualZoom);
@@ -332,7 +336,7 @@ describe('symbol collision', () => {
   });
 
   it('publishes a translated worker line moved in front of the real ellipsoid horizon', async () => {
-    const tileID = new OverscaledTileID(7, 0, 7, 85, 64);
+    const tileID = new OverscaledTileID(7, 0, 7, 85, 64, mercatorWorld);
     const worker = new GeoJSONWorkerSource({
       sendAsync: async () => ({
         square: {
@@ -360,6 +364,7 @@ describe('symbol collision', () => {
     await worker.loadData({
       type: 'geojson',
       source: 'line',
+      world: mercatorWorld.descriptor,
       geojsonVtOptions: { maxZoom: 7, extent: 8192 },
       data: {
         type: 'Feature',
@@ -377,6 +382,7 @@ describe('symbol collision', () => {
       uid: 'horizon-line',
       type: 'geojson',
       source: 'line',
+      world: mercatorWorld.descriptor,
       tileID,
       zoom: 7,
       pixelRatio: 1,
@@ -415,6 +421,7 @@ describe('symbol collision', () => {
     const snapshot = captureCameraForFrame(frame, cameraCache, SceneMode.SCENE3D)!;
     const zoom = zoomForFrame({
       getSource: () => ({ type: 'geojson', maxzoom: 7 }),
+      world: mercatorWorld,
     }, frame, cameraCache)!.styleZoom;
     // A retained worker generation keeps its source canonical zoom while
     // projection and translation follow the real current Native camera zoom.
@@ -1151,7 +1158,7 @@ async function variableLabels(variable: boolean, multiline = false, count = 2, o
   const coordinates = options.coordinates ?? [0.001, -0.001];
   const sourceX = Math.floor((coordinates[0] / 360 + 0.5) * 2 ** sourceZoom);
   const sourceY = Math.floor((0.5 - Math.asinh(Math.tan(coordinates[1] * Math.PI / 180)) / (2 * Math.PI)) * 2 ** sourceZoom);
-  const tileID = new OverscaledTileID(sourceZoom, 0, sourceZoom, sourceX, sourceY);
+  const tileID = new OverscaledTileID(sourceZoom, 0, sourceZoom, sourceX, sourceY, mercatorWorld);
   const layer: SymbolLayerSpecification = {
     id: options.layerId ?? 'labels',
     type: 'symbol',
@@ -1208,6 +1215,7 @@ async function variableLabels(variable: boolean, multiline = false, count = 2, o
   await worker.loadData({
     type: 'geojson',
     source: 'points',
+    world: mercatorWorld.descriptor,
     geojsonVtOptions: { maxZoom: sourceZoom, extent: 8192 },
     data: {
       type: 'FeatureCollection',
@@ -1229,6 +1237,7 @@ async function variableLabels(variable: boolean, multiline = false, count = 2, o
     uid: `${variable}-${multiline}`,
     type: 'geojson',
     source: 'points',
+    world: mercatorWorld.descriptor,
     tileID,
     zoom: sourceZoom,
     pixelRatio: 1,
@@ -1285,6 +1294,7 @@ async function variableLabels(variable: boolean, multiline = false, count = 2, o
   const snapshot = captureCameraForFrame(frame, cache, SceneMode.COLUMBUS_VIEW)!;
   const actualZoom = zoomForFrame({
     getSource: () => ({ type: 'geojson', maxzoom: sourceZoom }),
+    world: mercatorWorld,
   }, frame, cache)!.styleZoom;
   expect(Math.abs(actualZoom - map.zoom)).toBeLessThan(1e-6);
   const view = symbolFrame(snapshot, actualZoom);

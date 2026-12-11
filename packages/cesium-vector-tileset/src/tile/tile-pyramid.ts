@@ -1,4 +1,5 @@
 import type { FeatureState, SourceSpecification } from '@maplibre/maplibre-gl-style-spec';
+import type { WorldCoordinateHelper } from '../geo/world-coordinate-helper';
 import type { CanvasSourceSpecification } from '../source/canvas-source';
 import type { Source } from '../source/source';
 import type { LoadTileResult } from '../source/vector-tile-source';
@@ -164,6 +165,13 @@ export class TilePyramid extends Evented<SourceEventType> {
     this._state = new SourceFeatureState();
     this._didEmitContent = false;
     this._updated = false;
+  }
+
+  /** The world of the owning style, which every tile of this source is cut in. */
+  get world(): WorldCoordinateHelper {
+    if (!this.style)
+      throw new Error(`Source "${this.id}" has no style to take its tile world from.`);
+    return this.style.world;
   }
 
   onAdd(): void {
@@ -703,9 +711,9 @@ export class TilePyramid extends Evented<SourceEventType> {
       idealTileIDs = [];
     }
     else if (this._source.tileID) { // image source
-      const { z, x, y } = this._source.tileID;
+      const { z, x, y, world } = this._source.tileID;
       idealTileIDs = [
-        new OverscaledTileID(z, 0, z, x, y),
+        new OverscaledTileID(z, 0, z, x, y, world),
       ];
     }
     else {
@@ -821,7 +829,7 @@ export class TilePyramid extends Evented<SourceEventType> {
       if (priorCovering.idealTileIDs[i].key !== tile.key) {
         return false;
       }
-      if (centerChanged) {
+      if (centerChanged && tile.canonical.world.wraps) {
         const tileCenterLng = (tile.canonical.x + 0.5) / 2 ** tile.canonical.z * 360 - 180;
         if (Math.round((priorWorldCenter! - tileCenterLng) / 360)
           !== Math.round((worldCenter! - tileCenterLng) / 360)) {
@@ -1148,11 +1156,13 @@ export class TilePyramid extends Evented<SourceEventType> {
    * @internal
    */
   private _assignWorldCopies(tiles: OverscaledTileID[], centerLng: number): OverscaledTileID[] {
-    if (!Number.isFinite(centerLng)) {
+    // A CRS world is a bounded square without copies.
+    if (!Number.isFinite(centerLng) || !this.world.wraps) {
       return tiles;
     }
 
     return tiles.map((tileID) => {
+      // Wrapping worlds span 360 degrees of longitude per unit of x.
       const worldSize = 2 ** tileID.canonical.z;
       const tileCenterLng = (tileID.canonical.x + 0.5) / worldSize * 360 - 180;
       const wrap = Math.round((centerLng - tileCenterLng) / 360);

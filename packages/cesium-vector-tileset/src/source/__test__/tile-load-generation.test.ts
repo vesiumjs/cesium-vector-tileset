@@ -6,6 +6,7 @@ import { CollisionBoxArray, PosArray } from '../../data/array-types.g';
 import { CircleBucket } from '../../data/bucket-runtime';
 import { FeatureIndex } from '../../data/feature-index';
 import { ProgramConfigurationSet } from '../../data/program-configuration';
+import { mercatorWorld } from '../../geo/world-coordinate-helper';
 import { circleStyleForFeature } from '../../render/vector/feature-attributes';
 import { EvaluationParameters } from '../../style/evaluation-parameters';
 import { Style } from '../../style/style';
@@ -40,7 +41,7 @@ vi.mock('../../worker/dispatcher', () => ({
   },
 }));
 
-const tileID = new OverscaledTileID(2, 0, 2, 1, 1);
+const tileID = new OverscaledTileID(2, 0, 2, 1, 1, mercatorWorld);
 const sourceRadius = [
   'number',
   ['get', 'radius'],

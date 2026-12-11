@@ -4,6 +4,7 @@ import type { ImageAtlas } from '../assets/image-atlas';
 import type { CollisionBoxArray } from '../data/array-types.g';
 import type { Bucket } from '../data/bucket';
 import type { FeatureIndex } from '../data/feature-index';
+import type { WorldDescriptor } from '../geo/world-coordinate-helper';
 import type { CanonicalTileID, OverscaledTileID } from '../tile/tile-id';
 import type { ExpiryData, RequestParameters } from '../util/ajax';
 import type { AlphaImage } from '../util/image';
@@ -24,7 +25,10 @@ export interface TileParameters {
  * Parameters that are send when requesting to load a tile to the worker
  */
 export type WorkerTileParameters = TileParameters & {
+  /** Arrives without its world; the worker rebuilds it from {@link world}. */
   tileID: OverscaledTileID;
+  /** The world the style's tiles are cut in. */
+  world: WorldDescriptor;
   request?: RequestParameters;
   zoom: number;
   maxZoom?: number;

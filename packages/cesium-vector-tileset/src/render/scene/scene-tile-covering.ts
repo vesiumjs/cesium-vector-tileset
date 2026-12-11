@@ -251,6 +251,7 @@ export class SceneTileCovering {
         ? cached!.primaryTileIds
         : globeVisibleTileIDs(
             this._renderedGlobe,
+            tilePyramid.world,
             minZoom,
             zoom.zoom,
             lod,

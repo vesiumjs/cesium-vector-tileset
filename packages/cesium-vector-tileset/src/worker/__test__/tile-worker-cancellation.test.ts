@@ -8,6 +8,7 @@ import type { WorkerEndpoint } from '../worker-channel';
 import { GeoJSONVT } from '@maplibre/geojson-vt';
 import { fromGeojsonVt, fromVectorTileJs, GeoJSONWrapper } from '@maplibre/vt-pbf';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { mercatorWorld } from '../../geo/world-coordinate-helper';
 import { CanonicalTileID, OverscaledTileID } from '../../tile/tile-id';
 import { getArrayBuffer } from '../../util/ajax';
 import { RGBAImage } from '../../util/image';
@@ -87,6 +88,7 @@ async function fixture(type: 'vector' | 'geojson', options: { source?: string; l
       data: {
         type,
         source: sourceId,
+        world: mercatorWorld.descriptor,
         data: point,
         geojsonVtOptions: {},
       },
@@ -109,7 +111,8 @@ async function fixture(type: 'vector' | 'geojson', options: { source?: string; l
     type,
     source: sourceId,
     uid: 'tile',
-    tileID: new OverscaledTileID(0, 0, 0, 0, 0),
+    tileID: new OverscaledTileID(0, 0, 0, 0, 0, mercatorWorld),
+    world: mercatorWorld.descriptor,
     zoom: 0,
     pixelRatio: 1,
     promoteId: undefined,
@@ -273,10 +276,10 @@ describe('vector worker network cancellation', () => {
     const child = {
       ...params,
       uid: 'overzoom-child',
-      tileID: new OverscaledTileID(1, 0, 1, 0, 0),
+      tileID: new OverscaledTileID(1, 0, 1, 0, 0, mercatorWorld),
       zoom: 1,
       overzoomParameters: {
-        maxZoomTileID: new CanonicalTileID(0, 0, 0),
+        maxZoomTileID: new CanonicalTileID(0, 0, 0, mercatorWorld),
         overzoomRequest: params.request,
       },
     };
