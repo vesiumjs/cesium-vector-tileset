@@ -1,4 +1,4 @@
-import type { LayerSpecification } from '@maplibre/maplibre-gl-style-spec';
+import type { FilterSpecification, LayerSpecification } from '@maplibre/maplibre-gl-style-spec';
 import type { TilesetStyleSpecification as StyleSpecification } from '../tileset-options';
 import type { Evented } from '../util/evented';
 import type { StyleSetterOptions } from './style';
@@ -37,7 +37,39 @@ interface ValidateStyle {
   (style: StyleSpecification): readonly ValidationError[];
 }
 
-export const validateStyle = validateStyleMin as ValidateStyle;
+const specValidateStyle = validateStyleMin as ValidateStyle;
+
+/**
+ * Runs the renderer's unsupported-feature check only once the spec accepts the value, so that
+ * malformed input reports the spec error rather than a misleading "not supported".
+ */
+function withRendererSupport(validator: Validator, unsupported: (options: ValidatorOptions) => ValidationError[]): Validator {
+  return (options) => {
+    const errors = validator(options);
+    return errors.some(error => error.severity !== 'warning')
+      ? errors
+      : [
+          ...errors,
+          ...unsupported(options),
+        ];
+  };
+}
+
+/**
+ * The style-spec validators, with the single-value entries used by {@link Style.addLayer},
+ * {@link Style.setFilter} and {@link StyleLayer.setPaintProperty} extended to reject features
+ * MapLibre GL JS renders but the Cesium Primitive renderer does not. Whole styles get the same
+ * check in {@link validateStyleAndEmit}, after the adapter's Canvas source errors are resolved.
+ */
+export const validateStyle: ValidateStyle = Object.assign(
+  (style: StyleSpecification) => specValidateStyle(style),
+  specValidateStyle,
+  {
+    layer: withRendererSupport(specValidateStyle.layer, ({ value, key }) => unsupportedLayerFeatures(value as LayerSpecification, key ?? '')),
+    filter: withRendererSupport(specValidateStyle.filter, ({ value, key }) => unsupportedFilter(value as FilterSpecification, key ?? 'filter')),
+    paintProperty: withRendererSupport(specValidateStyle.paintProperty, ({ objectKey, value, key }) => unsupportedPaintProperty(objectKey ?? '', value, key ?? '')),
+  },
+);
 
 const canvasStyleSpec = {
   ...styleSpec,
@@ -114,24 +146,45 @@ export function validateStyleAndEmit(emitter: Evented, style: StyleSpecification
  * are ignored by GL JS as well and are therefore not listed.
  */
 function unsupportedLayerFeatures(layer: LayerSpecification, key: string): ValidationError[] {
-  const errors: ValidationError[] = [];
-  const unsupported = (path: string, value: unknown, feature: string) =>
-    errors.push(new ValidationError(`${key}.${path}`, value, `${feature} is not supported by the Cesium Primitive renderer.`));
+  const paint: Record<string, unknown> = layer.type === 'background'
+    ? {}
+    : layer.paint ?? {};
+  return [
+    ...Object.entries(paint).flatMap(([name, value]) => unsupportedPaintProperty(name, value, `${key}.paint.${name}`)),
+    ...(layer.type !== 'background' && layer.filter !== undefined
+      ? unsupportedFilter(layer.filter, `${key}.filter`)
+      : []),
+  ];
+}
 
-  if (layer.type === 'line' && layer.paint?.['line-gradient'] !== undefined)
-    unsupported('paint.line-gradient', layer.paint['line-gradient'], 'line-gradient');
-  if (layer.type === 'fill' && layer.paint?.['fill-rounded-corner-distance'] !== undefined)
-    unsupported('paint.fill-rounded-corner-distance', layer.paint['fill-rounded-corner-distance'], 'fill-rounded-corner-distance');
-  if (layer.type === 'fill' || layer.type === 'line' || layer.type === 'raster') {
-    const blendProperty = `${layer.type}-layer-blend` as const;
-    const blend = (layer.paint as Partial<Record<typeof blendProperty, unknown>> | undefined)?.[blendProperty];
-    if (blend !== undefined && blend !== 'normal')
-      unsupported(`paint.${blendProperty}`, blend, `${blendProperty} other than "normal"`);
+function unsupportedError(key: string, value: unknown, feature: string): ValidationError {
+  return new ValidationError(key, value, `${feature} is not supported by the Cesium Primitive renderer.`);
+}
+
+/** Paint property names are layer-type prefixed, so the name alone identifies the feature. */
+function unsupportedPaintProperty(name: string, value: unknown, key: string): ValidationError[] {
+  if (value === undefined || value === null)
+    return [];
+  if (name === 'line-gradient' || name === 'fill-rounded-corner-distance') {
+    return [
+      unsupportedError(key, value, name),
+    ];
   }
-  // GL JS re-evaluates `pitch` and `bearing` filters during symbol placement on every camera change.
-  if (layer.type !== 'background' && layer.filter !== undefined && featureFilter(layer.filter, `${key}.filter`).needCamera)
-    unsupported('filter', layer.filter, 'A filter using pitch or bearing');
-  return errors;
+  if (name.endsWith('-layer-blend') && value !== 'normal') {
+    return [
+      unsupportedError(key, value, `${name} other than "normal"`),
+    ];
+  }
+  return [];
+}
+
+/** GL JS re-evaluates `pitch` and `bearing` filters during symbol placement on every camera change. */
+function unsupportedFilter(filter: FilterSpecification, key: string): ValidationError[] {
+  return featureFilter(filter, key).needCamera
+    ? [
+        unsupportedError(key, filter, 'A filter using pitch or bearing'),
+      ]
+    : [];
 }
 
 /**
