@@ -3,7 +3,7 @@ import type { TilesetStyleSpecification as StyleSpecification } from '../tileset
 import type { Evented } from '../util/evented';
 import type { StyleSetterOptions } from './style';
 
-import { derefLayers, latest as styleSpec, validate, validateStyleMin, ValidationError } from '@maplibre/maplibre-gl-style-spec';
+import { derefLayers, featureFilter, latest as styleSpec, validate, validateStyleMin, ValidationError } from '@maplibre/maplibre-gl-style-spec';
 import { warnOnce } from '../util/errors';
 import { ErrorEvent } from '../util/evented';
 
@@ -101,13 +101,37 @@ export function validateStyleAndEmit(emitter: Evented, style: StyleSpecification
     }
   }
   if (!errors.some(error => error.severity !== 'warning')) {
-    for (const [index, layer] of derefLayers(style.layers).entries()) {
-      if (layer.type === 'line' && layer.paint?.['line-gradient'] !== undefined) {
-        errors.push(new ValidationError(`layers[${index}].paint.line-gradient`, layer.paint['line-gradient'], 'line-gradient is not supported by the Cesium Primitive renderer.'));
-      }
-    }
+    for (const [index, layer] of derefLayers(style.layers).entries())
+      errors.push(...unsupportedLayerFeatures(layer, `layers[${index}]`));
   }
   return emitValidationErrors(emitter, errors);
+}
+
+/**
+ * Style features that MapLibre GL JS renders but the Cesium Primitive renderer does not.
+ * The style spec accepts them, so without this check they would be silently ignored.
+ * Native-only properties such as `fill-extrusion-roof-*` and `fill-extrusion-ambient-occlusion-*`
+ * are ignored by GL JS as well and are therefore not listed.
+ */
+function unsupportedLayerFeatures(layer: LayerSpecification, key: string): ValidationError[] {
+  const errors: ValidationError[] = [];
+  const unsupported = (path: string, value: unknown, feature: string) =>
+    errors.push(new ValidationError(`${key}.${path}`, value, `${feature} is not supported by the Cesium Primitive renderer.`));
+
+  if (layer.type === 'line' && layer.paint?.['line-gradient'] !== undefined)
+    unsupported('paint.line-gradient', layer.paint['line-gradient'], 'line-gradient');
+  if (layer.type === 'fill' && layer.paint?.['fill-rounded-corner-distance'] !== undefined)
+    unsupported('paint.fill-rounded-corner-distance', layer.paint['fill-rounded-corner-distance'], 'fill-rounded-corner-distance');
+  if (layer.type === 'fill' || layer.type === 'line' || layer.type === 'raster') {
+    const blendProperty = `${layer.type}-layer-blend` as const;
+    const blend = (layer.paint as Partial<Record<typeof blendProperty, unknown>> | undefined)?.[blendProperty];
+    if (blend !== undefined && blend !== 'normal')
+      unsupported(`paint.${blendProperty}`, blend, `${blendProperty} other than "normal"`);
+  }
+  // GL JS re-evaluates `pitch` and `bearing` filters during symbol placement on every camera change.
+  if (layer.type !== 'background' && layer.filter !== undefined && featureFilter(layer.filter, `${key}.filter`).needCamera)
+    unsupported('filter', layer.filter, 'A filter using pitch or bearing');
+  return errors;
 }
 
 /**
