@@ -7,6 +7,7 @@ import type { Budget } from '../scene/frame-budget';
 import type { SceneTileId } from '../scene/scene-tile-id';
 import type { ExtrusionLighting } from './extrusion-geometry';
 import type { ExtrusionPrimitive } from './extrusion-primitive';
+import type { ExtrusionBuildState } from './vector-tile-builder';
 import type { VectorCollection, VectorTileRecord } from './vector-tile-renderer';
 import {
   BlendOption,
@@ -28,7 +29,7 @@ import { drawBatchForOwner } from '../scene/draw-batch';
 import { UNBOUNDED_BUDGET } from '../scene/frame-budget';
 import { deferredExtrusionLayers } from './extrusion-primitive';
 import { constantValue, fillStyleForFeature, layerFor, paintRevision } from './feature-attributes';
-import { bufferPolygonFeatureIndices, buildExtrusionCollection } from './vector-tile-builder';
+import { beginExtrusionBuild, bufferPolygonFeatureIndices, discardExtrusionBuild, finishExtrusionBuild, stepExtrusionBuild } from './vector-tile-builder';
 
 const colorValue = new Uint8Array(4);
 const showValue = new Uint8Array(1);
@@ -104,6 +105,22 @@ export interface VectorPaintState {
   extrusionCache?: ExtrusionCacheEntry;
   lineCache?: PaintCacheEntry;
   lineBuild?: LineBuildState;
+  /** Extrusion rebuild in progress, replacing `source` once complete. */
+  extrusionBuild?: {
+    state: ExtrusionBuildState;
+    source: PrimitiveCollection;
+    cache: ExtrusionCacheEntry;
+  };
+}
+
+/** Release unfinished paint rebuilds; their collections never entered the scene. */
+export function discardPaintBuilds(paint: VectorPaintState): void {
+  if (paint.lineBuild)
+    discardLineBuild(paint.lineBuild);
+  paint.lineBuild = undefined;
+  if (paint.extrusionBuild)
+    discardExtrusionBuild(paint.extrusionBuild.state);
+  paint.extrusionBuild = undefined;
 }
 
 interface VectorPaintSeed {
@@ -265,9 +282,7 @@ export class VectorPaintUpdater {
     }
     for (const [, record] of this._options.records()) {
       record.paint.frozen = true;
-      if (record.paint.lineBuild)
-        discardLineBuild(record.paint.lineBuild);
-      record.paint.lineBuild = undefined;
+      discardPaintBuilds(record.paint);
     }
   }
 
@@ -422,7 +437,8 @@ export class VectorPaintUpdater {
     const forceRecord = force
       && !(alreadyEvaluated && !inputsChanged)
       && (!transitionLayerIds || record.layerIds.some(layerId => transitionLayerIds.has(layerId)));
-    const unchanged = !record.paint.lineBuild && !forceRecord && !inputsChanged;
+    const pendingBuild = !!record.paint.lineBuild || !!record.paint.extrusionBuild;
+    const unchanged = !pendingBuild && !forceRecord && !inputsChanged;
     if (unchanged) {
       record.paint.lastEvaluationId = frame.evaluationId;
       return true;
@@ -432,7 +448,7 @@ export class VectorPaintUpdater {
     // zoom. A style mutation or feature-state update still takes the normal
     // path; constant paints with zoom (camera) expressions take the walk.
     if (!forceRecord && zoomChanged && !styleChanged && !paintChanged && !pixelRatioChanged && !lightChanged
-      && !record.paint.zoomDependentPaint && !record.paint.lineBuild) {
+      && !record.paint.zoomDependentPaint && !pendingBuild) {
       record.paint.lastZoom = zoom;
       record.paint.lastEvaluationId = frame.evaluationId;
       return true;
@@ -441,7 +457,7 @@ export class VectorPaintUpdater {
     // it once at record admission, and retain that admission if validation
     // spends the short allowance before the existing line build can resume.
     const minimumProgress = (budget ?? frame.budget)?.takeMinimumProgress?.() ?? false;
-    if (record.paint.lineBuild && (!frame.budget || frame.budget.exhausted) && !minimumProgress) {
+    if (pendingBuild && (!frame.budget || frame.budget.exhausted) && !minimumProgress) {
       return false;
     }
     // Upload preparation can already have refreshed this record. Only spend
@@ -587,7 +603,7 @@ export class VectorPaintUpdater {
         collection.updatePaint(bucket, zoom);
       }
     }
-    this._refreshExtrusions(
+    if (!this._refreshExtrusions(
       tileId,
       record,
       zoom,
@@ -595,7 +611,10 @@ export class VectorPaintUpdater {
       paintRevisions,
       lightRevision,
       replacements,
-    );
+      frame.budget ?? UNBOUNDED_BUDGET,
+    )) {
+      return false;
+    }
     record.paint.lastEvaluationId = frame.evaluationId;
     record.paint.lastZoom = zoom;
     record.paint.lastStyleRevision = styleRevision;
@@ -620,7 +639,9 @@ export class VectorPaintUpdater {
   /**
    * Apply extrusion paint through Native attributes and uniforms, rebuilding
    * only changed height/base or a layer's deferred first upload. Validate its
-   * own revisions even when surface paint is cached.
+   * own revisions even when surface paint is cached. A rebuild extracts every
+   * building of the tile, so it advances on the frame budget and returns
+   * false until its replacement collection is complete.
    */
   private _refreshExtrusions(
     tileId: SceneTileId,
@@ -630,57 +651,79 @@ export class VectorPaintUpdater {
     paintRevisions: readonly number[],
     lightRevision: number,
     replacements: Array<{ tileId: SceneTileId; old: VectorCollection; replacement: VectorCollection }>,
-  ): void {
+    budget: Budget,
+  ): boolean {
     const extrusions = record.collections.get('extrusions');
     if (!(extrusions instanceof PrimitiveCollection)) {
-      return;
+      return true;
     }
-    // Only zoom-dependent extrusion paint needs a zoom bucket. Constant
-    // buildings keep their applied paint across unrelated camera changes.
-    const extrusionZoomBucket = record.paint.extrusionZoomDependent ? zoomBucket : 0;
-    const extrusionCache = record.paint.extrusionCache;
-    let paintChanged = extrusionCache === undefined || extrusionCache.zoomBucket !== extrusionZoomBucket;
-    if (!paintChanged) {
-      for (let index = 0; index < record.paint.buckets.length; index++) {
-        if (record.paint.buckets[index] instanceof FillExtrusionBucket
-          && extrusionCache!.paintRevisions[index] !== paintRevisions[index]) {
-          paintChanged = true;
-          break;
+    // A pending rebuild continues while it still replaces the current owner.
+    // Heights that change meanwhile (a running transition) are validated
+    // against the finished owner, so the build is not restarted every frame.
+    let build = record.paint.extrusionBuild;
+    if (build && build.source !== extrusions) {
+      discardExtrusionBuild(build.state);
+      build = record.paint.extrusionBuild = undefined;
+    }
+    if (!build) {
+      // Only zoom-dependent extrusion paint needs a zoom bucket. Constant
+      // buildings keep their applied paint across unrelated camera changes.
+      const extrusionZoomBucket = record.paint.extrusionZoomDependent ? zoomBucket : 0;
+      const extrusionCache = record.paint.extrusionCache;
+      let paintChanged = extrusionCache === undefined || extrusionCache.zoomBucket !== extrusionZoomBucket;
+      if (!paintChanged) {
+        for (let index = 0; index < record.paint.buckets.length; index++) {
+          if (record.paint.buckets[index] instanceof FillExtrusionBucket
+            && extrusionCache!.paintRevisions[index] !== paintRevisions[index]) {
+            paintChanged = true;
+            break;
+          }
         }
       }
-    }
-    const lightChanged = extrusionCache?.lightRevision !== lightRevision;
-    if (!paintChanged && !lightChanged) {
-      return;
-    }
-    const lighting = this._options.lighting();
-    // An initially invisible layer deferred extraction. Its first visible
-    // paint needs geometry once; subsequent paint keeps that Native owner.
-    let rebuild = paintChanged && (deferredExtrusionLayers.get(extrusions) ?? [])
-      .some(layerId => constantValue(layerFor(record.buckets[layerId], layerId), 'fill-extrusion-opacity') !== 0);
-    for (let index = 0; index < extrusions.length; index++) {
-      const primitive = extrusions.get(index) as ExtrusionPrimitive;
-      if (paintChanged) {
-        const layerId = drawBatchForOwner(primitive)!.layerId;
-        if (!primitive.updatePaint(record.buckets[layerId] as FillExtrusionBucket, layerId, zoom)) {
-          rebuild = true;
-          break;
+      const lightChanged = extrusionCache?.lightRevision !== lightRevision;
+      if (!paintChanged && !lightChanged) {
+        return true;
+      }
+      const lighting = this._options.lighting();
+      // An initially invisible layer deferred extraction. Its first visible
+      // paint needs geometry once; subsequent paint keeps that Native owner.
+      let rebuild = paintChanged && (deferredExtrusionLayers.get(extrusions) ?? [])
+        .some(layerId => constantValue(layerFor(record.buckets[layerId], layerId), 'fill-extrusion-opacity') !== 0);
+      for (let index = 0; index < extrusions.length; index++) {
+        const primitive = extrusions.get(index) as ExtrusionPrimitive;
+        if (paintChanged) {
+          const layerId = drawBatchForOwner(primitive)!.layerId;
+          if (!primitive.updatePaint(record.buckets[layerId] as FillExtrusionBucket, layerId, zoom)) {
+            rebuild = true;
+            break;
+          }
+        }
+        if (lightChanged) {
+          primitive.setLighting(lighting);
         }
       }
-      if (lightChanged) {
-        primitive.setLighting(lighting);
+      const cache = {
+        zoomBucket: extrusionZoomBucket,
+        paintRevisions,
+        lightRevision,
+      };
+      if (!rebuild) {
+        record.paint.extrusionCache = cache;
+        return true;
       }
+      build = record.paint.extrusionBuild = {
+        state: beginExtrusionBuild(record.buckets, record.tileID, tileId, zoom, lighting, undefined, this._options.picking, record.featureIndex),
+        source: extrusions,
+        cache,
+      };
     }
-    if (rebuild) {
-      const replacement = buildExtrusionCollection(record.buckets, record.tileID, tileId, zoom, lighting, this._options.picking, record.featureIndex)
-        ?? new PrimitiveCollection();
-      this._options.replace(tileId, 'extrusions', extrusions, replacement, replacements);
-    }
-    record.paint.extrusionCache = {
-      zoomBucket: extrusionZoomBucket,
-      paintRevisions,
-      lightRevision,
-    };
+    if (!stepExtrusionBuild(build.state, budget))
+      return false;
+    record.paint.extrusionBuild = undefined;
+    const replacement = finishExtrusionBuild(build.state) ?? new PrimitiveCollection();
+    this._options.replace(tileId, 'extrusions', extrusions, replacement, replacements);
+    record.paint.extrusionCache = build.cache;
+    return true;
   }
 }
 

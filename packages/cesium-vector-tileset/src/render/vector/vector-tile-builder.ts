@@ -357,7 +357,8 @@ export class VectorTileBuilder {
       discardLineBuild(state.lineBuild);
     }
     state.lineBuild = undefined;
-    state.extrusionBuild?.collection.destroy();
+    if (state.extrusionBuild)
+      discardExtrusionBuild(state.extrusionBuild);
     state.extrusionBuild = undefined;
     state.polygonBuild?.collection.destroy();
     state.polygonBuild = undefined;
@@ -372,27 +373,23 @@ export class VectorTileBuilder {
   }
 }
 
-export function buildExtrusionCollection(
-  buckets: BucketMap,
-  tileID: TileID,
-  tileId: SceneTileId,
-  zoom: number,
-  lighting?: ExtrusionLighting,
-  picking = new FeaturePicking(),
-  featureIndex?: FeatureIndex,
-): PrimitiveCollection | undefined {
-  const state = beginExtrusionBuild(buckets, tileID, tileId, zoom, lighting, undefined, picking, featureIndex);
-  stepExtrusionBuild(state, { exhausted: false });
-  return finishExtrusionBuild(state);
+export function discardExtrusionBuild(state: ExtrusionBuildState): void {
+  state.iterator.return(undefined);
+  state.collection.destroy();
 }
 
-interface ExtrusionBuildState {
+/**
+ * Resumable extrusion build, used by tile publication and by paint rebuilds
+ * after baked heights change. Step it on the frame budget; an abandoned build
+ * is released with {@link discardExtrusionBuild}.
+ */
+export interface ExtrusionBuildState {
   collection: PrimitiveCollection;
   hasSourceGeometry: boolean;
   iterator: Generator<void>;
 }
 
-function beginExtrusionBuild(
+export function beginExtrusionBuild(
   buckets: BucketMap,
   tileID: TileID,
   tileId: SceneTileId,
@@ -416,7 +413,7 @@ function beginExtrusionBuild(
   };
 }
 
-function stepExtrusionBuild(state: ExtrusionBuildState, budget: Budget): boolean {
+export function stepExtrusionBuild(state: ExtrusionBuildState, budget: Budget): boolean {
   do {
     if (state.iterator.next().done) {
       return true;
@@ -425,7 +422,7 @@ function stepExtrusionBuild(state: ExtrusionBuildState, budget: Budget): boolean
   return false;
 }
 
-function finishExtrusionBuild(state: ExtrusionBuildState): PrimitiveCollection | undefined {
+export function finishExtrusionBuild(state: ExtrusionBuildState): PrimitiveCollection | undefined {
   if (state.collection.length === 0 && !state.hasSourceGeometry) {
     state.collection.destroy();
     return undefined;

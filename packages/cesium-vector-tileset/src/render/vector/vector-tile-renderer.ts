@@ -20,12 +20,11 @@ import {
   HeightReference,
 } from 'cesium';
 import { DashMaterial } from '../line/dash-material';
-import { discardLineBuild } from '../line/line-renderer';
 import { drawBatchForOwner, drawLayersForOwner, registerDrawLayers } from '../scene/draw-batch';
 import { FeaturePicking } from '../scene/feature-picking';
 import { collectionGpuBytes } from '../scene/resource-memory';
 import { RetiredPool } from '../scene/retired-pool';
-import { createVectorPaintState, VectorPaintUpdater } from './vector-paint-updater';
+import { createVectorPaintState, discardPaintBuilds, VectorPaintUpdater } from './vector-paint-updater';
 import { VectorTileBuilder } from './vector-tile-builder';
 
 /**
@@ -492,9 +491,7 @@ export class VectorTileRenderer {
   removeTile(tileId: SceneTileId, retainDrape = false): boolean {
     const record = this._records.get(tileId);
     if (record) {
-      if (record.paint.lineBuild)
-        discardLineBuild(record.paint.lineBuild);
-      record.paint.lineBuild = undefined;
+      discardPaintBuilds(record.paint);
       for (const collection of record.collections.values()) {
         this._holdCollection(collection);
         if (retainDrape && collection instanceof BufferPolygonCollection && this._isDraping()) {
@@ -590,9 +587,7 @@ export class VectorTileRenderer {
     this._paint.clearHeldPaint();
     this._undrapeAll(this._vectorProvider);
     for (const record of this._records.values()) {
-      if (record.paint.lineBuild)
-        discardLineBuild(record.paint.lineBuild);
-      record.paint.lineBuild = undefined;
+      discardPaintBuilds(record.paint);
     }
     this._records.clear();
     this._heldCollections.clear();
@@ -628,9 +623,7 @@ export class VectorTileRenderer {
     if (!record) {
       return [];
     }
-    if (record.paint.lineBuild)
-      discardLineBuild(record.paint.lineBuild);
-    record.paint.lineBuild = undefined;
+    discardPaintBuilds(record.paint);
     for (const collection of record.collections.values()) {
       // Retired collections leave the scene: drop them from the drape set
       // now rather than waiting for the provider's next-frame prune.
