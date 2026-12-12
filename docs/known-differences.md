@@ -1,0 +1,41 @@
+# 已知差异、设计取舍与待优化项
+
+本文记录与 MapLibre GL JS 的已知渲染差异、需要保留的设计及其理由，以及已定位但尚未实施的优化。每条都对应当前代码；修复或推翻某条时同步修改本文。更早的审计与调查记录用 `git log -- docs/` 查看。
+
+## 与 MapLibre 的渲染差异
+
+- **地球模型**：3D 场景把几何放在 Cesium 的 WGS84 椭球上，MapLibre 的 globe 使用半径 6371008.8 m 的球。大范围形状和建筑高度在球面视图中与 MapLibre 有细微差别。
+- **投影与绘制分支**：样式 `projection` 的 `mercator`、`globe`、`vertical-perspective` 都只选择 Web Mercator 瓦片格网（`geo/projection-registry.ts`），画面形态由 Cesium 场景模式决定。MapLibre 的 globe 在 zoom 11 到 12 之间过渡为 Mercator 绘制，本库没有这一过渡。
+- **样式 zoom**：由 Cesium 相机推算（`render/scene/camera-focus.ts`）。3D 中取视线与椭球的交点及距离，视线未命中地面时取最近的可见地平线点，对应 MapLibre `VerticalPerspectiveTransform` 的做法，但用实际椭球代替单位球。Columbus View 中视线接近水平时，按 MapLibre 的有限焦点规则（10 km 焦距、89.25° 地平线）计算。
+- **拒绝加载的样式**：`heatmap`、`hillshade`、`color-relief` 图层（`style/create-style-layer.ts`）、`raster-dem` 数据源（`source/source.ts`）和 `line-gradient`（`style/validate-style.ts`）都会使样式加载失败。codegen 没有生成 `line-gradient`，带它的线图层无法构造。
+- **忽略的属性**：`*-layer-blend` 取 `"normal"` 以外的值时按 `"normal"` 绘制，并输出警告（`style/validate-style.ts`）。
+- **贴地范围**：只有 3D 场景中的普通 fill 随 `heightReference` 贴到地形或 3D Tiles 上（`render/vector/vector-tile-builder.ts`）。图案、线、圆点、符号和挤出保持椭球高度，因为 Cesium 的矢量贴地管线只接收多边形和折线。
+- **背景**：`background` 是不依赖瓦片加载的地面绘制批次，借助地球深度遮罩跟随地形，并参与样式绘制顺序（`render/scene/background-ground.ts`）。
+- **文字光晕**：MapLibre 在 `text-halo-width > 1` 时分两遍绘制文字，格式化文字中的内联图片也画两遍，因而偏亮。本库在一个着色器中同时画光晕和文字（`render/symbol/symbol-gpu-resources.ts`），不复制这一行为。
+- **自定义格网**：不跨越日期变更线循环；投影有效范围外的数据无法正确放置。2D 和 Columbus View 中，大瓦片弯曲边上的线与轮廓裁剪是近似结果。
+
+## 保留的设计及理由
+
+| 保留实现 | 已复用的能力 | 仍需本项目实现的语义 |
+| --- | --- | --- |
+| MapLibre 样式属性与过渡（`style/`） | style-spec 的验证、表达式、过滤器、差异和插值 | 样式运行时、过渡树和 Worker 数据驱动属性的生命周期由本项目持有 |
+| 归一化 Mercator 标量（`geo/`） | Cesium 瓦片矩形与包围球 | MapLibre 的世界像素比例和平均地球半径不同于 Cesium 的米制投影，直接替换会改变选级和高度比例 |
+| 可暂停的几何准备（`render/geometry/`） | Cesium PrimitivePipeline、坐标编码和 GPU 上传 | 主线程按帧预算分段准备；一次同步处理全部顶点会破坏调度契约 |
+| 线连接、符号排布与碰撞（`symbol/`、`render/symbol/`） | point-geometry、gl-matrix、tinyqueue、tiny-sdf、Cesium Primitive | 需要 MapLibre 的连接、端点、沿线文字、格式化文字、数据驱动属性与碰撞语义 |
+| Worker 消息与 transfer registry（`worker/`） | 平台 Worker、结构化传输、Cesium 几何 Worker | 需要反向请求 glyph/image/dash、多样式路由、取消和表达式原型恢复 |
+| CPU 图集与共享 GPU 纹理（`assets/`） | potpack、Cesium Texture/Material | Worker 布局时没有 GPU context；共享纹理还需要引用计数和版本生命周期 |
+| Canvas 数据源的样式扩展（`tileset-options.ts`、`style/validate-style.ts`） | style-spec 的字段、坐标、数据源与图层差异规则 | 上游声明式规范不允许 Canvas 元素；差异计算前先把 DOM 元素换成标量身份，再交给原版算法 |
+
+- **独立的绘制派生命令**（`render/scene/draw-commands.ts`）：样式顺序需要的 pass 和深度状态写在派生命令上，不改 Buffer\*Collection 自己的命令。改动原命令的 pass 会让 Cesium 下次更新时误判混合模式切换。
+- **按符号推进的排布预算**（`render/symbol/symbol-placement-pass.ts`）：排布只发布完整结果，这一点与上游一致；预算检查细到每个符号，比上游按 bucket 分段更细。current、prospective 与 handoff 碰撞范围服务于替换交接，不能合成一个全局排布对象。
+- **小角度正弦展开**（`render/geometry/mercator-translation.ts`、`render/symbol/symbol-gpu-resources.ts`）：部分 GPU 在小角度上的 `sin`/`tanh` 精度不足，误差经地球半径放大成米级位移。|x| < 0.01 时改用级数展开。
+- **地球背面遮挡**（`render/line/line-tile-clip.ts`）：排在 3D 图层之后的线和轮廓不受场景深度约束，以便画在建筑上方；地球背面的部分在片元着色器中按椭球单独剔除。
+
+## 已定位、尚未实施的优化
+
+- 符号 Primitive 以 `asynchronous: false` 创建，`mergeSymbolHalves` 也不限制合并规模；密集瓦片的一次 Cesium 首次更新无法中断，可能超出帧预算（`render/symbol/symbol-gpu-resources.ts`）。
+- 带图案的挤出图层通过同步包装 `extrusionBucketPrimitives` 一次取完全部几何，没有用上可暂停的 `iterateExtrusionBucketPrimitives`（`render/pattern/pattern-renderer.ts`）。
+- 启用后处理选中时，`extrusionIdCommand` 每帧 `shallowClone` 并调用 `updateDerivedCommands`，即使源命令没有变化（`render/scene/draw-commands.ts`）。
+- 符号 `a_opacity` 使用 Float32，上游使用每顶点 uint8；收益取决于不透明度上传在帧中的占比，尚未测量（`render/symbol/symbol-gpu-resources.ts`）。
+- 城市场景中，线与虚线描边的像素覆盖是 GPU 帧时间的主要部分（`render/line/line-renderer.ts`）。
+- 冷加载到首次 `tilesLoaded` 明显慢于 MapLibre；Worker 回复后到首次绘制之间的耗时尚未拆分归因。
