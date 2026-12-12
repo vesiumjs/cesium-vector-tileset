@@ -9,7 +9,12 @@
 - **样式 zoom**：由 Cesium 相机推算（`render/scene/camera-focus.ts`）。3D 中取视线与椭球的交点及距离，视线未命中地面时取最近的可见地平线点，对应 MapLibre `VerticalPerspectiveTransform` 的做法，但用实际椭球代替单位球。Columbus View 中视线接近水平时，按 MapLibre 的有限焦点规则（10 km 焦距、89.25° 地平线）计算。
 - **拒绝加载的样式**：`heatmap`、`hillshade`、`color-relief` 图层（`style/create-style-layer.ts`）、`raster-dem` 数据源（`source/source.ts`）和 `line-gradient`（`style/validate-style.ts`）都会使样式加载失败。codegen 没有生成 `line-gradient`，带它的线图层无法构造。
 - **忽略的属性**：`*-layer-blend` 取 `"normal"` 以外的值时按 `"normal"` 绘制，并输出警告（`style/validate-style.ts`）。
-- **贴地范围**：只有 3D 场景中的普通 fill 随 `heightReference` 贴到地形或 3D Tiles 上（`render/vector/vector-tile-builder.ts`）。图案、线、圆点、符号和挤出保持椭球高度，因为 Cesium 的矢量贴地管线只接收多边形和折线。
+- **贴地范围**：只有 3D 场景中的普通 fill 随 `heightReference` 贴到地形或 3D Tiles 上（`render/vector/vector-tile-builder.ts`）。图案、线、圆点和挤出保持椭球高度，因为 Cesium 的矢量贴地管线只接收多边形和折线。符号不贴地，而是按下一条立在地形上。
+- **符号与地形**：`symbol-height-anchor: "ground"` 时，符号高度是锚点下的地形高度加 `symbol-height-offset`；`"absolute"` 时只用偏移量；没有地形（`EllipsoidTerrainProvider`）时也按偏移量抬升，与 MapLibre 相同。与 MapLibre 的差异：
+  - 地形高度取自 Cesium 已经绘制的地形网格（覆盖锚点的最细一级瓦片，`render/scene/terrain-height.ts`），不是 DEM。锚点下还没有绘制的瓦片时高度按 0；更细的网格出现或垂直夸张改变后，最多每 500 ms 一轮重新采样并重新排布（`render/symbol/symbol-renderer.ts`），之前的画面会短暂偏低。符号不贴到 3D Tiles 上。
+  - 沿线标注整条使用锚点处的高度，MapLibre 对路径上的每个点分别取地形高度；陡坡上的长标注会有部分悬空或埋入地形。
+  - 地形遮挡在顶点着色器中比较锚点与 Cesium 的地球深度（含其后绘制的 3D Tiles），只在启用非椭球地形时进行。完全遮挡的范围是比表面远 2% 到 6% 的相对区间，MapLibre 用随距离平方变宽的深度缓冲区间；从山下看山顶时视线擦过山顶前的坡面，过窄的区间会误遮山顶标注。沿线标注逐字形测试遮挡，MapLibre 按整条标注的锚点。被提升到 OVERLAY 的符号只能读到最近一个视锥的地球深度；对数深度下通常只有一个视锥。
+  - 碰撞不考虑地形遮挡，与 MapLibre 相同。Columbus View 沿高度轴抬升；2D 中高度只改变深度。
 - **背景**：`background` 是不依赖瓦片加载的地面绘制批次，借助地球深度遮罩跟随地形，并参与样式绘制顺序（`render/scene/background-ground.ts`）。
 - **文字光晕**：MapLibre 在 `text-halo-width > 1` 时分两遍绘制文字，格式化文字中的内联图片也画两遍，因而偏亮。本库在一个着色器中同时画光晕和文字（`render/symbol/symbol-gpu-resources.ts`），不复制这一行为。
 - **自定义格网**：不跨越日期变更线循环；投影有效范围外的数据无法正确放置。2D 和 Columbus View 中，大瓦片弯曲边上的线与轮廓裁剪是近似结果。2D 和 Columbus View 中，非 Web Mercator 格网的栅格瓦片沿用球面网格细分，栅格与面的极点顶点停在 ±89.9999°，以保留经度（`render/geometry/tile-to-ecef.ts`）；线、圆点、符号和挤出没有这一处理，正好落在极点上的顶点在平面上会丢失经度。
@@ -29,6 +34,7 @@
 
 - **独立的绘制派生命令**（`render/scene/draw-commands.ts`）：样式顺序需要的 pass 和深度状态写在派生命令上，不改 Buffer\*Collection 自己的命令。改动原命令的 pass 会让 Cesium 下次更新时误判混合模式切换。
 - **按符号推进的排布预算**（`render/symbol/symbol-placement-pass.ts`）：排布只发布完整结果，这一点与上游一致；预算检查细到每个符号，比上游按 bucket 分段更细。current、prospective 与 handoff 碰撞范围服务于替换交接，不能合成一个全局排布对象。
+- **符号高度顶点流**（`render/symbol/symbol-gpu-resources.ts`）：高度按顶点写在 `a_height` 中，地形细化时只覆写这一段缓冲区，不重建 Primitive。实例属性（batch table）不能承载它：未开启拾取时一个 half 只有一个实例，而高度随每个符号变化。`a_offset` 与 `a_pxoffset` 合并成一个 vec4，为它腾出 16 个顶点属性中的一个。
 - **小角度正弦展开**（`render/geometry/mercator-translation.ts`、`render/symbol/symbol-gpu-resources.ts`）：部分 GPU 在小角度上的 `sin`/`tanh` 精度不足，误差经地球半径放大成米级位移。|x| < 0.01 时改用级数展开。
 - **地球背面遮挡**（`render/line/line-tile-clip.ts`）：排在 3D 图层之后的线和轮廓不受场景深度约束，以便画在建筑上方；地球背面的部分在片元着色器中按椭球单独剔除。
 

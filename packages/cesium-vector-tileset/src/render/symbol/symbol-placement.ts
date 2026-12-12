@@ -4,7 +4,7 @@ import type { SymbolCameraFilter } from './symbol-camera-filter';
 import type { SymbolPrimitiveGeometry, SymbolTileGeometry } from './symbol-geometry';
 import type { SymbolTranslation, TranslatedSymbolPosition } from './symbol-translation';
 import Point from '@mapbox/point-geometry';
-import { Cartesian2 } from 'cesium';
+import { Cartesian2, Cartesian3, Ellipsoid } from 'cesium';
 import { clipLine } from '../../symbol/clip-line';
 import { evaluateSizeForFeature, evaluateSizeForZoom } from '../../symbol/symbol-size';
 import { projectGlyphsAlongLine } from './symbol-geometry';
@@ -93,6 +93,71 @@ export function copyPlacementView(view: PlacementView): PlacementView {
   };
   projectionSnapshots.set(copy, snapshot);
   return copy;
+}
+
+const elevatedViews = new WeakMap<PlacementView, WeakMap<SymbolPrimitiveGeometry, Map<number, { height: number; view: PlacementView }>>>();
+const scratchNormal = new Cartesian3();
+
+/**
+ * The view in which one symbol's ground positions project raised by its
+ * height, as the vertex shader raises them. Every position of the symbol
+ * moves along its anchor's ellipsoid normal: across a label the normals
+ * differ by its extent over the Earth's radius, so the lateral error is
+ * height × extent / radius, centimetres for a kilometre-wide label 4 km up.
+ * Line labels use the anchor height along their whole path, where MapLibre
+ * samples terrain under every path point.
+ */
+function elevatedPlacementView(view: PlacementView, geometry: SymbolPrimitiveGeometry, instanceIndex: number): PlacementView {
+  const vertex = geometry.instances[instanceIndex].vertexStart;
+  const height = geometry.heights[vertex];
+  if (height === 0)
+    return view;
+  let byGeometry = elevatedViews.get(view);
+  if (!byGeometry) {
+    byGeometry = new WeakMap();
+    elevatedViews.set(view, byGeometry);
+  }
+  let byInstance = byGeometry.get(geometry);
+  if (!byInstance) {
+    byInstance = new Map();
+    byGeometry.set(geometry, byInstance);
+  }
+  const cached = byInstance.get(instanceIndex);
+  if (cached?.height === height)
+    return cached.view;
+  const base = vertex * 3;
+  scratchNormal.x = geometry.positions[base];
+  scratchNormal.y = geometry.positions[base + 1];
+  scratchNormal.z = geometry.positions[base + 2];
+  Ellipsoid.WGS84.geodeticSurfaceNormal(scratchNormal, scratchNormal);
+  const x = scratchNormal.x * height;
+  const y = scratchNormal.y * height;
+  const z = scratchNormal.z * height;
+  let elevated: PlacementView;
+  if (view.projectPosition) {
+    // Planar views project the raised ECEF point; its cartographic height
+    // becomes the projected height axis, as Native's 2D positions carry it.
+    const project = view.projectPosition;
+    elevated = {
+      ...view,
+      projectPosition: (px, py, pz, labelPlane) => project(px + x, py + y, pz + z, labelPlane),
+    };
+  }
+  else {
+    // Fold the constant translation into the world-to-clip matrix.
+    const m = view.viewProjection;
+    const viewProjection = Float64Array.from(m);
+    for (let row = 0; row < 4; row++)
+      viewProjection[12 + row] = m[row] * x + m[4 + row] * y + m[8 + row] * z + m[12 + row];
+    const visible = view.isPointVisible;
+    elevated = {
+      ...view,
+      viewProjection,
+      isPointVisible: visible && ((px, py, pz) => visible(px + x, py + y, pz + z)),
+    };
+  }
+  byInstance.set(instanceIndex, { height, view: elevated });
+  return elevated;
 }
 
 const evaluatedSizes = new WeakMap<SymbolPrimitiveGeometry, { zoom: number; value: EvaluatedZoomSize }>();
@@ -908,7 +973,8 @@ export class SymbolProjectionContext {
 }
 
 /** A frozen-view projection shared by collision and live line attributes. */
-function projectLineInstance(geometry: SymbolPrimitiveGeometry, instanceIndex: number, view: PlacementView, metres: Cartesian2): ProjectedLine | undefined {
+function projectLineInstance(geometry: SymbolPrimitiveGeometry, instanceIndex: number, frameView: PlacementView, metres: Cartesian2): ProjectedLine | undefined {
+  const view = elevatedPlacementView(frameView, geometry, instanceIndex);
   const line = geometry.instances[instanceIndex].line!;
   if (line.pathECEF.length < 6)
     return undefined;
@@ -1262,8 +1328,9 @@ export function updateVariableSymbolGeometry(geometry: SymbolTileGeometry, view:
     }
     const vertex = instance.vertexStart * 3;
     const metres = projections.translation(view, textTranslation);
+    const textView = elevatedPlacementView(view, text, pair.text);
     const world = translatedSymbolPosition(text.positions[vertex], text.positions[vertex + 1], text.positions[vertex + 2], metres);
-    const anchor = world && projectToScreen(view.viewProjection, view.width, view.height, world.x, world.y, world.z, view.projectPosition, view.viewport, world.labelPlane);
+    const anchor = world && projectToScreen(textView.viewProjection, view.width, view.height, world.x, world.y, world.z, textView.projectPosition, view.viewport, world.labelPlane);
     if (!world || !anchor)
       continue;
     // The original painted anchor supplies perspective; the variable shift
@@ -1274,7 +1341,7 @@ export function updateVariableSymbolGeometry(geometry: SymbolTileGeometry, view:
     let y = candidate.y * fontScale;
     let angle = 0;
     if (!text.mapPitch && instance.variable.rotateWithMap) {
-      const projectedAngle = pointMapAngle(world, view);
+      const projectedAngle = pointMapAngle(world, textView);
       if (projectedAngle === undefined)
         continue;
       angle = projectedAngle;
@@ -1291,6 +1358,7 @@ export function updateVariableSymbolGeometry(geometry: SymbolTileGeometry, view:
     const iconInstance = icon.instances[pair.icon];
     const iconVertex = iconInstance.vertexStart * 3;
     const iconMetres = projections.translation(view, iconTranslation);
+    const iconView = elevatedPlacementView(view, icon, pair.icon);
     const iconWorld = translatedSymbolPosition(icon.positions[iconVertex], icon.positions[iconVertex + 1], icon.positions[iconVertex + 2], iconMetres);
     if (!iconWorld)
       continue;
@@ -1301,7 +1369,7 @@ export function updateVariableSymbolGeometry(geometry: SymbolTileGeometry, view:
       ? symbolMetersPerPixel(view.cameraZoom)
       : view.pixelRatio);
     if (!icon.mapPitch) {
-      const iconAnchor = projectToScreen(view.viewProjection, view.width, view.height, iconWorld.x, iconWorld.y, iconWorld.z, view.projectPosition, view.viewport, iconWorld.labelPlane);
+      const iconAnchor = projectToScreen(iconView.viewProjection, view.width, view.height, iconWorld.x, iconWorld.y, iconWorld.z, iconView.projectPosition, view.viewport, iconWorld.labelPlane);
       if (!iconAnchor)
         continue;
       iconX += anchor.sx - iconAnchor.sx;
@@ -1311,7 +1379,7 @@ export function updateVariableSymbolGeometry(geometry: SymbolTileGeometry, view:
       const deltaX = metres.x - iconMetres.x;
       const deltaY = metres.y - iconMetres.y;
       if (icon.pointMapRotation === 'viewport') {
-        const axes = pointGroundAxes(iconWorld, view);
+        const axes = pointGroundAxes(iconWorld, iconView);
         if (!axes)
           continue;
         const determinant = axes.east.x * axes.south.y - axes.south.x * axes.east.y;
@@ -1326,7 +1394,7 @@ export function updateVariableSymbolGeometry(geometry: SymbolTileGeometry, view:
       }
     }
     const iconAngle = !icon.mapPitch && icon.pointMapRotation === 'map'
-      ? pointMapAngle(iconWorld, view)
+      ? pointMapAngle(iconWorld, iconView)
       : 0;
     if (iconAngle !== undefined && writePointDynamics(icon, pair.icon, iconX, iconY, iconAngle))
       changed.add('icon');
@@ -1360,6 +1428,11 @@ function symbolBox(
   translation: SymbolTranslation,
   variableShift?: { x: number; y: number; rotateWithMap: boolean },
 ): Box | undefined {
+  const metres = projections.translation(view, translation);
+  const linePlacement = geometry.instances[instanceIndex].line
+    ? projections.line(geometry, instanceIndex, view, translation)
+    : undefined;
+  view = elevatedPlacementView(view, geometry, instanceIndex);
   const m = view.viewProjection;
   const { width, height, pixelRatio } = view;
   const { positions, offsets, pxoffsets, minfontscales, sizes, dynamics, instances } = geometry;
@@ -1374,14 +1447,10 @@ function symbolBox(
 
   const instance = instances[instanceIndex];
   const anchorBase = instance.vertexStart * 3;
-  const metres = projections.translation(view, translation);
   const translatedAnchorWorld = translatedSymbolPosition(positions[anchorBase], positions[anchorBase + 1], positions[anchorBase + 2], metres);
   if (!translatedAnchorWorld || (view.isPointVisible && !view.isPointVisible(translatedAnchorWorld.x, translatedAnchorWorld.y, translatedAnchorWorld.z))) {
     return undefined;
   }
-  const linePlacement = instance.line
-    ? projections.line(geometry, instanceIndex, view, translation)
-    : undefined;
   if (instance.line && !linePlacement) {
     return undefined;
   }

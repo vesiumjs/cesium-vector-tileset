@@ -8,7 +8,7 @@ import type { CanonicalTileID, OverscaledTileID } from '../../tile/tile-id';
 import { getOverlapMode } from '../../style/style-layer/overlap-mode';
 import { TextAnchorEnum } from '../../style/style-layer/variable-text-anchor';
 import { evaluateSizeForFeature, evaluateSizeForZoom } from '../../symbol/symbol-size';
-import { tileLocalToWgs84Ecef } from '../geometry/tile-to-ecef';
+import { tileLocalToCartographic, tileLocalToWgs84Ecef } from '../geometry/tile-to-ecef';
 
 type TileID = CanonicalTileID | OverscaledTileID;
 
@@ -67,6 +67,22 @@ export interface SymbolPrimitiveGeometry {
   ignorePlacement: boolean;
   /** Per-vertex opacity; the collision pass writes 0 for hidden symbols. */
   opacities: Float32Array;
+  /**
+   * `symbol-height-anchor: ground` adds the terrain height below each anchor
+   * to its `symbol-height-offset`; `absolute` measures the offset from the
+   * ellipsoid.
+   */
+  heightAnchorGround: boolean;
+  /**
+   * Per-vertex metres above the ellipsoid along the anchor's surface normal:
+   * the generation's sampled (exaggerated) terrain plus the symbol's height
+   * offset. One value per symbol instance, repeated over its vertices.
+   */
+  heights: Float32Array;
+  /** Heights changed after the generation's last GPU upload. */
+  heightDirty: boolean;
+  /** Largest |height| in `heights`, which pads the draw bounds. */
+  heightReach: number;
   /** Placement changed the generation channel before its GPU upload. */
   opacityDirty: boolean;
   /** Published variable-anchor choice, independently owned by this generation. */
@@ -94,6 +110,10 @@ export interface SymbolInstance {
   vertexCount: number;
   /** First original worker paint slot of this symbol. */
   paintVertexStart?: number;
+  /** Worker anchor in radians, where terrain is sampled for the whole symbol. */
+  anchor: { longitude: number; latitude: number };
+  /** Evaluated `symbol-height-offset`, in metres. */
+  heightOffset: number;
   /** Extent of the quads in pixels at text-size 24. */
   minX: number;
   minY: number;
@@ -192,6 +212,7 @@ interface SymbolInstanceRow {
   collisionCircleDiameter: number;
   textAnchorOffsetStartIndex: number;
   textAnchorOffsetEndIndex: number;
+  heightOffset: number;
 }
 
 interface PlacedSymbolView {
@@ -447,7 +468,7 @@ function extractGeometry(
   emittedOrdinals?: number[],
   pointMapRotation?: SymbolPrimitiveGeometry['pointMapRotation'],
   variables?: { anchors: TextAnchorOffsetArray; placed: PlacedSymbolView; rotateWithMap: boolean },
-): ExtractedSymbolGeometry | undefined {
+): Omit<ExtractedSymbolGeometry, 'heightAnchorGround'> | undefined {
   const int16 = buffers.layoutVertexArray.int16;
   const uint16 = buffers.layoutVertexArray.uint16;
   const indices = buffers.indexArray.uint16;
@@ -628,10 +649,13 @@ function extractGeometry(
             }),
           }
         : undefined;
+      const { lng, lat } = tileLocalToCartographic(tileID, instance.anchorX, instance.anchorY);
       placed.push({
         vertexStart,
         vertexCount: horizontal,
         paintVertexStart: cursor,
+        anchor: { longitude: lng, latitude: lat },
+        heightOffset: instance.heightOffset,
         minX,
         minY,
         maxX,
@@ -752,6 +776,7 @@ interface LinePlacedRange {
   placedIndex: number;
   anchorX: number;
   anchorY: number;
+  heightOffset: number;
   segment: number;
   lineStartIndex: number;
   lineLength: number;
@@ -801,6 +826,7 @@ function linePlacedSymbols(
       placedIndex,
       anchorX: instance.anchorX,
       anchorY: instance.anchorY,
+      heightOffset: instance.heightOffset,
       segment: placed.segment,
       lineStartIndex: placed.lineStartIndex,
       lineLength: placed.lineLength,
@@ -915,10 +941,13 @@ function emitLinePlacement(
       maxY = Math.max(maxY, oy);
     }
   }
+  const { lng, lat } = tileLocalToCartographic(tileID, range.anchorX, range.anchorY);
   placed.push({
     vertexStart,
     vertexCount: range.numGlyphs * 4,
     paintVertexStart: range.vertexStart,
+    anchor: { longitude: lng, latitude: lat },
+    heightOffset: range.heightOffset,
     minX,
     minY,
     maxX,
@@ -958,13 +987,27 @@ function lineLabelView(
 }
 
 /** Cached worker extraction has no mutable placement or live projection state. */
-type ExtractedSymbolGeometry = Readonly<Omit<SymbolPrimitiveGeometry, 'dynamics' | 'opacities' | 'opacityDirty' | 'paint' | 'variablePlacements'>>;
+type ExtractedSymbolGeometry = Readonly<Omit<SymbolPrimitiveGeometry, 'dynamics' | 'opacities' | 'opacityDirty' | 'paint' | 'variablePlacements' | 'heights' | 'heightDirty' | 'heightReach'>>;
 interface ExtractedSymbolTileGeometry {
   text?: ExtractedSymbolGeometry;
   icon?: ExtractedSymbolGeometry;
   pairs: SymbolTileGeometry['pairs'];
 }
 const geometryCache = new WeakMap<SymbolBucket, Map<string, ExtractedSymbolTileGeometry>>();
+
+/**
+ * A generation starts at its height offsets alone: MapLibre's elevation of a
+ * symbol without terrain. Terrain sampling replaces them once a scene draws it.
+ */
+function symbolHeightOffsets(geometry: ExtractedSymbolGeometry): Pick<SymbolPrimitiveGeometry, 'heights' | 'heightDirty' | 'heightReach'> {
+  const heights = new Float32Array(geometry.positions.length / 3);
+  let heightReach = 0;
+  for (const instance of geometry.instances) {
+    heights.fill(instance.heightOffset, instance.vertexStart, instance.vertexStart + instance.vertexCount);
+    heightReach = Math.max(heightReach, Math.abs(instance.heightOffset));
+  }
+  return { heights, heightDirty: false, heightReach };
+}
 
 /** Each generation owns its dynamic channels; extracted vertex data is shared. */
 function generationGeometry(extracted: ExtractedSymbolTileGeometry, bucket: SymbolBucket, layerId: string): SymbolTileGeometry {
@@ -985,6 +1028,7 @@ function generationGeometry(extracted: ExtractedSymbolTileGeometry, bucket: Symb
       paint,
       dynamics: new Float32Array(geometry.positions.length),
       opacities: new Float32Array(geometry.positions.length / 3),
+      ...symbolHeightOffsets(geometry),
       colors: paint
         ? geometry.colors.slice()
         : geometry.colors,
@@ -1092,8 +1136,9 @@ export function symbolBucketGeometry(
       ? { anchors: bucket.textAnchorOffsets, placed: bucket.text.placedSymbolArray as unknown as PlacedSymbolView, rotateWithMap: firstLayout?.get('text-rotation-alignment') === 'map' }
       : undefined,
   );
+  const heightAnchorGround = firstLayout?.get('symbol-height-anchor') !== 'absolute';
   if (text) {
-    result.text = text;
+    result.text = { ...text, heightAnchorGround };
   }
   const iconOrdinals: number[] = [];
   const icon = extractGeometry(
@@ -1121,8 +1166,13 @@ export function symbolBucketGeometry(
   );
   if (icon) {
     result.icon = text?.variableBounds && firstLayout?.get('icon-text-fit') !== 'none'
-      ? { ...icon, variableBounds: text.variableBounds, variableTextFit: true }
-      : icon;
+      ? {
+          ...icon,
+          heightAnchorGround,
+          variableBounds: text.variableBounds,
+          variableTextFit: true,
+        }
+      : { ...icon, heightAnchorGround };
   }
   // Pair the two halves per worker symbol instance (both ordinal lists are
   // ascending): the placement pass needs it for MapLibre's

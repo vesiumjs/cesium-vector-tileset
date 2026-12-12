@@ -12,6 +12,7 @@ import type { CanonicalTileID, OverscaledTileID } from '../../tile/tile-id';
 import type { Budget } from '../scene/frame-budget';
 import type { MemoryBudgetVisitor } from '../scene/gpu-memory-budget';
 import type { SceneTileId } from '../scene/scene-tile-id';
+import type { TerrainHeights } from '../scene/terrain-height';
 import type { FrozenSymbolCameraPaint } from './frozen-symbol-paint';
 import type { SymbolPrimitiveGeometry, SymbolTileGeometry } from './symbol-geometry';
 import type { SymbolGpuResources, SymbolHalf } from './symbol-gpu-resources';
@@ -31,6 +32,7 @@ import { geometryBytes } from '../geometry/geometry-bytes';
 import { FeaturePicking } from '../scene/feature-picking';
 import { RetiredPool } from '../scene/retired-pool';
 import { MinimumProgressBudget } from '../scene/scene-frame-budget';
+import { TerrainSampleSources } from '../scene/terrain-height';
 import {
   atlasLayoutKey,
   SharedAtlasTextures,
@@ -313,11 +315,13 @@ function symbolMaterial(
   material.uniforms.u_symbol_orthographic = 0;
   material.uniforms.u_symbol_mercator_projection = 0;
   material.uniforms.u_symbol_opacity = opacity;
+  material.uniforms.u_symbol_terrain_occlusion = 0;
   const liveUniforms = (material as Material & { _uniforms: Record<string, () => unknown> })._uniforms;
   liveUniforms.u_symbol_camera_distance = () => material.uniforms.u_symbol_camera_distance;
   liveUniforms.u_symbol_orthographic = () => material.uniforms.u_symbol_orthographic;
   liveUniforms.u_symbol_mercator_projection = () => material.uniforms.u_symbol_mercator_projection;
   liveUniforms.u_symbol_opacity = () => material.uniforms.u_symbol_opacity;
+  liveUniforms.u_symbol_terrain_occlusion = () => material.uniforms.u_symbol_terrain_occlusion;
   for (const uniform of ['u_symbol_size', 'u_symbol_size_t', 'u_symbol_size_kind'])
     liveUniforms[uniform] = () => 0;
   for (const property of [
@@ -727,6 +731,8 @@ export interface SymbolBuildState {
   entry?: SymbolTileEntry;
   retainedMaterials: Set<Material>;
   resourceOwner: 'build' | 'entry' | 'released';
+  /** Terrain sampling resumed across build steps before the entry exists. */
+  heights?: SymbolHeightSampling;
 }
 
 export function beginSymbolBuild(
@@ -748,6 +754,73 @@ export function beginSymbolBuild(
   };
 }
 
+/**
+ * Resumable height writes over one generation's symbols: terrain under each
+ * anchor (exaggerated as Cesium draws it) plus the height offset, or the
+ * offsets alone without terrain. The budget is checked every 64 anchors, so
+ * a dense tile spreads its first sampling over build steps or frames. A
+ * terrain mesh's first lookup builds its index and cannot be split.
+ */
+class SymbolHeightSampling {
+  readonly sources = new TerrainSampleSources();
+  readonly exaggeration: string | undefined;
+  changed = false;
+  private _batch = 0;
+  private _part = 0;
+  private _instance = 0;
+  private _reach = 0;
+  private _partChanged = false;
+
+  private readonly _batches: readonly SymbolTileGeometry[];
+  private readonly _terrain: TerrainHeights | undefined;
+
+  constructor(batches: readonly SymbolTileGeometry[], terrain: TerrainHeights | undefined) {
+    this._batches = batches;
+    this._terrain = terrain;
+    this.exaggeration = terrain?.exaggerationKey;
+  }
+
+  /** Returns true once every symbol is written. */
+  step(exhausted: () => boolean): boolean {
+    const terrain = this._terrain;
+    let count = 0;
+    while (this._batch < this._batches.length) {
+      const batch = this._batches[this._batch];
+      const part = this._part === 0
+        ? batch.text
+        : batch.icon;
+      if (part) {
+        while (this._instance < part.instances.length) {
+          if (++count % 64 === 0 && exhausted())
+            return false;
+          const instance = part.instances[this._instance++];
+          const ground = terrain && part.heightAnchorGround
+            ? terrain.exaggerate(terrain.sample(instance.anchor.longitude, instance.anchor.latitude, this.sources))
+            : 0;
+          const height = Math.fround(ground + instance.heightOffset);
+          this._reach = Math.max(this._reach, Math.abs(height));
+          if (part.heights[instance.vertexStart] !== height) {
+            part.heights.fill(height, instance.vertexStart, instance.vertexStart + instance.vertexCount);
+            this._partChanged = true;
+          }
+        }
+        part.heightReach = this._reach;
+        if (this._partChanged)
+          part.heightDirty = true;
+        this.changed ||= this._partChanged;
+      }
+      this._instance = 0;
+      this._reach = 0;
+      this._partChanged = false;
+      if (++this._part === 2) {
+        this._part = 0;
+        this._batch++;
+      }
+    }
+    return true;
+  }
+}
+
 const EMPTY_SYMBOL_COLLECTIONS: readonly PrimitiveCollection[] = [];
 
 /**
@@ -761,8 +834,12 @@ const EMPTY_SYMBOL_COLLECTIONS: readonly PrimitiveCollection[] = [];
 export class SymbolTileRenderer {
   private readonly _picking: FeaturePicking;
 
-  constructor(picking = new FeaturePicking()) {
+  /** The scene's drawn terrain; absent in tests that place without a scene. */
+  private readonly _terrain: TerrainHeights | undefined;
+
+  constructor(picking = new FeaturePicking(), terrain?: TerrainHeights) {
     this._picking = picking;
+    this._terrain = terrain;
   }
 
   private _tiles: Map<SceneTileId, SymbolTileEntry> = new Map();
@@ -854,6 +931,28 @@ export class SymbolTileRenderer {
   cameraZoom = 0;
 
   private _shared = new SharedAtlasTextures({ premultiplyAlpha: true });
+
+  /** Terrain tiles and exaggeration each entry's heights were sampled with. */
+  private _heightSamples = new WeakMap<SymbolTileEntry, { sources: TerrainSampleSources; exaggeration: string }>();
+
+  /** Entries of the current refinement round, sampled within a frame budget. */
+  private _heightQueue: SymbolTileEntry[] = [];
+
+  /** The queue head being sampled, resumed in the next frame when its budget ends. */
+  private _heightCursor: { entry: SymbolTileEntry; sampling: SymbolHeightSampling } | undefined;
+
+  private _heightRoundStart = Number.NEGATIVE_INFINITY;
+
+  /** A refinement waits for this time; MapLibre also re-places at most every 300 ms. */
+  private _heightRoundDue: number | undefined;
+
+  /** A placed generation's heights changed; collision must use them once the round ends. */
+  private _placedHeightsChanged = false;
+
+  private _pendingHeightHalves = new Set<SymbolHalf>();
+
+  static readonly HEIGHT_ROUND_MS = 500;
+  static readonly HEIGHT_BUDGET_MS = 1;
 
   private _payloadIds = new WeakMap<object, number>();
 
@@ -1398,6 +1497,7 @@ export class SymbolTileRenderer {
     for (const half of entry.halves) {
       this._pendingDynamicHalves.delete(half);
       this._pendingOpacityHalves.delete(half);
+      this._pendingHeightHalves.delete(half);
       this._pendingPaintHalves.delete(half);
     }
     for (const material of entry.materials) {
@@ -1523,6 +1623,13 @@ export class SymbolTileRenderer {
         state.halves.push(...halves);
       }
     }
+    // Sample terrain before the entry exists, under the publish budget, so
+    // its first placement and draw already stand on the ground.
+    if (this._terrain?.enabled) {
+      state.heights ??= new SymbolHeightSampling(state.batches, this._terrain);
+      if (!state.heights.step(() => budget.exhausted))
+        return false;
+    }
     const merged = mergeSymbolHalves(input.tileId, state.halves);
     state.entry = {
       input,
@@ -1548,6 +1655,8 @@ export class SymbolTileRenderer {
       ],
       bytes: 0,
     };
+    if (state.heights)
+      this._finishHeights(state.entry, state.heights);
     state.entry.materials = SymbolTileRenderer._entryMaterials(state.entry);
     state.entry.bytes = symbolEntryBytes(state.entry);
     return true;
@@ -1576,6 +1685,101 @@ export class SymbolTileRenderer {
     }
   }
 
+  private _syncHeight(half: SymbolHalf): void {
+    half.opacity?.target?.primitive.syncHeight(half);
+    if (half.opacity?.geometry.heightDirty)
+      this._pendingHeightHalves.add(half);
+    else this._pendingHeightHalves.delete(half);
+  }
+
+  /** Publish a finished sampling: record its sources and upload changed heights. */
+  private _finishHeights(entry: SymbolTileEntry, sampling: SymbolHeightSampling): void {
+    if (sampling.exaggeration === undefined)
+      this._heightSamples.delete(entry);
+    else this._heightSamples.set(entry, { sources: sampling.sources, exaggeration: sampling.exaggeration });
+    if (sampling.changed) {
+      for (const half of entry.halves)
+        this._syncHeight(half);
+      this._placedHeightsChanged ||= entry.placed;
+    }
+  }
+
+  /**
+   * Generations normally arrive sampled by their build (see stepBuild).
+   * Placed generations re-sample when finer terrain draws under them or the
+   * exaggeration changes, in rounds at most every HEIGHT_ROUND_MS whose
+   * sampling is spread over frames; the round's height changes reach
+   * collision together, so streaming terrain cannot restart placement
+   * every frame.
+   */
+  private _updateHeights(terrain: TerrainHeights): void {
+    const entries = new Set([
+      ...this._tiles.values(),
+      ...this._visibleEntries.values(),
+    ]);
+    this._heightRoundDue = undefined;
+    if (!terrain.enabled) {
+      // Terrain removed: return to the offsets the generation started with.
+      for (const entry of entries) {
+        if (this._heightSamples.has(entry)) {
+          const sampling = new SymbolHeightSampling(entry.batches, undefined);
+          sampling.step(() => false);
+          this._finishHeights(entry, sampling);
+        }
+      }
+      this._heightQueue.length = 0;
+      this._heightCursor = undefined;
+    }
+    else {
+      const now = performance.now();
+      const exaggeration = terrain.exaggerationKey;
+      // Built while terrain was off: sample first, ahead of any round.
+      for (const entry of entries) {
+        if (!this._heightSamples.has(entry) && this._heightCursor?.entry !== entry && !this._heightQueue.includes(entry))
+          this._heightQueue.unshift(entry);
+      }
+      if (this._heightQueue.length === 0 && !this._heightCursor) {
+        const stale = [...entries].filter((entry) => {
+          const sample = this._heightSamples.get(entry)!;
+          return sample.exaggeration !== exaggeration || sample.sources.refined;
+        });
+        if (stale.length > 0) {
+          if (now - this._heightRoundStart >= SymbolTileRenderer.HEIGHT_ROUND_MS) {
+            this._heightQueue = stale;
+            this._heightRoundStart = now;
+          }
+          else {
+            this._heightRoundDue = this._heightRoundStart + SymbolTileRenderer.HEIGHT_ROUND_MS;
+          }
+        }
+      }
+      const deadline = now + SymbolTileRenderer.HEIGHT_BUDGET_MS;
+      const exhausted = () => performance.now() >= deadline;
+      while (this._heightCursor || this._heightQueue.length > 0) {
+        if (!this._heightCursor) {
+          const entry = this._heightQueue.shift()!;
+          if (!entries.has(entry))
+            continue;
+          this._heightCursor = {
+            entry,
+            sampling: new SymbolHeightSampling(entry.batches, terrain),
+          };
+        }
+        const { entry, sampling } = this._heightCursor;
+        if (!sampling.step(exhausted))
+          break;
+        this._heightCursor = undefined;
+        this._finishHeights(entry, sampling);
+        if (exhausted())
+          break;
+      }
+    }
+    if (this._heightQueue.length === 0 && !this._heightCursor && this._placedHeightsChanged) {
+      this._placedHeightsChanged = false;
+      this._invalidatePlacementInputs();
+    }
+  }
+
   private _syncDynamic(half: SymbolHalf): void {
     half.dynamic?.target?.primitive.syncDynamic(half);
     if (half.dynamic?.dirty) {
@@ -1589,6 +1793,9 @@ export class SymbolTileRenderer {
   private _drainPendingAttributes(): void {
     for (const half of [...this._pendingOpacityHalves]) {
       this._syncOpacity(half);
+    }
+    for (const half of [...this._pendingHeightHalves]) {
+      this._syncHeight(half);
     }
     for (const half of [...this._pendingDynamicHalves]) {
       this._syncDynamic(half);
@@ -2074,11 +2281,16 @@ export class SymbolTileRenderer {
     context?: unknown,
     placementWork: SymbolPlacementWork = operation => operation(new MinimumProgressBudget(SymbolTileRenderer.PLACEMENT_BUDGET_MS)),
   ): void {
+    const terrain = this._terrain;
     const projections = new SymbolProjectionContext();
     this._shared.adopt(context as { [key: string]: unknown } | undefined);
     this._updatePaint(view.cameraZoom);
     this._updateTranslations(view);
+    if (terrain)
+      this._updateHeights(terrain);
+    const terrainOcclusion = terrain?.enabled ? 1 : 0;
     for (const material of this._materialRefs.keys()) {
+      material.uniforms.u_symbol_terrain_occlusion = terrainOcclusion;
       material.uniforms.u_camera_zoom = this.cameraZoom;
       material.uniforms.u_symbol_camera_distance = view.cameraToCenterDistance ?? 0;
       material.uniforms.u_symbol_orthographic = view.orthographic ? 1 : 0;
@@ -2199,6 +2411,7 @@ export class SymbolTileRenderer {
   /** Completion includes recency waits and writes awaiting their Native VBO. */
   get hasPendingWork(): boolean {
     return this._pendingDynamicHalves.size > 0 || this._pendingOpacityHalves.size > 0 || this._pendingPaintHalves.size > 0
+      || this._pendingHeightHalves.size > 0 || this._heightQueue.length > 0 || !!this._heightCursor || this._heightRoundDue !== undefined
       || this._targetPlacement.pending || this._visiblePlacement.pending
       || (this._hasSeparateHandoffScope && this._handoffPlacement.pending)
       || this.hasRunnableWork;
@@ -2225,6 +2438,7 @@ export class SymbolTileRenderer {
       this._targetPlacement.nextPlacementTime ?? Number.POSITIVE_INFINITY,
       this._visiblePlacement.nextPlacementTime ?? Number.POSITIVE_INFINITY,
       (this._hasSeparateHandoffScope ? this._handoffPlacement.nextPlacementTime : undefined) ?? Number.POSITIVE_INFINITY,
+      this._heightRoundDue ?? Number.POSITIVE_INFINITY,
     );
     return Number.isFinite(time)
       ? time
@@ -2236,8 +2450,13 @@ export class SymbolTileRenderer {
     if (this._targetPlacement.runnable || this._visiblePlacement.runnable
       || (this._hasSeparateHandoffScope && this._handoffPlacement.runnable) || this._visibleInputsDirty
       || (this._fullReplaceNeeded && this._tiles.size > 0)
-      || this._pendingImageEntries.size > 0) {
+      || this._pendingImageEntries.size > 0 || this._heightQueue.length > 0 || !!this._heightCursor
+      || (this._heightRoundDue !== undefined && performance.now() >= this._heightRoundDue)) {
       return true;
+    }
+    for (const half of this._pendingHeightHalves) {
+      if (half.opacity?.target?.primitive.canUpload)
+        return true;
     }
     for (const half of this._pendingOpacityHalves) {
       const primitive = half.opacity?.target?.primitive;
@@ -2265,6 +2484,7 @@ export class SymbolTileRenderer {
       for (const half of entry.halves) {
         this._pendingDynamicHalves.delete(half);
         this._pendingOpacityHalves.delete(half);
+        this._pendingHeightHalves.delete(half);
         this._pendingPaintHalves.delete(half);
       }
     }
@@ -2388,6 +2608,7 @@ export class SymbolTileRenderer {
     for (const half of entry.halves) {
       this._pendingDynamicHalves.delete(half);
       this._pendingOpacityHalves.delete(half);
+      this._pendingHeightHalves.delete(half);
       this._pendingPaintHalves.delete(half);
     }
     this._tiles.delete(tileId);
@@ -2580,6 +2801,9 @@ export class SymbolTileRenderer {
     this._pendingDynamicHalves.clear();
     this._pendingPaintHalves.clear();
     this._pendingOpacityHalves.clear();
+    this._pendingHeightHalves.clear();
+    this._heightQueue.length = 0;
+    this._heightCursor = undefined;
     this._pendingImageEntries.clear();
     this._invalidatePlacementInputs();
     this._destroyAllMaterials();

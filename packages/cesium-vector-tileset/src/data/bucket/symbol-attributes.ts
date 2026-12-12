@@ -75,6 +75,8 @@ export const symbolInstance: StructArrayLayout = createLayout([
   { type: 'Float32', name: 'collisionCircleDiameter' },
   { type: 'Uint16', name: 'textAnchorOffsetStartIndex' },
   { type: 'Uint16', name: 'textAnchorOffsetEndIndex' },
+  // Evaluated `symbol-height-offset` in metres (MapLibre 6.21 symbolInstance layout).
+  { type: 'Float32', name: 'heightOffset' },
 ]);
 
 export const glyphOffset: StructArrayLayout = createLayout([

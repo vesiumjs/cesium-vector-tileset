@@ -7,6 +7,7 @@ import type { CameraFocus } from './camera-focus';
 import type { CameraBounds } from './covering';
 import type { DrapedSurfaceScene } from './draped-surface-pass';
 import type { GlobeLike } from './globe-covering';
+import type { TerrainGlobe } from './terrain-height';
 import { Cartesian3, Math as CesiumMath, GeographicProjection, SceneMode, WebMercatorProjection } from 'cesium';
 import { MAX_TILE_ZOOM } from '../../geo/world-bounds';
 import { cameraOrientation, columbusCameraFocus, globeCameraFocus } from './camera-focus';
@@ -25,8 +26,8 @@ export interface RenderFrameState {
   camera: Pick<Camera, 'positionCartographic' | 'positionWC' | 'directionWC' | 'rightWC' | 'upWC' | 'frustum' | 'getPickRay'> & {
     viewMatrix?: ArrayLike<number>;
     /** Camera's owning scene supplies the rendered globe and CSS canvas size. */
-    _scene?: Partial<Pick<Scene, 'primitives' | 'requestRender' | 'requestRenderMode' | 'mode' | 'preUpdate' | 'preRender' | 'postRender'>> & {
-      globe?: GlobeLike;
+    _scene?: Partial<Pick<Scene, 'primitives' | 'requestRender' | 'requestRenderMode' | 'mode' | 'preUpdate' | 'preRender' | 'postRender' | 'verticalExaggeration' | 'verticalExaggerationRelativeHeight'>> & {
+      globe?: GlobeLike & TerrainGlobe;
       canvas?: HTMLCanvasElement;
       mapProjection?: MapProjection;
       vectorProvider?: VectorDrapingProvider;

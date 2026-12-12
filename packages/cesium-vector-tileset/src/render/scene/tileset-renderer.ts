@@ -48,6 +48,7 @@ import { SourceCredits } from './source-credits';
 import { SourceRenderSync } from './source-render-sync';
 import { classifyStyleChange } from './style-change';
 import { StyleEvaluation } from './style-evaluation';
+import { TerrainHeights } from './terrain-height';
 import { TilePublishQueue } from './tile-publish-queue';
 import { TileResidency } from './tile-residency';
 import { viewPriority } from './view-priority';
@@ -62,6 +63,8 @@ export class TilesetRenderer {
   readonly preparation: FramePreparation;
 
   readonly placement: SceneSymbolPlacement;
+  /** Drawn terrain heights, observed each frame before symbol placement. */
+  readonly terrain = new TerrainHeights();
   private _styleSpec: StyleSpecification;
   get styleSpec(): StyleSpecification {
     return this._styleSpec;
@@ -176,7 +179,7 @@ export class TilesetRenderer {
     this.vector = new VectorTileRenderer(1, this.style.dashAtlas, picking);
     this.raster = new RasterTileRenderer(picking);
     this.pattern = new PatternTileRenderer(picking);
-    this.symbol = new SymbolTileRenderer(picking);
+    this.symbol = new SymbolTileRenderer(picking, this.terrain);
     this.publishQueue = new TilePublishQueue({
       vector: this.vector,
       raster: this.raster,
@@ -874,6 +877,7 @@ export class TilesetRenderer {
       this.style.getLayer(this.style.getLayerOrder()[0])?.getCrossfadeParameters(),
     );
     this._memoryBudgetDirty = this.placement.tickFades() || this._memoryBudgetDirty;
+    this.terrain.observe(frameState.camera._scene);
     this.placement.update(frameState, stages, this.evaluation.zoom);
     // Publishing can add several renderer records after the renderable IDs
     // have already stabilized. Sync after all tracks' mutations, while a

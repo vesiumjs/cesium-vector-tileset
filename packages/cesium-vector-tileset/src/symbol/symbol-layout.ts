@@ -489,6 +489,7 @@ function getDefaultHorizontalShaping(
  */
 function addSymbol(bucket: SymbolBucket, anchor: Anchor, line: Point[], shapedTextOrientations: ShapedTextOrientations, shapedIcon: PositionedIcon | undefined, imageMap: { [_: string]: StyleImage }, verticallyShapedIcon: PositionedIcon | undefined, layer: SymbolStyleLayer, collisionBoxArray: CollisionBoxArray, featureIndex: number, sourceLayerIndex: number, bucketIndex: number, textBoxScale: number, textPadding: SymbolPadding, textAlongLine: boolean, textOffset: [number, number], iconBoxScale: number, iconPadding: SymbolPadding, iconAlongLine: boolean, iconOffset: [number, number], feature: SymbolFeature, sizes: Sizes, isSDFIcon: boolean, canonical: CanonicalTileID, layoutTextSize: number) {
   const lineArray = bucket.addToLineVertexArray(anchor, line);
+  const heightOffset = layer.layout.get('symbol-height-offset').evaluate(feature, {}, canonical);
 
   let textCollisionFeature, iconCollisionFeature, verticalTextCollisionFeature, verticalIconCollisionFeature;
 
@@ -739,6 +740,7 @@ function addSymbol(bucket: SymbolBucket, anchor: Anchor, line: Point[], shapedTe
     collisionCircleDiameter,
     textAnchorOffsetStartIndex,
     textAnchorOffsetEndIndex,
+    heightOffset,
   );
 }
 
