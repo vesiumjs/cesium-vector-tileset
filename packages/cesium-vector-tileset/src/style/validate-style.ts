@@ -1,9 +1,9 @@
-import type { FilterSpecification, LayerSpecification } from '@maplibre/maplibre-gl-style-spec';
+import type { LayerSpecification } from '@maplibre/maplibre-gl-style-spec';
 import type { TilesetStyleSpecification as StyleSpecification } from '../tileset-options';
 import type { Evented } from '../util/evented';
 import type { StyleSetterOptions } from './style';
 
-import { derefLayers, featureFilter, latest as styleSpec, validate, validateStyleMin, ValidationError } from '@maplibre/maplibre-gl-style-spec';
+import { derefLayers, latest as styleSpec, validate, validateStyleMin, ValidationError } from '@maplibre/maplibre-gl-style-spec';
 import { warnOnce } from '../util/errors';
 import { ErrorEvent } from '../util/evented';
 
@@ -56,8 +56,8 @@ function withRendererSupport(validator: Validator, unsupported: (options: Valida
 }
 
 /**
- * The style-spec validators, with the single-value entries used by {@link Style.addLayer},
- * {@link Style.setFilter} and {@link StyleLayer.setPaintProperty} extended to reject features
+ * The style-spec validators, with the single-value entries used by {@link Style.addLayer}
+ * and {@link StyleLayer.setPaintProperty} extended to report features
  * MapLibre GL JS renders but the Cesium Primitive renderer does not. Whole styles get the same
  * check in {@link validateStyleAndEmit}, after the adapter's Canvas source errors are resolved.
  */
@@ -66,7 +66,6 @@ export const validateStyle: ValidateStyle = Object.assign(
   specValidateStyle,
   {
     layer: withRendererSupport(specValidateStyle.layer, ({ value, key }) => unsupportedLayerFeatures(value as LayerSpecification, key ?? '')),
-    filter: withRendererSupport(specValidateStyle.filter, ({ value, key }) => unsupportedFilter(value as FilterSpecification, key ?? 'filter')),
     paintProperty: withRendererSupport(specValidateStyle.paintProperty, ({ objectKey, value, key }) => unsupportedPaintProperty(objectKey ?? '', value, key ?? '')),
   },
 );
@@ -141,7 +140,7 @@ export function validateStyleAndEmit(emitter: Evented, style: StyleSpecification
 
 /**
  * Style features that MapLibre GL JS renders but the Cesium Primitive renderer does not.
- * The style spec accepts them, so without this check they would be silently ignored.
+ * The style spec accepts them, so without this check they would be ignored without notice.
  * Native-only properties such as `fill-extrusion-roof-*` and `fill-extrusion-ambient-occlusion-*`
  * are ignored by GL JS as well and are therefore not listed.
  */
@@ -149,42 +148,38 @@ function unsupportedLayerFeatures(layer: LayerSpecification, key: string): Valid
   const paint: Record<string, unknown> = layer.type === 'background'
     ? {}
     : layer.paint ?? {};
-  return [
-    ...Object.entries(paint).flatMap(([name, value]) => unsupportedPaintProperty(name, value, `${key}.paint.${name}`)),
-    ...(layer.type !== 'background' && layer.filter !== undefined
-      ? unsupportedFilter(layer.filter, `${key}.filter`)
-      : []),
-  ];
+  return Object.entries(paint).flatMap(([name, value]) => unsupportedPaintProperty(name, value, `${key}.paint.${name}`));
 }
 
 function unsupportedError(key: string, value: unknown, feature: string): ValidationError {
   return new ValidationError(key, value, `${feature} is not supported by the Cesium Primitive renderer.`);
 }
 
+/**
+ * The layer still draws as `normal` blending, so it is skipped with a logged warning rather than
+ * rejecting the style.
+ */
+function ignoredPaintWarning(key: string, value: unknown, feature: string): ValidationError {
+  return new ValidationError(key, value, `${feature} is not supported by the Cesium Primitive renderer and is ignored.`, null, 'warning');
+}
+
 /** Paint property names are layer-type prefixed, so the name alone identifies the feature. */
 function unsupportedPaintProperty(name: string, value: unknown, key: string): ValidationError[] {
   if (value === undefined || value === null)
     return [];
-  if (name === 'line-gradient' || name === 'fill-rounded-corner-distance') {
+  // Code generation leaves `line-gradient` out of the line paint properties, so a layer
+  // carrying it cannot be constructed; the style has to be rejected.
+  if (name === 'line-gradient') {
     return [
       unsupportedError(key, value, name),
     ];
   }
   if (name.endsWith('-layer-blend') && value !== 'normal') {
     return [
-      unsupportedError(key, value, `${name} other than "normal"`),
+      ignoredPaintWarning(key, value, `${name} other than "normal"`),
     ];
   }
   return [];
-}
-
-/** GL JS re-evaluates `pitch` and `bearing` filters during symbol placement on every camera change. */
-function unsupportedFilter(filter: FilterSpecification, key: string): ValidationError[] {
-  return featureFilter(filter, key).needCamera
-    ? [
-        unsupportedError(key, filter, 'A filter using pitch or bearing'),
-      ]
-    : [];
 }
 
 /**

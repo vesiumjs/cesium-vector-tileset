@@ -250,9 +250,11 @@ export class SymbolBucket extends SymbolBucketRuntime {
     const globalProperties = new EvaluationParameters(this.zoom);
 
     for (const { feature, id, index, sourceLayerIndex } of features) {
-      const needGeometry = layer._featureFilter.needGeometry;
+      const { needGeometry, needCamera } = layer._featureFilter;
       const evaluationFeature = toEvaluationFeature(feature, needGeometry);
-      if (!layer._featureFilter.filter(globalProperties, evaluationFeature, canonical)) {
+      // A pitch/bearing filter keeps every feature here; placement evaluates
+      // it with the current camera (MapLibre Placement._passesCameraFilter).
+      if (!needCamera && !layer._featureFilter.filter(globalProperties, evaluationFeature, canonical)) {
         continue;
       }
 
