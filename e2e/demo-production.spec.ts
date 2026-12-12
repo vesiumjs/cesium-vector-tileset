@@ -4,7 +4,7 @@ import { Buffer } from 'node:buffer';
 import { createCanvas, loadImage } from 'canvas';
 import { expect } from 'playwright/test';
 import { preview } from 'vite';
-import { test as base, fromGeojsonVt } from './fixtures';
+import { test as base, fromGeojsonVt, gotoFixture, squareFeature } from './fixtures';
 
 const test = base.extend<object, { productionUrl: string }>({
   productionUrl: [
@@ -35,19 +35,7 @@ const basePath = '/cesium-vector-tileset/';
 const tile = fromGeojsonVt({
   land: {
     features: [
-      {
-        type: 3,
-        geometry: [
-          [
-            [0, 0],
-            [4096, 0],
-            [4096, 4096],
-            [0, 4096],
-            [0, 0],
-          ],
-        ],
-        tags: {},
-      },
+      squareFeature(),
     ],
   },
   roads: {
@@ -93,9 +81,9 @@ test('built demo loads minified modules and worker with native FPS, paint and mo
   const resources: string[] = [];
   const workers: string[] = [];
   const failedAssets: { url: string; status: number }[] = [];
-  async function expectPaint(mode: string, source: string, color: number[]) {
+  async function expectPaint(mode: string, source: string, color: number[], timeout?: number) {
     try {
-      await expect.poll(() => pixels(page, color), { message: `Expected ${source} paint in ${mode}` }).toBeGreaterThanOrEqual(0.95);
+      await expect.poll(() => pixels(page, color), { message: `Expected ${source} paint in ${mode}`, timeout }).toBeGreaterThanOrEqual(0.95);
     }
     catch (cause) {
       await testInfo.attach('production-paint-failure', {
@@ -180,8 +168,10 @@ test('built demo loads minified modules and worker with native FPS, paint and mo
     return route.abort();
   });
 
-  await page.goto(`${productionUrl}${basePath}?preset=london&source=liberty`);
-  await expectPaint('3d', 'liberty', [51, 102, 170]);
+  await gotoFixture(page, `${productionUrl}${basePath}?preset=london&source=liberty`);
+  // The cold first paint compiles every shader and starts the bundled worker;
+  // SwiftShader on hosted runners needs far longer than a warm repaint.
+  await expectPaint('3d', 'liberty', [51, 102, 170], 60_000);
   await expect(page.locator('.cesium-performanceDisplay')).toBeVisible();
   // Cesium reports N/A when requestRenderMode has no frame to draw.
   await expect(page.locator('.cesium-performanceDisplay-fps')).toHaveText(/(?:\d+|N\/A) FPS/);
