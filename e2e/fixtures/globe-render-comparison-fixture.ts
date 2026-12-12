@@ -9,6 +9,7 @@ import { CesiumVectorTileset } from '../../packages/cesium-vector-tileset';
 import { CircleCollection } from '../../packages/cesium-vector-tileset/src/render/circle/circle-collection';
 import { cameraZoom } from '../../packages/cesium-vector-tileset/src/render/scene/covering';
 import { drawBatchForOwner } from '../../packages/cesium-vector-tileset/src/render/scene/draw-batch';
+import { countGlResources } from './gl-counters';
 import { referenceCamera, referenceCameraMercator, referenceIsGlobeRendering } from './maplibre-reference-camera';
 import 'cesium/Build/Cesium/Widgets/widgets.css';
 import 'maplibre-gl/dist/maplibre-gl.css';
@@ -570,14 +571,8 @@ async function createComparison() {
   let nativeGeometryComplete = false;
   let referenceGeometryComplete = false;
   let nativeDrawingKind: string | undefined;
-  let deletedNativeBuffers = 0;
   const nativeGl = viewer.scene.context._gl;
-  const deleteBuffer = nativeGl.deleteBuffer;
-  nativeGl.deleteBuffer = function (buffer) {
-    if (buffer)
-      deletedNativeBuffers++;
-    return deleteBuffer.call(this, buffer);
-  };
+  const nativeGlCounters = countGlResources(nativeGl);
   const shaderKinds = new WeakMap<WebGLProgram, { kind: string; globeShader: boolean }>();
   const originalDraw = gl.drawElements;
   gl.drawElements = function (...args) {
@@ -760,7 +755,7 @@ async function createComparison() {
     nativeDepthSample: () => ({
       frames: nativeFrames,
       tilesLoaded: tileset.tilesLoaded,
-      deletedBuffers: deletedNativeBuffers,
+      deletedBuffers: nativeGlCounters.deletedBuffers,
       kinds: [...nativeKinds],
       draws: nativeDraws,
       color: nativePixels

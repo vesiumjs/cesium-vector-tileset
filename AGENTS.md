@@ -6,9 +6,10 @@
 
 ```bash
 pnpm dev                    # Vite 开发服务器（demo）
-pnpm lint                   # lint:eslint 后接 lint:tsc
+pnpm lint                   # lint:eslint → lint:tsc → lint:oracle-tests
 pnpm lint:eslint            # eslint . --fix，同时格式化 Markdown
 pnpm lint:tsc               # vue-tsc --build --force，包含单测与 e2e 的 tsconfig
+pnpm lint:oracle-tests      # 类型检查引用 maplibre-gl 源码的上游对照测试
 pnpm test                   # vitest run（jsdom，配置见 vitest.config.ts）
 pnpm test:e2e               # build:ci → build → playwright test
 pnpm test:e2e:install       # 安装 Playwright 的 Chromium
@@ -18,7 +19,7 @@ pnpm codegen                # 生成样式属性与 struct array
 pnpm generate-unicode-data  # 生成 Unicode 属性表
 ```
 
-e2e 默认使用 SwiftShader 软件渲染；设置 `E2E_GPU=hardware` 改用硬件 GPU（见 `playwright.config.ts`），部分画面对比用例只在硬件模式下运行。
+e2e 默认使用 SwiftShader 软件渲染；设置 `E2E_GPU=hardware` 后，另外以硬件 GPU 运行标记为 `@hardware` 的画面对比用例（见 `playwright.config.ts`）。
 
 修改后先运行 `lint:eslint` → `lint:tsc`，再按实际风险运行相关测试；脚本细节以 `package.json` 为准。
 

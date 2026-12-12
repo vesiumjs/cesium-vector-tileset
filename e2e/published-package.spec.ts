@@ -1,7 +1,7 @@
 import type { Server } from 'node:http';
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
-import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { access, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
@@ -21,8 +21,9 @@ let consumerUrl: string;
 
 test.beforeAll(async () => {
   directory = await mkdtemp(path.join(tmpdir(), 'cesium-vector-tileset-published-'));
-  await run('pnpm', ['build:ci'], {
-    cwd: fileURLToPath(new URL('../', import.meta.url)),
+  // `pnpm test:e2e` builds the library first; this spec only packs that output.
+  await access(path.join(library, 'dist/index.mjs')).catch((error: unknown) => {
+    throw new Error('packages/cesium-vector-tileset/dist is missing: run `pnpm build:ci` (or `pnpm test:e2e`) first', { cause: error });
   });
   await run('pnpm', ['pack', '--pack-destination', directory], { cwd: library });
   const metadata = JSON.parse(await readFile(path.join(library, 'package.json'), 'utf8'));

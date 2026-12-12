@@ -6,12 +6,10 @@ import type { TileResidency } from '../render/scene/tile-residency';
 import type { SymbolTileRenderer } from '../render/symbol/symbol-renderer';
 import type { VectorDrapingProvider, VectorTileRenderer } from '../render/vector/vector-tile-renderer';
 import type { Style } from '../style/style';
-import Point from '@mapbox/point-geometry';
 import * as Cesium from 'cesium';
 import { BufferPolygonCollection, Cartesian3, Event, HeightReference, Matrix4, PrimitiveCollection, Rectangle, SceneMode, WebMercatorTilingScheme } from 'cesium';
 import { describe, expect, it, vi } from 'vitest';
 import { CesiumVectorTileset } from '../cesium-vector-tileset';
-import { FillBucket } from '../data/bucket/fill-bucket';
 import { mercatorWorld } from '../geo/world-coordinate-helper';
 import { cameraFrame } from '../render/scene/__test__/camera-helper';
 import { drawBatchForOwner, registerDrawLayers } from '../render/scene/draw-batch';
@@ -19,7 +17,7 @@ import { UNBOUNDED_BUDGET } from '../render/scene/frame-budget';
 import { sourceTileLodForFrame, zoomForFrame } from '../render/scene/render-frame';
 import { SceneCollections } from '../render/scene/scene-collections';
 import { TileGeneration } from '../render/scene/tile-generation';
-import { buildVectorTile } from '../render/vector/__test__/vector-tile-helper';
+import { buildVectorTile, squareFillBucket } from '../render/vector/__test__/vector-tile-helper';
 import { EvaluationParameters } from '../style/evaluation-parameters';
 import { FillStyleLayer } from '../style/style-layer/fill-style-layer';
 import { Tile } from '../tile/tile';
@@ -129,18 +127,7 @@ async function uploadedWaterLifecycle(tileID = new OverscaledTileID(13, 0, 13, 4
   internals.evaluation.evaluate(styleZoom);
   const layer = internals.style.getLayer('water') as FillStyleLayer;
   layer.recalculate(new EvaluationParameters(styleZoom), []);
-  const bucket = new FillBucket({
-    layers: [layer],
-    zoom: z,
-  } as never);
-  bucket.addFeature({} as never, [
-    [
-      new Point(0, 0),
-      new Point(4096, 0),
-      new Point(4096, 4096),
-      new Point(0, 4096),
-    ],
-  ], 0, tileID.canonical, {});
+  const bucket = squareFillBucket(layer, z, tileID.canonical);
   const data = new Tile(tileID, 512);
   data.state = 'loaded';
   data.uses = 1;
@@ -309,8 +296,7 @@ describe('primitive frame lifecycle', () => {
     let first = true;
     const updateSource = internals.sourceSync.updateSource.bind(internals.sourceSync);
     // The real full-frame consumer discovers this state only after source
-    // sync. The cross-walk deadline algorithm is exercised in tile-fade tests;
-    // here no active raster material can supply a fractional-opacity wake.
+    // sync; no active raster material can supply a fractional-opacity wake.
     vi.spyOn(owner.pyramid, 'hasRasterTransition').mockImplementation(() => pending);
     vi.spyOn(internals.sourceSync, 'updateSource').mockImplementation((...args) => {
       const result = updateSource(...args);
@@ -342,46 +328,7 @@ describe('primitive frame lifecycle', () => {
     }
   });
 
-  it('waits until the placement deadline, wakes Native internally, and preserves the consumed request', async () => {
-    const owner = await uploadedWaterLifecycle();
-    vi.useFakeTimers({
-      toFake: ['setTimeout', 'clearTimeout'],
-    });
-    let now = 0;
-    const internals = (owner.tileset as unknown as { _renderer: { symbol: SymbolTileRenderer; wake: { continuePlacement: () => boolean } } })._renderer;
-    vi.mocked(performance.now).mockImplementation(() => now);
-    vi.spyOn(internals.symbol, 'nextPlacementTime', 'get').mockImplementation(() => now < 300
-      ? 300
-      : undefined);
-    vi.spyOn(internals.symbol, 'hasRunnableWork', 'get').mockImplementation(() => now >= 300);
-    try {
-      expect(internals.wake.continuePlacement()).toBe(false);
-      expect(vi.getTimerCount()).toBe(1);
-      now = 299;
-      vi.advanceTimersByTime(299);
-      expect(owner.requestRender).not.toHaveBeenCalled();
-      expect(owner.tick().rendered).toBe(false);
-      // Reading the same absolute deadline never postpones the pending wake.
-      expect(internals.wake.continuePlacement()).toBe(false);
-      expect(vi.getTimerCount()).toBe(1);
-      now = 300;
-      vi.advanceTimersByTime(1);
-      expect(owner.requestRender).toHaveBeenCalledOnce();
-      expect(vi.getTimerCount()).toBe(0);
-      const served = owner.tick();
-      expect(served.rendered).toBe(true);
-      expect(served.renderError).toBeUndefined();
-      expect(served.requested).toBe(false);
-      expect(owner.tick().rendered).toBe(false);
-    }
-    finally {
-      owner.tileset.destroy();
-      vi.useRealTimers();
-      vi.restoreAllMocks();
-    }
-  });
-
-  it('recomputes a moved placement deadline without requesting an empty frame', async () => {
+  it('wakes Native at the placement deadline, follows a moved deadline, and cancels the wake on destroy', async () => {
     const owner = await uploadedWaterLifecycle();
     vi.useFakeTimers({
       toFake: ['setTimeout', 'clearTimeout'],
@@ -395,44 +342,39 @@ describe('primitive frame lifecycle', () => {
       : undefined);
     vi.spyOn(internals.symbol, 'hasRunnableWork', 'get').mockImplementation(() => now >= deadline);
     try {
-      internals.wake.continuePlacement();
-      // Another scope can adopt a result before the existing timeout fires.
+      expect(internals.wake.continuePlacement()).toBe(false);
+      expect(vi.getTimerCount()).toBe(1);
+      now = 299;
+      vi.advanceTimersByTime(299);
+      expect(owner.requestRender).not.toHaveBeenCalled();
+      expect(owner.tick().rendered).toBe(false);
+      // Reading the same absolute deadline never postpones the pending wake.
+      expect(internals.wake.continuePlacement()).toBe(false);
+      expect(vi.getTimerCount()).toBe(1);
+      // Another scope can adopt a result before the existing timeout fires:
+      // the wake recomputes the deadline instead of requesting an empty frame.
       deadline = 600;
       now = 300;
-      vi.advanceTimersByTime(300);
+      vi.advanceTimersByTime(1);
       expect(owner.requestRender).not.toHaveBeenCalled();
       expect(vi.getTimerCount()).toBe(1);
       now = 600;
       vi.advanceTimersByTime(300);
       expect(owner.requestRender).toHaveBeenCalledOnce();
       expect(vi.getTimerCount()).toBe(0);
-    }
-    finally {
-      owner.tileset.destroy();
-      vi.useRealTimers();
-      vi.restoreAllMocks();
-    }
-  });
+      const served = owner.tick();
+      expect(served.rendered).toBe(true);
+      expect(served.renderError).toBeUndefined();
+      expect(served.requested).toBe(false);
+      expect(owner.tick().rendered).toBe(false);
 
-  it('cancels the owned placement wake on destroy', async () => {
-    const owner = await uploadedWaterLifecycle();
-    vi.useFakeTimers({
-      toFake: ['setTimeout', 'clearTimeout'],
-    });
-    let now = 0;
-    const internals = (owner.tileset as unknown as { _renderer: { symbol: SymbolTileRenderer; wake: { continuePlacement: () => boolean } } })._renderer;
-    vi.mocked(performance.now).mockImplementation(() => now);
-    vi.spyOn(internals.symbol, 'nextPlacementTime', 'get').mockImplementation(() => now < 300
-      ? 300
-      : undefined);
-    vi.spyOn(internals.symbol, 'hasRunnableWork', 'get').mockImplementation(() => now >= 300);
-    try {
+      deadline = 900;
       internals.wake.continuePlacement();
       expect(vi.getTimerCount()).toBe(1);
       owner.tileset.destroy();
       expect(vi.getTimerCount()).toBe(0);
       owner.requestRender.mockClear();
-      now = 300;
+      now = 900;
       vi.advanceTimersByTime(300);
       expect(owner.requestRender).not.toHaveBeenCalled();
     }
@@ -762,18 +704,7 @@ describe('primitive frame lifecycle', () => {
         paint: { 'fill-antialias': false },
       }, {});
       layer.recalculate(new EvaluationParameters(0), []);
-      const bucket = new FillBucket({
-        layers: [layer],
-        zoom: 0,
-      } as never);
-      bucket.addFeature({} as never, [
-        [
-          new Point(0, 0),
-          new Point(4096, 0),
-          new Point(4096, 4096),
-          new Point(0, 4096),
-        ],
-      ], 0, tileID.canonical, {});
+      const bucket = squareFillBucket(layer, 0, tileID.canonical);
       buildVectorTile(renderer, {
         tileId: `land/${tileID.key}`,
         buckets: { land: bucket },
@@ -823,6 +754,43 @@ describe('primitive frame lifecycle', () => {
     finally {
       if (!tileset.isDestroyed())
         tileset.destroy();
+    }
+  });
+
+  it('restores the scene provider and globe methods only when the last draped tileset releases them', async () => {
+    const provider = fakeVectorProvider();
+    const mark = provider.markForFrame;
+    const globe = {
+      render: vi.fn(),
+    };
+    const render = globe.render;
+    const state = frame(provider);
+    state.camera._scene!.globe = globe as never;
+    const tilesets = [0, 1].map(() => new CesiumVectorTileset({
+      style: { version: 8, sources: {}, layers: [] },
+      heightReference: HeightReference.CLAMP_TO_GROUND,
+    }));
+    try {
+      for (const tileset of tilesets) {
+        await tileset.whenReady();
+        // Hidden: draping binds before visibility, without source scheduling.
+        tileset.show = false;
+        tileset.update(state);
+      }
+      expect(provider.markForFrame).not.toBe(mark);
+      expect(globe.render).not.toBe(render);
+      tilesets[0].destroy();
+      expect(provider.markForFrame).not.toBe(mark);
+      expect(globe.render).not.toBe(render);
+      tilesets[1].destroy();
+      expect(provider.markForFrame).toBe(mark);
+      expect(globe.render).toBe(render);
+    }
+    finally {
+      for (const tileset of tilesets) {
+        if (!tileset.isDestroyed())
+          tileset.destroy();
+      }
     }
   });
 

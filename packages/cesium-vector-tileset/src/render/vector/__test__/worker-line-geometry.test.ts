@@ -1,18 +1,15 @@
 import type { LayerSpecification, LineLayerSpecification } from '@maplibre/maplibre-gl-style-spec';
 import type { FeatureCollection } from 'geojson';
-import type { WorkerTileParameters, WorkerTileWithData } from '../../../source/worker-source';
 import type { Style } from '../../../style/style';
-import type { WorkerMessageSender } from '../../../worker/worker-channel';
 import { SceneMode } from 'cesium';
 import { afterEach, assert, describe, expect, it, vi } from 'vitest';
 import { DashAtlas } from '../../../assets/dash-atlas';
 import { LineBucket } from '../../../data/bucket-runtime';
 import { mercatorWorld } from '../../../geo/world-coordinate-helper';
-import { GeoJSONWorkerSource } from '../../../source/geojson-worker-source';
+import { parseGeoJSONTile, transferTile } from '../../../source/__test__/worker-tile-helper';
 import { StyleLayerIndex } from '../../../style/style-layer-index';
 import { Tile } from '../../../tile/tile';
 import { OverscaledTileID } from '../../../tile/tile-id';
-import { createTileTransferRegistry } from '../../../worker/tile-transfer';
 import { lineInputs } from '../../geometry/line-input';
 import { DashMaterial, dashRowsForFeature } from '../../line/dash-material';
 import { createLineGeometry, LineGeometryCache } from '../../line/line-geometry';
@@ -63,9 +60,6 @@ async function workerLines(dashed = false, longPath = false, paint: LineLayerSpe
     },
   }));
   const index = new StyleLayerIndex(layers);
-  const worker = new GeoJSONWorkerSource({
-    sendAsync: vi.fn().mockResolvedValue({}),
-  } as unknown as WorkerMessageSender, index, []);
   const paths = [
     [
       [-10, 20],
@@ -93,27 +87,8 @@ async function workerLines(dashed = false, longPath = false, paint: LineLayerSpe
       geometry: { type: 'LineString' as const, coordinates },
     }))),
   };
-  await worker.loadData({
-    type: 'geojson',
-    source: 'roads',
-    world: mercatorWorld.descriptor,
-    data,
-    geojsonVtOptions: { extent: 8192, tolerance: 0 },
-  });
   const tileID = new OverscaledTileID(0, 0, 0, 0, 0, mercatorWorld);
-  const parameters: WorkerTileParameters = {
-    uid: 'roads',
-    type: 'geojson',
-    source: 'roads',
-    world: mercatorWorld.descriptor,
-    tileID,
-    zoom: 0,
-    pixelRatio: 1,
-    promoteId: undefined,
-    request: { url: '' },
-    encoding: 'mvt',
-  };
-  const parsed = await worker.loadTile(parameters) as WorkerTileWithData;
+  const parsed = await parseGeoJSONTile(index, 'roads', data, tileID);
   if (longPath) {
     const bucket = parsed.buckets.find(bucket => bucket instanceof LineBucket && bucket.layers[0].id === 'round') as LineBucket;
     const points = new Int16Array(24000 * 2);
@@ -140,9 +115,7 @@ async function workerLines(dashed = false, longPath = false, paint: LineLayerSpe
       };
     }));
   }
-  const transfers: Transferable[] = [];
-  const serialized = createTileTransferRegistry().serialize(parsed, transfers);
-  const restored = createTileTransferRegistry().deserialize(structuredClone(serialized, { transfer: transfers })) as WorkerTileWithData;
+  const restored = transferTile(parsed);
   const tile = new Tile(tileID, 512);
   tile.loadVectorData(restored, {
     hasLayer: (id: string) => id in index._layers,

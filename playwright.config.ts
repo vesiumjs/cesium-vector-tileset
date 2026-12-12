@@ -1,9 +1,21 @@
+import type { WorkerFixtures } from './e2e/fixtures';
 import process from 'node:process';
 import { defineConfig } from 'playwright/test';
 
+// `E2E_GPU=hardware` renders through the host GPU and adds the `hardware`
+// project: oracle comparisons tagged `@hardware` against actual MapLibre,
+// which software rasterizers cannot qualify. The default run excludes them.
 const hardware = process.env.E2E_GPU === 'hardware';
+const args = hardware
+  ? [
+      '--enable-gpu',
+      '--use-angle=vulkan',
+      '--enable-features=Vulkan',
+      '--disable-vulkan-surface',
+    ]
+  : ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'];
 
-export default defineConfig({
+export default defineConfig<object, WorkerFixtures>({
   testDir: './e2e',
   outputDir: './node_modules/.cache/playwright/test-results',
   testMatch: '**/*.spec.ts',
@@ -21,17 +33,20 @@ export default defineConfig({
     browserName: 'chromium',
     headless: true,
     viewport: { width: 1280, height: 720 },
-    launchOptions: {
-      args: hardware
-        ? [
-            '--enable-gpu',
-            '--use-angle=vulkan',
-            '--enable-features=Vulkan',
-            '--disable-vulkan-surface',
-          ]
-        : ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'],
-    },
+    launchOptions: { args },
     screenshot: 'only-on-failure',
     trace: 'retain-on-failure',
   },
+  projects: [
+    { name: 'default', grepInvert: /@hardware/ },
+    ...(hardware
+      ? [
+          {
+            name: 'hardware',
+            grep: /@hardware/,
+            use: { cesiumBuild: 'production' as const },
+          },
+        ]
+      : []),
+  ],
 });

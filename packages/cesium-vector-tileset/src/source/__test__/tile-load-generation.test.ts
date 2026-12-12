@@ -16,7 +16,7 @@ import { OverscaledTileID } from '../../tile/tile-id';
 import { TilePyramid } from '../../tile/tile-pyramid';
 import { AlphaImage } from '../../util/image';
 import { MessageType } from '../../worker/messages';
-import { createTileTransferRegistry } from '../../worker/tile-transfer';
+import { transferTile } from './worker-tile-helper';
 
 const transport = vi.hoisted(() => ({
   requests: [] as Array<{ type: string; signal: AbortSignal; resolve: (data: unknown) => void; reject: (error: Error) => void }>,
@@ -118,9 +118,7 @@ function payload(radius: unknown, color?: unknown): WorkerTileWithData {
     glyphAtlasImage: new AlphaImage({ width: 1, height: 1 }),
     dashPositions: {},
   };
-  const buffers: Transferable[] = [];
-  const encoded = createTileTransferRegistry().serialize(result, buffers);
-  return createTileTransferRegistry().deserialize(structuredClone(encoded, { transfer: buffers })) as WorkerTileWithData;
+  return transferTile(result);
 }
 
 function fixture(type: 'vector' | 'geojson', radius: unknown = sourceRadius, color?: unknown) {

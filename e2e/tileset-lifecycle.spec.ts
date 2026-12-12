@@ -1,13 +1,11 @@
 import type { FillLayerSpecification, StyleSpecification, VectorSourceSpecification } from '@maplibre/maplibre-gl-style-spec';
 import type { Page } from 'playwright/test';
-import type { TestScene } from './fixtures/browser-types';
 import assert from 'node:assert/strict';
 import { Buffer } from 'node:buffer';
 import { writeFile } from 'node:fs/promises';
-import process from 'node:process';
 import { validateStyleMin } from '@maplibre/maplibre-gl-style-spec';
 import { expect } from 'playwright/test';
-import { fromGeojsonVt, test } from './fixtures';
+import { fromGeojsonVt, gotoFixture, squareFeature, test } from './fixtures';
 
 declare global {
   interface Window {
@@ -29,19 +27,7 @@ interface OpenOptions {
 const tile = fromGeojsonVt({
   land: {
     features: [
-      {
-        type: 3,
-        geometry: [
-          [
-            [0, 0],
-            [4096, 0],
-            [4096, 4096],
-            [0, 4096],
-            [0, 0],
-          ],
-        ],
-        tags: { shade: '#3366aa' },
-      },
+      squareFeature(4096, { shade: '#3366aa' }),
     ],
   },
 }, { version: 2, extent: 4096 });
@@ -147,19 +133,7 @@ async function open(page: Page, baseUrl: string, { extent = 4096, mode = '3d', p
         : fromGeojsonVt({
             land: {
               features: [
-                {
-                  type: 3,
-                  geometry: [
-                    [
-                      [0, 0],
-                      [extent, 0],
-                      [extent, extent],
-                      [0, extent],
-                      [0, 0],
-                    ],
-                  ],
-                  tags: {},
-                },
+                squareFeature(extent),
               ],
             },
           }, { version: 2, extent });
@@ -172,16 +146,21 @@ async function open(page: Page, baseUrl: string, { extent = 4096, mode = '3d', p
   });
   const query = new URLSearchParams({
     style: `${baseUrl}/lifecycle/style.json`,
-    synthetic: String(extent),
+    readback: '1',
     mode,
   });
   if (published)
     query.set('published', '1');
-  await page.goto(`${baseUrl}/e2e/fixtures/render-fixture.html?${query}`);
+  await gotoFixture(page, `${baseUrl}/e2e/fixtures/render-fixture.html?${query}`);
   await expect.poll(() => page.evaluate(() => window.renderValidation?.tileset.stats().bucket.tiles ?? 0)).toBeGreaterThan(0);
   if (expected)
     await expect.poll(() => page.evaluate(color => Math.min(...window.renderValidation.readCoverage(color)), expected)).toBeGreaterThanOrEqual(0.98);
   return { errors, requests };
+}
+
+/** Waits until the demand-rendered scene stops drawing on its own. */
+async function idle(page: Page) {
+  await expect.poll(() => page.evaluate(() => window.renderValidation.idle())).toBe(true);
 }
 
 test('zoom replacement keeps framebuffer coverage', async ({ page, renderUrl }, testInfo) => {
@@ -193,68 +172,18 @@ test('zoom replacement keeps framebuffer coverage', async ({ page, renderUrl }, 
   // one-frame hole while newly uploaded children replace the parent coverage.
   const samples = await page.evaluate(async () => {
     const validation = window.renderValidation;
-    interface CoverageSample { direction: string; step: number; time: number; zoom: number; coverage: number[]; stats: ReturnType<typeof validation.tileset.stats>; diagnostic?: unknown }
+    interface CoverageSample { direction: string; step: number; time: number; coverage: number[]; stats: ReturnType<typeof validation.tileset.stats> }
     const samples: CoverageSample[] = [];
     let direction = 'in';
     let step = 0;
-    const rectangles = (globe: TestScene['globe']) => globe._surface._tilesToRender.map(tile => ({
-      level: tile.level,
-      x: tile.x,
-      y: tile.y,
-      rectangle: { ...tile.rectangle },
-    }));
-    let previousGlobe: ReturnType<typeof rectangles> | undefined;
-    const removePreRender = validation.viewer.scene.preRender.addEventListener(() => {
-      previousGlobe = rectangles(validation.viewer.scene.globe);
-    });
     const remove = validation.viewer.scene.postRender.addEventListener(() => {
-      const tileset = validation.tileset;
-      const coverage = validation.readCoverage();
-      const sample: CoverageSample = {
+      samples.push({
         direction,
         step,
         time: performance.now(),
-        zoom: validation.zoom,
-        coverage,
-        stats: tileset.stats(),
-      };
-      if (coverage.some(ratio => ratio < 0.98)) {
-        const collections = (collection: { show: boolean; length?: number; isDestroyed: () => boolean }) => ({
-          show: collection.show,
-          length: collection.length,
-          destroyed: collection.isDestroyed(),
-        });
-        sample.diagnostic = {
-          previousGlobe,
-          currentGlobe: rectangles(validation.viewer.scene.globe),
-          sources: Object.entries(tileset._renderer.style.tilePyramids).map(([id, pyramid]) => ({
-            id,
-            ideal: pyramid._covering?.idealTileIDs.map(tile => tile.toString()),
-            renderable: pyramid.getRenderableIds(),
-          })),
-          live: [...tileset._renderer.vector.collections].map(([id, collection]) => ({
-            id,
-            ...collections(collection),
-          })),
-          retired: tileset._renderer.vector.retiredCollections.map(collections),
-          held: [...tileset._renderer.residency._sources].map(([id, source]) => ({
-            id,
-            tiles: [...source.held],
-          })),
-          hiddenSurfaceLayers: [...tileset._renderer.residency.hiddenSurfaceLayers].map(([tileId, layers]) => ({
-            tileId,
-            layers: [...layers],
-          })),
-          jobs: [
-            ...tileset._renderer.publishQueue._jobs.values(),
-          ].map(job => ({ tileId: job.tileId, surfaces: job.surfaces, symbols: job.symbols })),
-          firstUpdates: tileset._renderer.collections._firstUpdates.flatMap(queue => [...queue].map(([collection, update]) => ({
-            ...collections(collection),
-            index: update.index,
-          }))),
-        };
-      }
-      samples.push(sample);
+        coverage: validation.readCoverage(),
+        stats: validation.tileset.stats(),
+      });
     });
     try {
       for (direction of ['in', 'out']) {
@@ -264,15 +193,14 @@ test('zoom replacement keeps framebuffer coverage', async ({ page, renderUrl }, 
           if (direction === 'in')
             camera.zoomIn(distance);
           else camera.zoomOut(distance);
-          validation.viewer.scene.requestRender();
-          await new Promise<void>(resolve => setTimeout(resolve, 100));
+          // Each camera step must reach the framebuffer before the next one.
+          await validation.nextFrame();
         }
       }
       return samples;
     }
     finally {
       remove();
-      removePreRender();
     }
   });
   const frameCoverage = testInfo.outputPath('frame-coverage.json');
@@ -280,10 +208,9 @@ test('zoom replacement keeps framebuffer coverage', async ({ page, renderUrl }, 
   await testInfo.attach('frame-coverage', { path: frameCoverage, contentType: 'application/json' });
   assert.ok(samples.length >= 24, `only ${samples.length} rendered frames during 24 camera steps`);
   const gaps = samples.filter(sample => sample.coverage.some(ratio => ratio < 0.98));
-  assert.equal(gaps.length, 0, `framebuffer gaps: ${JSON.stringify(gaps.map(({ direction, step, zoom, coverage, stats }) => ({
+  assert.equal(gaps.length, 0, `framebuffer gaps: ${JSON.stringify(gaps.map(({ direction, step, coverage, stats }) => ({
     direction,
     step,
-    zoom,
     coverage,
     pending: stats.pendingPublishes,
   })))}`);
@@ -292,8 +219,7 @@ test('zoom replacement keeps framebuffer coverage', async ({ page, renderUrl }, 
 
 // A current background keeps rendering while old source geometry is held.
 // Reusing its ID in another pending style must still apply its new paint order.
-test('rapid source handoffs apply the current order of a reused background', async ({ page, renderUrl }, testInfo) => {
-  test.skip(process.env.E2E_GPU !== 'hardware', 'Source handoff ordering requires actual framebuffer draws');
+test('rapid source handoffs apply the current order of a reused background', { tag: '@hardware' }, async ({ page, renderUrl }, testInfo) => {
   const initial = style(renderUrl);
   initial.transition = { duration: 0, delay: 0 };
   initial.layers.unshift({
@@ -364,12 +290,7 @@ test('rapid source handoffs apply the current order of a reused background', asy
 
 test('public style and source switches draw the new pixels without empty frames', async ({ page, renderUrl }, testInfo) => {
   const { errors, requests } = await open(page, renderUrl);
-  await expect.poll(() => page.evaluate(async () => {
-    const validation = window.renderValidation;
-    const before = validation.renderedFrames;
-    await new Promise<void>(resolve => setTimeout(resolve, 400));
-    return validation.viewer.scene.globe.tilesLoaded && validation.renderedFrames === before;
-  })).toBe(true);
+  await idle(page);
   const initialTileRequests = requests.filter(url => url.endsWith('.pbf')).length;
   async function switchStyle(next: StyleSpecification, expected: number[], name: string) {
     await page.evaluate(({ serializedStyle, blue, green }) => {
@@ -455,35 +376,53 @@ test('public style and source switches draw the new pixels without empty frames'
     assert.ok(rejected.failures[0].startsWith(`layers[${unsupported.layers.length - 1}].paint.line-gradient:`));
     assert.match(rejected.failures[0], /not supported/);
     assert.equal(rejected.current, rejected.previous, 'a rejected style mutated the public style');
-    await page.evaluate(() => new Promise<void>((resolve) => {
-      const scene = window.renderValidation.viewer.scene;
-      const remove = scene.postRender.addEventListener(() => {
-        remove();
-        resolve();
-      });
-      scene.requestRender();
-    }));
+    await page.evaluate(() => window.renderValidation.nextFrame());
     await expect.poll(() => page.evaluate(color => Math.min(...window.renderValidation.readCoverage(color)), blue)).toBeGreaterThanOrEqual(0.98);
   }
   assert.deepEqual(errors, []);
 });
 
-test('adding, hiding, showing and removing a tileset wakes a settled demand scene', async ({ page, renderUrl }) => {
+test('adding, hiding, showing and removing a tileset, directly or retained, wakes a settled demand scene', async ({ page, renderUrl }) => {
   const { errors } = await open(page, renderUrl);
-  const idle = async () => expect.poll(() => page.evaluate(async () => {
-    const validation = window.renderValidation;
-    const before = validation.renderedFrames;
-    await new Promise<void>(resolve => setTimeout(resolve, 400));
-    return validation.viewer.scene.globe.tilesLoaded && validation.renderedFrames === before;
-  })).toBe(true);
+  // Retained removal (destroyPrimitives false) and reinsertion, directly and
+  // through a parent collection, must not destroy the tileset.
+  await idle(page);
+  await page.evaluate(() => {
+    const { viewer, tileset } = window.renderValidation;
+    viewer.scene.primitives.destroyPrimitives = false;
+    viewer.scene.primitives.remove(tileset);
+  });
+  await expect.poll(() => page.evaluate(color => Math.max(...window.renderValidation.readCoverage(color)), blue)).toBeLessThan(0.01);
+  assert.equal(await page.evaluate(() => window.renderValidation.tileset.isDestroyed()), false);
+  await idle(page);
+  await page.evaluate(() => window.renderValidation.viewer.scene.primitives.add(window.renderValidation.tileset));
+  await expect.poll(() => page.evaluate(color => Math.min(...window.renderValidation.readCoverage(color)), blue)).toBeGreaterThanOrEqual(0.98);
+  await idle(page);
+  await page.evaluate(() => {
+    const { viewer, tileset } = window.renderValidation;
+    const Collection = Object.getPrototypeOf(tileset.constructor) as typeof import('cesium').PrimitiveCollection;
+    const parent = new Collection({ destroyPrimitives: false });
+    viewer.scene.primitives.remove(tileset);
+    parent.add(tileset);
+    viewer.scene.primitives.add(parent);
+    window.lifecycleParent = parent;
+  });
+  await idle(page);
+  await page.evaluate(() => window.renderValidation.viewer.scene.primitives.remove(window.lifecycleParent));
+  await expect.poll(() => page.evaluate(color => Math.max(...window.renderValidation.readCoverage(color)), blue)).toBeLessThan(0.01);
+  assert.equal(await page.evaluate(() => window.renderValidation.tileset.isDestroyed()), false);
+  await idle(page);
+  await page.evaluate(() => window.renderValidation.viewer.scene.primitives.add(window.lifecycleParent));
+  await expect.poll(() => page.evaluate(color => Math.min(...window.renderValidation.readCoverage(color)), blue)).toBeGreaterThanOrEqual(0.98);
   // Establish an empty, idle scene before creating the next primitive. This
   // explicit setup frame must not help that primitive render after insertion.
   await page.evaluate(() => {
-    const { viewer, tileset } = window.renderValidation;
-    viewer.scene.primitives.remove(tileset);
+    const { viewer } = window.renderValidation;
+    viewer.scene.primitives.remove(window.lifecycleParent);
+    viewer.scene.primitives.destroyPrimitives = true;
     viewer.scene.requestRender();
   });
-  await idle();
+  await idle(page);
   await page.evaluate(async (url) => {
     const Constructor = window.renderValidation.tileset.constructor as typeof import('../packages/cesium-vector-tileset/src/cesium-vector-tileset').CesiumVectorTileset;
     const candidate = await Constructor.fromUrl(url);
@@ -491,23 +430,23 @@ test('adding, hiding, showing and removing a tileset wakes a settled demand scen
     window.renderValidation.viewer.scene.primitives.add(candidate);
   }, `${renderUrl}/lifecycle/style.json`);
   await expect.poll(() => page.evaluate(color => Math.min(...window.renderValidation.readCoverage(color)), blue)).toBeGreaterThanOrEqual(0.98);
-  await idle();
+  await idle(page);
   await page.evaluate(() => {
     window.lifecycleTileset.show = false;
   });
   await expect.poll(() => page.evaluate(color => Math.max(...window.renderValidation.readCoverage(color)), blue)).toBeLessThan(0.01);
-  await idle();
+  await idle(page);
   await page.evaluate(() => {
     window.lifecycleTileset.show = true;
   });
   await expect.poll(() => page.evaluate(color => Math.min(...window.renderValidation.readCoverage(color)), blue)).toBeGreaterThanOrEqual(0.98);
-  await idle();
+  await idle(page);
   await page.evaluate(() => {
     window.renderValidation.viewer.scene.primitives.remove(window.lifecycleTileset);
   });
   await expect.poll(() => page.evaluate(color => Math.max(...window.renderValidation.readCoverage(color)), blue)).toBeLessThan(0.01);
   assert.equal(await page.evaluate(() => window.lifecycleTileset.isDestroyed()), true);
-  await idle();
+  await idle(page);
   const initiallyHidden = await page.evaluate(async (url) => {
     const Constructor = window.lifecycleTileset.constructor as typeof import('../packages/cesium-vector-tileset/src/cesium-vector-tileset').CesiumVectorTileset;
     const candidate = await Constructor.fromUrl(url, { show: false });
@@ -516,7 +455,7 @@ test('adding, hiding, showing and removing a tileset wakes a settled demand scen
     return { ready: candidate.ready, show: candidate.show };
   }, `${renderUrl}/lifecycle/style.json`);
   assert.deepEqual(initiallyHidden, { ready: true, show: false });
-  await idle();
+  await idle(page);
   assert.equal(await page.evaluate(() => window.lifecycleTileset.stats().renderableTiles), 0);
   assert.ok((await page.evaluate(color => window.renderValidation.readCoverage(color), blue)).every(ratio => ratio < 0.01));
   await page.evaluate(() => {
@@ -527,47 +466,6 @@ test('adding, hiding, showing and removing a tileset wakes a settled demand scen
     window.renderValidation.viewer.scene.primitives.remove(window.lifecycleTileset);
   });
   await expect.poll(() => page.evaluate(color => Math.max(...window.renderValidation.readCoverage(color)), blue)).toBeLessThan(0.01);
-  assert.deepEqual(errors, []);
-  assert.deepEqual(await page.evaluate(() => window.renderValidation.renderErrors), []);
-});
-
-test('retained removal and reinsertion wake a settled scene without destroying the tileset', async ({ page, renderUrl }) => {
-  const { errors } = await open(page, renderUrl);
-  const idle = async () => expect.poll(() => page.evaluate(async () => {
-    const validation = window.renderValidation;
-    const before = validation.renderedFrames;
-    await new Promise<void>(resolve => setTimeout(resolve, 400));
-    return validation.viewer.scene.globe.tilesLoaded && validation.renderedFrames === before;
-  })).toBe(true);
-  await idle();
-  await page.evaluate(() => {
-    const { viewer, tileset } = window.renderValidation;
-    viewer.scene.primitives.destroyPrimitives = false;
-    viewer.scene.primitives.remove(tileset);
-  });
-  await expect.poll(() => page.evaluate(color => Math.max(...window.renderValidation.readCoverage(color)), blue)).toBeLessThan(0.01);
-  assert.equal(await page.evaluate(() => window.renderValidation.tileset.isDestroyed()), false);
-  await idle();
-  await page.evaluate(() => window.renderValidation.viewer.scene.primitives.add(window.renderValidation.tileset));
-  await expect.poll(() => page.evaluate(color => Math.min(...window.renderValidation.readCoverage(color)), blue)).toBeGreaterThanOrEqual(0.98);
-  await idle();
-  await page.evaluate(() => {
-    const { viewer, tileset } = window.renderValidation;
-    const Collection = Object.getPrototypeOf(tileset.constructor) as typeof import('cesium').PrimitiveCollection;
-    const parent = new Collection({ destroyPrimitives: false });
-    viewer.scene.primitives.remove(tileset);
-    parent.add(tileset);
-    viewer.scene.primitives.add(parent);
-    window.lifecycleParent = parent;
-  });
-  await idle();
-  await page.evaluate(() => window.renderValidation.viewer.scene.primitives.remove(window.lifecycleParent));
-  await expect.poll(() => page.evaluate(color => Math.max(...window.renderValidation.readCoverage(color)), blue)).toBeLessThan(0.01);
-  assert.equal(await page.evaluate(() => window.renderValidation.tileset.isDestroyed()), false);
-  await idle();
-  await page.evaluate(() => window.renderValidation.viewer.scene.primitives.add(window.lifecycleParent));
-  await expect.poll(() => page.evaluate(color => Math.min(...window.renderValidation.readCoverage(color)), blue)).toBeGreaterThanOrEqual(0.98);
-  await idle();
   assert.deepEqual(errors, []);
   assert.deepEqual(await page.evaluate(() => window.renderValidation.renderErrors), []);
 });
@@ -584,12 +482,7 @@ test('transparent parent and child tile replacement keeps each pixel at a single
     paint: { 'background-color': '#aa2222' },
   });
   const { errors, requests } = await open(page, renderUrl, { initialStyle, tileDelayMs: 150, expected: null });
-  await expect.poll(() => page.evaluate(async () => {
-    const validation = window.renderValidation;
-    const frames = validation.renderedFrames;
-    await new Promise<void>(resolve => setTimeout(resolve, 400));
-    return validation.renderedFrames === frames && validation.viewer.scene.globe.tilesLoaded && validation.tileset.tilesLoaded;
-  }), { timeout: 60_000 }).toBe(true);
+  await expect.poll(() => page.evaluate(async () => await window.renderValidation.idle() && window.renderValidation.tileset.tilesLoaded), { timeout: 60_000 }).toBe(true);
   const baseline = await page.evaluate(() => window.renderValidation.readPixelSamples());
   const output = testInfo.outputPath('transparent-parent-child-pixels.json');
   await writeFile(output, JSON.stringify({ baseline }, null, 2));
@@ -602,43 +495,31 @@ test('transparent parent and child tile replacement keeps each pixel at a single
   const beforeRequests = requests.filter(url => url.endsWith('.pbf')).length;
   const frames = await page.evaluate(async (color) => {
     const validation = window.renderValidation;
-    interface PixelFrame { step: number; coverage: number[]; pixels: number[][][]; diagnostic?: unknown }
+    interface PixelFrame { step: number; coverage: number[]; pixels: number[][][]; stats: ReturnType<typeof validation.tileset.stats> }
     const frames: PixelFrame[] = [];
     let step = 0;
     const remove = validation.viewer.scene.postRender.addEventListener(() => {
-      const coverage = validation.readCoverage(color);
-      const pixels = validation.readPixelSamples();
-      const frame: PixelFrame = { step, coverage, pixels };
-      if (coverage.some(ratio => ratio < 0.98)) {
-        const tileset = validation.tileset;
-        frame.diagnostic = {
-          stats: tileset.stats(),
-          sources: Object.entries(tileset._renderer.style.tilePyramids).map(([id, pyramid]) => ({
-            id,
-            ideal: pyramid._covering?.idealTileIDs.map(tile => tile.toString()),
-            renderable: pyramid.getRenderableIds(),
-          })),
-          live: [...tileset._renderer.vector.collections].map(([id, collection]) => ({ id, show: collection.show })),
-          held: [...tileset._renderer.residency._sources].map(([id, source]) => ({
-            id,
-            tiles: [...source.held],
-          })),
-          jobs: [
-            ...tileset._renderer.publishQueue._jobs.values(),
-          ].map(job => ({ tileId: job.tileId, surfaces: job.surfaces, symbols: job.symbols })),
-        };
-      }
-      frames.push(frame);
+      frames.push({
+        step,
+        coverage: validation.readCoverage(color),
+        pixels: validation.readPixelSamples(),
+        stats: validation.tileset.stats(),
+      });
     });
     try {
       for (step = 0; step < 8; step++) {
         const camera = validation.viewer.camera;
         camera.zoomIn(camera.positionCartographic.height * 0.15);
-        validation.viewer.scene.requestRender();
-        await new Promise<void>(resolve => setTimeout(resolve, 60));
+        await validation.nextFrame();
       }
-      for (step = 8; step < 38; step++)
-        await new Promise<void>(resolve => setTimeout(resolve, 60));
+      // Observe until every child tile has published and the scene settles,
+      // so a late child replacement cannot escape the sampled frames.
+      const deadline = performance.now() + 60_000;
+      while (!(await validation.idle() && validation.tileset.tilesLoaded)) {
+        if (performance.now() > deadline)
+          throw new Error(`The zoomed tiles never settled: ${JSON.stringify(validation.tileset.stats())}`);
+        step++;
+      }
       return frames;
     }
     finally {

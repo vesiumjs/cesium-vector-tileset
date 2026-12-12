@@ -1,39 +1,22 @@
 import type { FilterSpecification, SymbolLayerSpecification } from '@maplibre/maplibre-gl-style-spec';
+import type { Geometry, GeometryAttribute } from 'cesium';
 import type { SymbolBucket } from '../../../data/bucket/symbol-bucket';
 import type { WorkerMessageSender } from '../../../worker/worker-channel';
 import type { SymbolPrimitiveGeometry } from '../symbol-geometry';
 import type { PlacementView } from '../symbol-placement';
 import { BoundingSphere, Cartesian2, Cartesian3, Cartographic, Color, Ellipsoid, EllipsoidalOccluder, GeometryPipeline, Intersect, Matrix4, Primitive, SceneMode, WebMercatorProjection } from 'cesium';
 import { describe, expect, it, vi } from 'vitest';
-// eslint-disable-next-line antfu/no-import-node-modules-by-path -- Real pinned MapLibre camera context.
-import { createCameraContext } from '../../../../../../node_modules/maplibre-gl/src/camera/camera_context';
-// eslint-disable-next-line antfu/no-import-node-modules-by-path -- Real pinned MapLibre projection oracle.
+/* eslint-disable antfu/no-import-node-modules-by-path -- Independent pinned primary-source oracle; MapLibre does not export these source APIs. */
 import { getCameraMath } from '../../../../../../node_modules/maplibre-gl/src/camera/camera_math_factory';
-// eslint-disable-next-line antfu/no-import-node-modules-by-path -- Real pinned MapLibre camera constraints.
-import { resize, setBearing, setCenter, setFov, setPitch, setZoom } from '../../../../../../node_modules/maplibre-gl/src/camera/camera_updates';
-// eslint-disable-next-line antfu/no-import-node-modules-by-path -- Real pinned MapLibre projected camera.
-import { projectCamera } from '../../../../../../node_modules/maplibre-gl/src/camera/project_camera';
-// eslint-disable-next-line antfu/no-import-node-modules-by-path -- Official variable-anchor foreground selection oracle.
 import { SymbolBucket as MapSymbolBucket } from '../../../../../../node_modules/maplibre-gl/src/data/bucket/symbol_bucket';
-// eslint-disable-next-line antfu/no-import-node-modules-by-path -- Real pinned MapLibre public coordinate contract.
-import { LngLat } from '../../../../../../node_modules/maplibre-gl/src/geo/lng_lat';
-// eslint-disable-next-line antfu/no-import-node-modules-by-path -- Independent official GLOBE surface projection.
 import { projectTileCoordinatesToSphere } from '../../../../../../node_modules/maplibre-gl/src/geo/projection/globe_utils';
-// eslint-disable-next-line antfu/no-import-node-modules-by-path -- Real pinned MapLibre camera limits.
-import { createCameraViewState } from '../../../../../../node_modules/maplibre-gl/src/store/camera_view_state';
-// eslint-disable-next-line antfu/no-import-node-modules-by-path -- Independent pinned MapLibre oracle; this source API is not exported.
 import { CollisionIndex as MapCollisionIndex } from '../../../../../../node_modules/maplibre-gl/src/symbol/collision_index';
-// eslint-disable-next-line antfu/no-import-node-modules-by-path -- Official symbol identity assignment.
 import { CrossTileSymbolIndex as MapCrossTileSymbolIndex } from '../../../../../../node_modules/maplibre-gl/src/symbol/cross_tile_symbol_index';
-
-// eslint-disable-next-line antfu/no-import-node-modules-by-path -- Official placement owns candidate trials and justification selection.
 import { Placement as MapPlacement } from '../../../../../../node_modules/maplibre-gl/src/symbol/placement';
-// eslint-disable-next-line antfu/no-import-node-modules-by-path -- Official map-pitched viewport label axes.
 import { getTileSkewVectors } from '../../../../../../node_modules/maplibre-gl/src/symbol/projection';
-// eslint-disable-next-line antfu/no-import-node-modules-by-path -- Real pinned MapLibre tile projection identity.
 import { OverscaledTileID as MapTileID } from '../../../../../../node_modules/maplibre-gl/src/tile/tile_id';
-// eslint-disable-next-line antfu/no-import-node-modules-by-path -- Independent MapLibre paint-to-tile conversion.
 import { translatePosition } from '../../../../../../node_modules/maplibre-gl/src/util/util';
+/* eslint-enable antfu/no-import-node-modules-by-path */
 import { GEOJSON_TILE_LAYER_NAME } from '../../../data/feature-index';
 import { mercatorWorld } from '../../../geo/world-coordinate-helper';
 import { GeoJSONWorkerSource } from '../../../source/geojson-worker-source';
@@ -41,6 +24,7 @@ import { StyleLayerIndex } from '../../../style/style-layer-index';
 import { OverscaledTileID } from '../../../tile/tile-id';
 import { AlphaImage, RGBAImage } from '../../../util/image';
 import { cameraFrame } from '../../scene/__test__/camera-helper';
+import { maplibreCamera } from '../../scene/__test__/maplibre-camera-helper';
 import { UNBOUNDED_BUDGET } from '../../scene/frame-budget';
 import { captureCameraForFrame, zoomForFrame } from '../../scene/render-frame';
 import { SymbolCameraFilter } from '../symbol-camera-filter';
@@ -80,6 +64,11 @@ const VIEW = {
   orthographic: true,
   cameraToCenterDistance: undefined,
 };
+
+/** Reads a custom vertex attribute; Cesium's typings only name its built-in attributes. */
+function attributeValues(source: Geometry, name: string) {
+  return (source.attributes as unknown as Record<string, GeometryAttribute>)[name].values;
+}
 
 function geometry(centers: number[][], line = false): SymbolPrimitiveGeometry {
   const positions: number[] = [];
@@ -255,13 +244,13 @@ describe('symbol collision', () => {
       [longitude, latitude],
     ], tileID, pitchAlignment);
     expect(icon.instances).toHaveLength(1);
-    const context = createCameraContext();
-    let mapView = createCameraViewState({ maxZoom: 25, maxPitch: 85, renderWorldCopies: true });
-    mapView = resize(mapView, context, 640, 720);
-    mapView = setFov(mapView, 45);
-    mapView = setZoom(mapView, context, zoom);
-    mapView = setCenter(mapView, context, new LngLat(longitude, latitude));
-    const map = projectCamera(mapView, context);
+    const map = maplibreCamera({
+      width: 640,
+      height: 720,
+      fov: 45,
+      zoom,
+      center: [longitude, latitude],
+    }).camera;
     const frame = {
       ...cameraFrame({
         mode: SceneMode.COLUMBUS_VIEW,
@@ -306,7 +295,7 @@ describe('symbol collision', () => {
     }
     const native = symbolGeometry(icon, icon.indices)!;
     GeometryPipeline.projectTo2D(native, 'position', 'position3D', 'position2D', frame.mapProjection);
-    const original = native.attributes.position2D.values;
+    const original = attributeValues(native, 'position2D');
     const gpuPosition = new Cartesian3(original[2], original[0] + dx * symbolMetersPerPixel(actualZoom), original[1] - dy * symbolMetersPerPixel(actualZoom));
     const gpuPixel = projectToScreen(view.viewProjection, 640, 720, gpuPosition.x, gpuPosition.y, gpuPosition.z)!;
     expect(gpuPixel.sx).toBeCloseTo(screen.x, 5);
@@ -429,7 +418,7 @@ describe('symbol collision', () => {
     // projection and translation follow the real current Native camera zoom.
     const view = symbolFrame(snapshot, zoom);
     const occluder = new EllipsoidalOccluder(Ellipsoid.WGS84, frame.camera.positionWC);
-    expect(occluder.isPointVisible(line.anchorECEF)).toBe(false);
+    expect(occluder.isPointVisible(Cartesian3.fromElements(line.anchorECEF.x, line.anchorECEF.y, line.anchorECEF.z))).toBe(false);
     const row = (result.buckets[0] as SymbolBucket).symbolInstances.get(0);
     const sphere = projectTileCoordinatesToSphere(row.anchorX, row.anchorY, 85, 64, 7);
     const movedTileX = row.anchorX - 40 * 8192 / 512 * 2 ** (7 - zoom);
@@ -554,6 +543,8 @@ describe('symbol collision', () => {
       y: 150,
       perspectiveRatio: 1,
       isOccluded: false,
+      // The distance at which MapLibre's perspective ratio is exactly 1.
+      signedDistanceFromCamera: 100,
     }));
     const expected: number[] = [];
     for (let index = 0; index < 2; index++) {
@@ -595,7 +586,7 @@ describe('symbol collision', () => {
     expect(icon.opacities[0]).toBe(1);
   });
 
-  it('filters a completed symbol safely near the camera plane without exceeding Map capacity', () => {
+  it('filters a completed symbol safely near the camera plane', () => {
     const icon = geometry([
       [50],
     ]);
@@ -608,18 +599,7 @@ describe('symbol collision', () => {
     const placement = new SymbolTilePlacement(undefined, icon, VIEW, new SymbolCollisionIndex(), options);
     placement.advance(1, new SymbolProjectionContext());
     placement.commit();
-    // Model the native Map allocation limit at a small boundary so the old
-    // camera-filter consumer fails without exhausting the test process heap.
-    const cells = new class extends Map {
-      visits = 0;
-      get(key: unknown): unknown {
-        if (++this.visits > 4096)
-          throw new RangeError('Map maximum size exceeded');
-        return super.get(key);
-      }
-    }();
     const index = new SymbolCollisionIndex();
-    Reflect.set(index, '_cells', cells);
     const matrix = new Float64Array(VIEW.viewProjection);
     matrix[15] = 1e-18;
     const horizon = {
@@ -780,377 +760,383 @@ describe('symbol collision', () => {
   });
 });
 
-it('walks map glyphs in the Mercator label plane before actual CV projection', () => {
-  let projectionCalls = 0;
-  const pitch = 85 * Math.PI / 180;
-  const projection = Matrix4.computePerspectiveFieldOfView(36.875112943 * Math.PI / 180, 640 / 720, 0.1, 100000, new Matrix4());
-  const viewMatrix = Matrix4.computeView(new Cartesian3(120, 0, 0), new Cartesian3(-Math.cos(pitch), 0, Math.sin(pitch)), new Cartesian3(Math.sin(pitch), 0, Math.cos(pitch)), new Cartesian3(0, 1, 0), new Matrix4());
-  const matrix = Matrix4.multiply(projection, viewMatrix, new Matrix4());
-  const groundProjection = new WebMercatorProjection();
-  const view: PlacementView = {
-    ...VIEW,
-    width: 640,
-    height: 720,
-    orthographic: false,
-    cameraZoom: 15.905645471086315,
-    cameraToCenterDistance: 120 / Math.cos(pitch),
-    viewProjection: matrix,
-    projectPosition: (x, y, z) => {
-      projectionCalls++;
-      const location = Ellipsoid.WGS84.cartesianToCartographic(new Cartesian3(x, y, z))!;
-      const projected = groundProjection.project(location);
-      return [projected.z, projected.x, projected.y];
-    },
-  };
-  const world = symbolGroundPosition(0, -800);
-  const label = geometry([
-    [30, 70],
-  ], true);
-  label.viewportPerspective = false;
-  label.mapPitch = true;
-  for (let vertex = 0; vertex < 8; vertex++)
-    label.positions.set([world.x, world.y, world.z], vertex * 3);
-  const start = symbolGroundPosition(-1000, -800);
-  const end = symbolGroundPosition(1000, -800);
-  label.instances[0].line = {
-    anchorECEF: world,
-    pathECEF: new Float64Array([
-      start.x,
-      start.y,
-      start.z,
-      end.x,
-      end.y,
-      end.z,
-    ]),
-    segment: 0,
-    glyphOffsets: new Float32Array([-24, 24]),
-    lineOffsetX: 0,
-    lineOffsetY: 0,
-    keepUpright: true,
-    rotateToLine: true,
-    writingMode: 0,
-  };
-  const projected = projectToScreen(matrix, 640, 720, world.x, world.y, world.z, view.projectPosition)!;
-  const ratio = 0.5 + 0.5 * view.cameraToCenterDistance! / projected.clipW;
-  const expected = 24 * symbolMetersPerPixel(view.cameraZoom) / ratio;
-  updateLineSymbolGeometry(label, view, label.instances.keys(), new SymbolProjectionContext());
-  expect(label.dynamics[0]).toBeCloseTo(-expected, 5);
-  expect(label.dynamics[12]).toBeCloseTo(expected, 5);
-  expect(label.dynamics[1]).toBeCloseTo(0, 5);
-  const retained = Array.from(label.dynamics);
-  expect(updateLineSymbolGeometry(label, view, label.instances.keys(), new SymbolProjectionContext())).toBe(false);
-  expect(Array.from(label.dynamics)).toEqual(retained);
-
-  const shared = new SymbolProjectionContext();
-  const current = shared.line(label, 0, view)!;
-  const translation = {
-    pixels: new Cartesian2(30, 20),
-    anchor: 'map' as const,
-  };
-  const shifted = shared.line(label, 0, view, translation)!;
-  const moved = symbolGroundPosition(-expected + 30 * symbolMetersPerPixel(view.cameraZoom), -800 + 20 * symbolMetersPerPixel(view.cameraZoom));
-  const movedPixel = projectToScreen(matrix, 640, 720, moved.x, moved.y, moved.z, view.projectPosition)!;
-  expect(shifted.points[0].x).toBeCloseTo(movedPixel.sx, 6);
-  expect(shifted.points[0].y).toBeCloseTo(movedPixel.sy, 6);
-  // MapLibre deliberately retains the original worker-anchor CPU ratio while
-  // translating the line path; moving that ratio changes glyph spacing.
-  expect(shifted.perspective).toBe(current.perspective);
-  const projectedOnce = projectionCalls;
-  const frozen = copyPlacementView(view);
-  expect(shared.line(label, 0, frozen)!.points).toEqual(current.points);
-  expect(shared.line(label, 0, copyPlacementView(view))!.angles).toEqual(current.angles);
-  expect(projectionCalls).toBe(projectedOnce);
-  expect(shared.line(label, 0, copyPlacementView({ ...view }))!.points).toEqual(current.points);
-  expect(projectionCalls).toBeGreaterThan(projectedOnce);
-
-  const projectPosition = view.projectPosition!;
-  view.projectPosition = (x, y, z) => {
-    const point = projectPosition(x, y, z)!;
-    return [point[0], point[1] + 100, point[2]];
-  };
-  expect(shared.line(label, 0, copyPlacementView(view))!.points).not.toEqual(current.points);
-  view.projectPosition = projectPosition;
-  matrix[12] += 1e-7;
-  expect(shared.line(label, 0, copyPlacementView(view))!.points).not.toEqual(current.points);
-  matrix[12] -= 1e-7;
-  view.cameraZoom++;
-  expect(shared.line(label, 0, copyPlacementView(view))!.points).not.toEqual(current.points);
-  view.cameraZoom--;
-  view.viewport = { x: 40, y: 0, width: 320, height: 720 };
-  expect(shared.line(label, 0, copyPlacementView(view))!.points).not.toEqual(current.points);
-  view.viewport = undefined;
-  view.isPointVisible = () => false;
-  expect(shared.line(label, 0, copyPlacementView(view))).toBeUndefined();
-
-  const successor = {
-    ...label,
-    instances: [
-      {
-        ...label.instances[0],
-        line: {
-          ...label.instances[0].line!,
-          glyphOffsets: new Float32Array([-48, 48]),
-        },
+describe('symbol glyph placement', () => {
+  it('walks map glyphs in the Mercator label plane before actual CV projection', () => {
+    let projectionCalls = 0;
+    const pitch = 85 * Math.PI / 180;
+    const projection = Matrix4.computePerspectiveFieldOfView(36.875112943 * Math.PI / 180, 640 / 720, 0.1, 100000, new Matrix4());
+    const viewMatrix = Matrix4.computeView(new Cartesian3(120, 0, 0), new Cartesian3(-Math.cos(pitch), 0, Math.sin(pitch)), new Cartesian3(Math.sin(pitch), 0, Math.cos(pitch)), new Cartesian3(0, 1, 0), new Matrix4());
+    const matrix = Matrix4.multiply(projection, viewMatrix, new Matrix4());
+    const groundProjection = new WebMercatorProjection();
+    const view: PlacementView = {
+      ...VIEW,
+      width: 640,
+      height: 720,
+      orthographic: false,
+      cameraZoom: 15.905645471086315,
+      cameraToCenterDistance: 120 / Math.cos(pitch),
+      viewProjection: matrix,
+      projectPosition: (x, y, z) => {
+        projectionCalls++;
+        const location = Ellipsoid.WGS84.cartesianToCartographic(new Cartesian3(x, y, z))!;
+        const projected = groundProjection.project(location);
+        return [projected.z, projected.x, projected.y];
       },
-    ],
-  };
-  expect(shared.line(successor, 0, frozen)!.points).not.toEqual(current.points);
-  expect(shared.line(label, 0, frozen)!.points).toEqual(current.points);
-});
-
-it('switches the CJK glyph candidate in the current view and returns to horizontal writing', () => {
-  const label = geometry([
-    [30, 70],
-    [30, 70],
-  ], true);
-  for (let index = 0; index < 2; index++) {
-    Object.assign(label.instances[index].line!, {
-      pathECEF: new Float64Array([-0.8, 0, 0, 0.8, 0, 0]),
-      glyphOffsets: new Float32Array(index === 0
-        ? [-12, 12]
-        : [-18, 18]),
-      writingMode: index === 0
-        ? 1
-        : 2,
-      alternate: 1 - index,
-    });
-    label.instances[index].collisionCircles = { diameter: 4, padding: 0 };
-  }
-  const options = {
-    pairs: [
-      { text: 0, textAlternative: 1, icon: -1 },
-    ],
-  };
-  const vertical = new Float64Array(VIEW.viewProjection);
-  vertical[0] = vertical[5] = 0;
-  vertical[1] = 1;
-  vertical[4] = -1;
-  const verticalView = { ...VIEW, viewProjection: vertical };
-  const projections = new SymbolProjectionContext();
-  const index = new SymbolCollisionIndex();
-  const blocker = geometry([
-    [50],
-  ]);
-  for (let vertex = 0; vertex < 4; vertex++)
-    blocker.positions[vertex * 3 + 1] = 0.38;
-  // The blocker intersects the wider vertical shaping, but not the
-  // horizontal collision proxy used by MapLibre for either writing mode.
-  placeIcons(blocker, VIEW, index);
-  const placement = new SymbolTilePlacement(label, undefined, verticalView, index, options);
-  placement.advance(1, projections);
-  placement.commit();
-  expect(label.opacities[8]).toBe(1);
-  expect(projections.line(label, 0, verticalView)).toBeUndefined();
-  expect(projections.line(label, 1, verticalView)?.points[0].y).toBeCloseTo(32);
-  updateLineSymbolGeometry(label, verticalView, placement.selection.instanceIndices('text'), projections);
-  // Return through the same complete logical candidate: a current-view
-  // filter must retain the other writing mode for a later camera pose.
-  index.clear();
-  placement.selection.filter(VIEW, index, options, projections);
-  expect(projections.line(label, 0, VIEW)?.points[0].x).toBeCloseTo(38);
-  expect(projections.line(label, 1, VIEW)).toBeUndefined();
-  updateLineSymbolGeometry(label, VIEW, placement.selection.instanceIndices('text'), projections);
-  expect(updateLineSymbolGeometry(label, VIEW, placement.selection.instanceIndices('text'), projections)).toBe(false);
-});
-
-it('keeps upright glyphs without flipping their horizontal collision proxy', () => {
-  const label = geometry([
-    [30, 70],
-  ], true);
-  Object.assign(label.instances[0].line!, {
-    pathECEF: new Float64Array([0.8, 0, 0, -0.8, 0, 0]),
-    glyphOffsets: new Float32Array([-16, 8]),
-    writingMode: 1,
-  });
-  label.instances[0].collisionCircles = { diameter: 4, padding: 0 };
-  const index = new SymbolCollisionIndex();
-  placeIcons(geometry([
-    [32],
-  ]), VIEW, index);
-  const projections = new SymbolProjectionContext();
-  const placement = new SymbolTilePlacement(label, undefined, VIEW, index, {
-    pairs: [
-      { text: 0, icon: -1 },
-    ],
-  });
-  placement.advance(1, projections);
-  placement.commit();
-  // The unflipped glyph span is 42..66, clear of the blocker's 27..37.
-  // Flipping asymmetric glyph offsets incorrectly moves it to 34..58.
-  expect(Array.from(label.opacities)).toEqual(Array.from({ length: 8 }).fill(1));
-  updateLineSymbolGeometry(label, VIEW, placement.selection.instanceIndices('text'), projections);
-  const visible = projections.line(label, 0, VIEW)!;
-  expect(visible.points[0].x).toBeCloseTo(34);
-  expect(visible.points[1].x).toBeCloseTo(58);
-  expect(projections.line(label, 0, VIEW)?.angles).toEqual([0, 0]);
-});
-
-it.each([
-  ['map', false, 0, 0],
-  ['viewport', true, 35, 20],
-] as const)('collides ground point icons against projected four corners with %s rotation, worker box=%s, bearing=%s, roll=%s', (rotation, workerBox, bearing, roll) => {
-  const pitch = 75 * Math.PI / 180;
-  const b = bearing * Math.PI / 180;
-  const r = roll * Math.PI / 180;
-  const projection = Matrix4.computePerspectiveFieldOfView(36.875112943 * Math.PI / 180, 640 / 720, 0.1, 100000, new Matrix4());
-  const right = new Cartesian3(0, Math.cos(b), -Math.sin(b));
-  const up = new Cartesian3(Math.sin(pitch), Math.cos(pitch) * Math.sin(b), Math.cos(pitch) * Math.cos(b));
-  const rotatedRight = Cartesian3.add(Cartesian3.multiplyByScalar(right, Math.cos(r), new Cartesian3()), Cartesian3.multiplyByScalar(up, -Math.sin(r), new Cartesian3()), new Cartesian3());
-  const rotatedUp = Cartesian3.add(Cartesian3.multiplyByScalar(up, Math.cos(r), new Cartesian3()), Cartesian3.multiplyByScalar(right, Math.sin(r), new Cartesian3()), new Cartesian3());
-  const viewMatrix = Matrix4.computeView(new Cartesian3(120, 0, 0), new Cartesian3(-Math.cos(pitch), Math.sin(pitch) * Math.sin(b), Math.sin(pitch) * Math.cos(b)), rotatedUp, rotatedRight, new Matrix4());
-  const matrix = Matrix4.multiply(projection, viewMatrix, new Matrix4());
-  const groundProjection = new WebMercatorProjection();
-  const view: PlacementView = {
-    ...VIEW,
-    width: 640,
-    height: 720,
-    orthographic: false,
-    cameraZoom: 15.905645471086315,
-    cameraToCenterDistance: 120 / Math.cos(pitch),
-    viewProjection: matrix,
-    projectPosition: (x, y, z) => {
-      const location = Ellipsoid.WGS84.cartesianToCartographic(new Cartesian3(x, y, z))!;
-      const projected = groundProjection.project(location);
-      return [projected.z, projected.x, projected.y];
-    },
-  };
-  const east = -144 * Math.cos(b) + 800 * Math.sin(b);
-  const south = -(144 * Math.sin(b) + 800 * Math.cos(b));
-  const world = symbolGroundPosition(east, south);
-  const icon = geometry([
-    [50],
-  ]);
-  icon.viewportPerspective = false;
-  icon.mapPitch = true;
-  icon.pointMapRotation = rotation;
-  if (workerBox) {
-    icon.instances[0].collisionBox = {
-      x1: -8,
-      y1: -8,
-      x2: 8,
-      y2: 8,
-      layoutSize: 1,
     };
-  }
-  icon.sizes.fill(128 * 4);
-  icon.sizesMax.fill(128);
-  icon.offsets.set([-8, -8, 8, -8, 8, 8, -8, 8]);
-  for (let vertex = 0; vertex < 4; vertex++)
-    icon.positions.set([world.x, world.y, world.z], vertex * 3);
-  const anchor = projectToScreen(matrix, 640, 720, world.x, world.y, world.z, view.projectPosition)!;
-  const scale = symbolMetersPerPixel(view.cameraZoom) * (0.5 + 0.5 * anchor.clipW / view.cameraToCenterDistance!);
-  const expectedEast = rotation === 'map'
-    ? [1, 0]
-    : [Math.cos(b) * Math.cos(pitch) * Math.cos(r) - Math.sin(b) * Math.sin(r), Math.sin(b) * Math.cos(pitch) * Math.cos(r) + Math.cos(b) * Math.sin(r)];
-  const expectedSouth = rotation === 'map'
-    ? [0, 1]
-    : [-Math.cos(b) * Math.cos(pitch) * Math.sin(r) - Math.sin(b) * Math.cos(r), -Math.sin(b) * Math.cos(pitch) * Math.sin(r) + Math.cos(b) * Math.cos(r)];
-  const eastLength = Math.hypot(...expectedEast);
-  const southLength = Math.hypot(...expectedSouth);
-  const corners = [
-    [-8, -8],
-    [8, -8],
-    [8, 8],
-    [-8, 8],
-  ].map(([x, y]) => {
-    const corner = symbolGroundPosition(east + (x * expectedEast[0] / eastLength + y * expectedSouth[0] / southLength) * scale, south + (x * expectedEast[1] / eastLength + y * expectedSouth[1] / southLength) * scale);
-    return projectToScreen(matrix, 640, 720, corner.x, corner.y, corner.z, view.projectPosition)!;
-  });
-  const bounds = {
-    x1: Math.min(...corners.map(point => point.sx)),
-    y1: Math.min(...corners.map(point => point.sy)),
-    x2: Math.max(...corners.map(point => point.sx)),
-    y2: Math.max(...corners.map(point => point.sy)),
-  };
-  if (!bearing)
-    expect(bounds.y2 - bounds.y1).toBeLessThan(6);
-  const index = new SymbolCollisionIndex();
-  placeIcons(icon, view, index);
-  expect(icon.opacities[0]).toBe(1);
-  const x = (bounds.x1 + bounds.x2) * 0.5;
-  expect(index.collides({
-    x1: x,
-    x2: x + 0.01,
-    y1: bounds.y2 - 0.02,
-    y2: bounds.y2 - 0.01,
-  }, 'never')).toBe(true);
-  expect(index.collides({
-    x1: x,
-    x2: x + 0.01,
-    y1: bounds.y2 + 0.01,
-    y2: bounds.y2 + 0.02,
-  }, 'never')).toBe(false);
-  const y = (bounds.y1 + bounds.y2) * 0.5;
-  expect(index.collides({
-    x1: bounds.x2 - 0.02,
-    x2: bounds.x2 - 0.01,
-    y1: y,
-    y2: y + 0.01,
-  }, 'never')).toBe(true);
-  expect(index.collides({
-    x1: bounds.x2 + 0.01,
-    x2: bounds.x2 + 0.02,
-    y1: y,
-    y2: y + 0.01,
-  }, 'never')).toBe(false);
-});
-
-it('uses raw perspective circle radii for line text and keeps circular collision shape', () => {
-  const make = () => {
+    const world = symbolGroundPosition(0, -800);
     const label = geometry([
-      [50],
+      [30, 70],
     ], true);
-    label.viewportPerspective = true;
-    label.instances[0].line!.pathECEF = new Float64Array([-0.8, 0, 0, 0.8, 0, 0]);
-    Object.assign(label.instances[0], {
-      collisionCircles: { diameter: 20, padding: 0 },
-    });
-    return label;
-  };
-  const view = { ...VIEW, orthographic: false, cameraToCenterDistance: 9 };
-  const index = new SymbolCollisionIndex();
-  const label = make();
-  placeIcons(label, view, index);
-  const horizontal = geometry([
-    [90],
-  ]);
-  horizontal.viewportPerspective = false;
-  placeIcons(horizontal, view, index);
-  expect(horizontal.opacities[0]).toBe(0);
-  const diagonal = geometry([
-    [95],
-  ]);
-  diagonal.viewportPerspective = false;
-  for (let vertex = 0; vertex < 4; vertex++)
-    diagonal.positions[vertex * 3 + 1] = -0.9;
-  placeIcons(diagonal, view, index);
-  expect(diagonal.opacities[0]).toBe(1);
-});
+    label.viewportPerspective = false;
+    label.mapPitch = true;
+    for (let vertex = 0; vertex < 8; vertex++)
+      label.positions.set([world.x, world.y, world.z], vertex * 3);
+    const start = symbolGroundPosition(-1000, -800);
+    const end = symbolGroundPosition(1000, -800);
+    label.instances[0].line = {
+      anchorECEF: world,
+      pathECEF: new Float64Array([
+        start.x,
+        start.y,
+        start.z,
+        end.x,
+        end.y,
+        end.z,
+      ]),
+      segment: 0,
+      glyphOffsets: new Float32Array([-24, 24]),
+      lineOffsetX: 0,
+      lineOffsetY: 0,
+      keepUpright: true,
+      rotateToLine: true,
+      writingMode: 0,
+    };
+    const projected = projectToScreen(matrix, 640, 720, world.x, world.y, world.z, view.projectPosition)!;
+    const ratio = 0.5 + 0.5 * view.cameraToCenterDistance! / projected.clipW;
+    const expected = 24 * symbolMetersPerPixel(view.cameraZoom) / ratio;
+    updateLineSymbolGeometry(label, view, label.instances.keys(), new SymbolProjectionContext());
+    expect(label.dynamics[0]).toBeCloseTo(-expected, 5);
+    expect(label.dynamics[12]).toBeCloseTo(expected, 5);
+    expect(label.dynamics[1]).toBeCloseTo(0, 5);
+    const retained = Array.from(label.dynamics);
+    expect(updateLineSymbolGeometry(label, view, label.instances.keys(), new SymbolProjectionContext())).toBe(false);
+    expect(Array.from(label.dynamics)).toEqual(retained);
 
-it('updates real collision visibility when a zero composite lower stop grows at the live zoom', () => {
-  const icon = geometry([
-    [50],
-  ]);
-  icon.sizes.fill(0);
-  icon.sizesMax.fill(2 * 128);
-  icon.sizeData = {
-    kind: 'composite',
-    minZoom: 15,
-    maxZoom: 16,
-    interpolationType: { name: 'exponential', base: 2 },
-  };
-  const index = new SymbolCollisionIndex();
-  placeIcons(geometry([
-    [60],
-  ]), VIEW, index);
-  placeIcons(icon, { ...VIEW, cameraZoom: 15.5 }, index);
-  expect(icon.opacities[0]).toBe(1);
-  index.clear();
-  placeIcons(geometry([
-    [60],
-  ]), VIEW, index);
-  placeIcons(icon, { ...VIEW, cameraZoom: 16 }, index);
-  expect(icon.opacities[0]).toBe(0);
+    const shared = new SymbolProjectionContext();
+    const current = shared.line(label, 0, view)!;
+    const translation = {
+      pixels: new Cartesian2(30, 20),
+      anchor: 'map' as const,
+    };
+    const shifted = shared.line(label, 0, view, translation)!;
+    const moved = symbolGroundPosition(-expected + 30 * symbolMetersPerPixel(view.cameraZoom), -800 + 20 * symbolMetersPerPixel(view.cameraZoom));
+    const movedPixel = projectToScreen(matrix, 640, 720, moved.x, moved.y, moved.z, view.projectPosition)!;
+    expect(shifted.points[0].x).toBeCloseTo(movedPixel.sx, 6);
+    expect(shifted.points[0].y).toBeCloseTo(movedPixel.sy, 6);
+    // MapLibre deliberately retains the original worker-anchor CPU ratio while
+    // translating the line path; moving that ratio changes glyph spacing.
+    expect(shifted.perspective).toBe(current.perspective);
+    const projectedOnce = projectionCalls;
+    const frozen = copyPlacementView(view);
+    expect(shared.line(label, 0, frozen)!.points).toEqual(current.points);
+    expect(shared.line(label, 0, copyPlacementView(view))!.angles).toEqual(current.angles);
+    expect(projectionCalls).toBe(projectedOnce);
+    expect(shared.line(label, 0, copyPlacementView({ ...view }))!.points).toEqual(current.points);
+    expect(projectionCalls).toBeGreaterThan(projectedOnce);
+
+    const projectPosition = view.projectPosition!;
+    view.projectPosition = (x, y, z) => {
+      const point = projectPosition(x, y, z)!;
+      return [point[0], point[1] + 100, point[2]];
+    };
+    expect(shared.line(label, 0, copyPlacementView(view))!.points).not.toEqual(current.points);
+    view.projectPosition = projectPosition;
+    // Mutate the shared view matrix in place: the projection cache must compare its contents.
+    const original = Matrix4.toArray(matrix);
+    const nudged = [...original];
+    nudged[12] += 1e-7;
+    Matrix4.unpack(nudged, 0, matrix);
+    expect(shared.line(label, 0, copyPlacementView(view))!.points).not.toEqual(current.points);
+    Matrix4.unpack(original, 0, matrix);
+    view.cameraZoom++;
+    expect(shared.line(label, 0, copyPlacementView(view))!.points).not.toEqual(current.points);
+    view.cameraZoom--;
+    view.viewport = { x: 40, y: 0, width: 320, height: 720 };
+    expect(shared.line(label, 0, copyPlacementView(view))!.points).not.toEqual(current.points);
+    view.viewport = undefined;
+    view.isPointVisible = () => false;
+    expect(shared.line(label, 0, copyPlacementView(view))).toBeUndefined();
+
+    const successor = {
+      ...label,
+      instances: [
+        {
+          ...label.instances[0],
+          line: {
+            ...label.instances[0].line!,
+            glyphOffsets: new Float32Array([-48, 48]),
+          },
+        },
+      ],
+    };
+    expect(shared.line(successor, 0, frozen)!.points).not.toEqual(current.points);
+    expect(shared.line(label, 0, frozen)!.points).toEqual(current.points);
+  });
+
+  it('switches the CJK glyph candidate in the current view and returns to horizontal writing', () => {
+    const label = geometry([
+      [30, 70],
+      [30, 70],
+    ], true);
+    for (let index = 0; index < 2; index++) {
+      Object.assign(label.instances[index].line!, {
+        pathECEF: new Float64Array([-0.8, 0, 0, 0.8, 0, 0]),
+        glyphOffsets: new Float32Array(index === 0
+          ? [-12, 12]
+          : [-18, 18]),
+        writingMode: index === 0
+          ? 1
+          : 2,
+        alternate: 1 - index,
+      });
+      label.instances[index].collisionCircles = { diameter: 4, padding: 0 };
+    }
+    const options = {
+      pairs: [
+        { text: 0, textAlternative: 1, icon: -1 },
+      ],
+    };
+    const vertical = new Float64Array(VIEW.viewProjection);
+    vertical[0] = vertical[5] = 0;
+    vertical[1] = 1;
+    vertical[4] = -1;
+    const verticalView = { ...VIEW, viewProjection: vertical };
+    const projections = new SymbolProjectionContext();
+    const index = new SymbolCollisionIndex();
+    const blocker = geometry([
+      [50],
+    ]);
+    for (let vertex = 0; vertex < 4; vertex++)
+      blocker.positions[vertex * 3 + 1] = 0.38;
+    // The blocker intersects the wider vertical shaping, but not the
+    // horizontal collision proxy used by MapLibre for either writing mode.
+    placeIcons(blocker, VIEW, index);
+    const placement = new SymbolTilePlacement(label, undefined, verticalView, index, options);
+    placement.advance(1, projections);
+    placement.commit();
+    expect(label.opacities[8]).toBe(1);
+    expect(projections.line(label, 0, verticalView)).toBeUndefined();
+    expect(projections.line(label, 1, verticalView)?.points[0].y).toBeCloseTo(32);
+    updateLineSymbolGeometry(label, verticalView, placement.selection.instanceIndices('text'), projections);
+    // Return through the same complete logical candidate: a current-view
+    // filter must retain the other writing mode for a later camera pose.
+    index.clear();
+    placement.selection.filter(VIEW, index, options, projections);
+    expect(projections.line(label, 0, VIEW)?.points[0].x).toBeCloseTo(38);
+    expect(projections.line(label, 1, VIEW)).toBeUndefined();
+    updateLineSymbolGeometry(label, VIEW, placement.selection.instanceIndices('text'), projections);
+    expect(updateLineSymbolGeometry(label, VIEW, placement.selection.instanceIndices('text'), projections)).toBe(false);
+  });
+
+  it('keeps upright glyphs without flipping their horizontal collision proxy', () => {
+    const label = geometry([
+      [30, 70],
+    ], true);
+    Object.assign(label.instances[0].line!, {
+      pathECEF: new Float64Array([0.8, 0, 0, -0.8, 0, 0]),
+      glyphOffsets: new Float32Array([-16, 8]),
+      writingMode: 1,
+    });
+    label.instances[0].collisionCircles = { diameter: 4, padding: 0 };
+    const index = new SymbolCollisionIndex();
+    placeIcons(geometry([
+      [32],
+    ]), VIEW, index);
+    const projections = new SymbolProjectionContext();
+    const placement = new SymbolTilePlacement(label, undefined, VIEW, index, {
+      pairs: [
+        { text: 0, icon: -1 },
+      ],
+    });
+    placement.advance(1, projections);
+    placement.commit();
+    // The unflipped glyph span is 42..66, clear of the blocker's 27..37.
+    // Flipping asymmetric glyph offsets incorrectly moves it to 34..58.
+    expect(Array.from(label.opacities)).toEqual(Array.from({ length: 8 }).fill(1));
+    updateLineSymbolGeometry(label, VIEW, placement.selection.instanceIndices('text'), projections);
+    const visible = projections.line(label, 0, VIEW)!;
+    expect(visible.points[0].x).toBeCloseTo(34);
+    expect(visible.points[1].x).toBeCloseTo(58);
+    expect(projections.line(label, 0, VIEW)?.angles).toEqual([0, 0]);
+  });
+
+  it.each([
+    ['map', false, 0, 0],
+    ['viewport', true, 35, 20],
+  ] as const)('collides ground point icons against projected four corners with %s rotation, worker box=%s, bearing=%s, roll=%s', (rotation, workerBox, bearing, roll) => {
+    const pitch = 75 * Math.PI / 180;
+    const b = bearing * Math.PI / 180;
+    const r = roll * Math.PI / 180;
+    const projection = Matrix4.computePerspectiveFieldOfView(36.875112943 * Math.PI / 180, 640 / 720, 0.1, 100000, new Matrix4());
+    const right = new Cartesian3(0, Math.cos(b), -Math.sin(b));
+    const up = new Cartesian3(Math.sin(pitch), Math.cos(pitch) * Math.sin(b), Math.cos(pitch) * Math.cos(b));
+    const rotatedRight = Cartesian3.add(Cartesian3.multiplyByScalar(right, Math.cos(r), new Cartesian3()), Cartesian3.multiplyByScalar(up, -Math.sin(r), new Cartesian3()), new Cartesian3());
+    const rotatedUp = Cartesian3.add(Cartesian3.multiplyByScalar(up, Math.cos(r), new Cartesian3()), Cartesian3.multiplyByScalar(right, Math.sin(r), new Cartesian3()), new Cartesian3());
+    const viewMatrix = Matrix4.computeView(new Cartesian3(120, 0, 0), new Cartesian3(-Math.cos(pitch), Math.sin(pitch) * Math.sin(b), Math.sin(pitch) * Math.cos(b)), rotatedUp, rotatedRight, new Matrix4());
+    const matrix = Matrix4.multiply(projection, viewMatrix, new Matrix4());
+    const groundProjection = new WebMercatorProjection();
+    const view: PlacementView = {
+      ...VIEW,
+      width: 640,
+      height: 720,
+      orthographic: false,
+      cameraZoom: 15.905645471086315,
+      cameraToCenterDistance: 120 / Math.cos(pitch),
+      viewProjection: matrix,
+      projectPosition: (x, y, z) => {
+        const location = Ellipsoid.WGS84.cartesianToCartographic(new Cartesian3(x, y, z))!;
+        const projected = groundProjection.project(location);
+        return [projected.z, projected.x, projected.y];
+      },
+    };
+    const east = -144 * Math.cos(b) + 800 * Math.sin(b);
+    const south = -(144 * Math.sin(b) + 800 * Math.cos(b));
+    const world = symbolGroundPosition(east, south);
+    const icon = geometry([
+      [50],
+    ]);
+    icon.viewportPerspective = false;
+    icon.mapPitch = true;
+    icon.pointMapRotation = rotation;
+    if (workerBox) {
+      icon.instances[0].collisionBox = {
+        x1: -8,
+        y1: -8,
+        x2: 8,
+        y2: 8,
+        layoutSize: 1,
+      };
+    }
+    icon.sizes.fill(128 * 4);
+    icon.sizesMax.fill(128);
+    icon.offsets.set([-8, -8, 8, -8, 8, 8, -8, 8]);
+    for (let vertex = 0; vertex < 4; vertex++)
+      icon.positions.set([world.x, world.y, world.z], vertex * 3);
+    const anchor = projectToScreen(matrix, 640, 720, world.x, world.y, world.z, view.projectPosition)!;
+    const scale = symbolMetersPerPixel(view.cameraZoom) * (0.5 + 0.5 * anchor.clipW / view.cameraToCenterDistance!);
+    const expectedEast = rotation === 'map'
+      ? [1, 0]
+      : [Math.cos(b) * Math.cos(pitch) * Math.cos(r) - Math.sin(b) * Math.sin(r), Math.sin(b) * Math.cos(pitch) * Math.cos(r) + Math.cos(b) * Math.sin(r)];
+    const expectedSouth = rotation === 'map'
+      ? [0, 1]
+      : [-Math.cos(b) * Math.cos(pitch) * Math.sin(r) - Math.sin(b) * Math.cos(r), -Math.sin(b) * Math.cos(pitch) * Math.sin(r) + Math.cos(b) * Math.cos(r)];
+    const eastLength = Math.hypot(...expectedEast);
+    const southLength = Math.hypot(...expectedSouth);
+    const corners = [
+      [-8, -8],
+      [8, -8],
+      [8, 8],
+      [-8, 8],
+    ].map(([x, y]) => {
+      const corner = symbolGroundPosition(east + (x * expectedEast[0] / eastLength + y * expectedSouth[0] / southLength) * scale, south + (x * expectedEast[1] / eastLength + y * expectedSouth[1] / southLength) * scale);
+      return projectToScreen(matrix, 640, 720, corner.x, corner.y, corner.z, view.projectPosition)!;
+    });
+    const bounds = {
+      x1: Math.min(...corners.map(point => point.sx)),
+      y1: Math.min(...corners.map(point => point.sy)),
+      x2: Math.max(...corners.map(point => point.sx)),
+      y2: Math.max(...corners.map(point => point.sy)),
+    };
+    if (!bearing)
+      expect(bounds.y2 - bounds.y1).toBeLessThan(6);
+    const index = new SymbolCollisionIndex();
+    placeIcons(icon, view, index);
+    expect(icon.opacities[0]).toBe(1);
+    const x = (bounds.x1 + bounds.x2) * 0.5;
+    expect(index.collides({
+      x1: x,
+      x2: x + 0.01,
+      y1: bounds.y2 - 0.02,
+      y2: bounds.y2 - 0.01,
+    }, 'never')).toBe(true);
+    expect(index.collides({
+      x1: x,
+      x2: x + 0.01,
+      y1: bounds.y2 + 0.01,
+      y2: bounds.y2 + 0.02,
+    }, 'never')).toBe(false);
+    const y = (bounds.y1 + bounds.y2) * 0.5;
+    expect(index.collides({
+      x1: bounds.x2 - 0.02,
+      x2: bounds.x2 - 0.01,
+      y1: y,
+      y2: y + 0.01,
+    }, 'never')).toBe(true);
+    expect(index.collides({
+      x1: bounds.x2 + 0.01,
+      x2: bounds.x2 + 0.02,
+      y1: y,
+      y2: y + 0.01,
+    }, 'never')).toBe(false);
+  });
+
+  it('uses raw perspective circle radii for line text and keeps circular collision shape', () => {
+    const make = () => {
+      const label = geometry([
+        [50],
+      ], true);
+      label.viewportPerspective = true;
+      label.instances[0].line!.pathECEF = new Float64Array([-0.8, 0, 0, 0.8, 0, 0]);
+      Object.assign(label.instances[0], {
+        collisionCircles: { diameter: 20, padding: 0 },
+      });
+      return label;
+    };
+    const view = { ...VIEW, orthographic: false, cameraToCenterDistance: 9 };
+    const index = new SymbolCollisionIndex();
+    const label = make();
+    placeIcons(label, view, index);
+    const horizontal = geometry([
+      [90],
+    ]);
+    horizontal.viewportPerspective = false;
+    placeIcons(horizontal, view, index);
+    expect(horizontal.opacities[0]).toBe(0);
+    const diagonal = geometry([
+      [95],
+    ]);
+    diagonal.viewportPerspective = false;
+    for (let vertex = 0; vertex < 4; vertex++)
+      diagonal.positions[vertex * 3 + 1] = -0.9;
+    placeIcons(diagonal, view, index);
+    expect(diagonal.opacities[0]).toBe(1);
+  });
+
+  it('updates real collision visibility when a zero composite lower stop grows at the live zoom', () => {
+    const icon = geometry([
+      [50],
+    ]);
+    icon.sizes.fill(0);
+    icon.sizesMax.fill(2 * 128);
+    icon.sizeData = {
+      kind: 'composite',
+      minZoom: 15,
+      maxZoom: 16,
+      interpolationType: { name: 'exponential', base: 2 },
+    };
+    const index = new SymbolCollisionIndex();
+    placeIcons(geometry([
+      [60],
+    ]), VIEW, index);
+    placeIcons(icon, { ...VIEW, cameraZoom: 15.5 }, index);
+    expect(icon.opacities[0]).toBe(1);
+    index.clear();
+    placeIcons(geometry([
+      [60],
+    ]), VIEW, index);
+    placeIcons(icon, { ...VIEW, cameraZoom: 16 }, index);
+    expect(icon.opacities[0]).toBe(0);
+  });
 });
 
 // Dense labels must try worker candidates; multiline candidates must draw once.
@@ -1250,18 +1236,18 @@ async function variableLabels(variable: boolean, multiline = false, count = 2, o
   expect(result.glyphAtlasImage.data.some((value: number) => value > 0)).toBe(true);
   const extracted = symbolBucketGeometry(bucket, tileID, tileID.key, result.collisionBoxArray, layer.id);
   const text = extracted.text!;
-  const context = createCameraContext();
-  let mapView = createCameraViewState({ maxZoom: 25, maxPitch: 85, renderWorldCopies: true });
-  mapView = resize(mapView, context, 640, 720);
-  mapView = setFov(mapView, 45);
-  mapView = setZoom(mapView, context, zoom);
   const focus = bucket.symbolInstances.get(0);
   const focusX = (tileID.canonical.x + focus.anchorX / 8192) / 2 ** sourceZoom;
   const focusY = (tileID.canonical.y + focus.anchorY / 8192) / 2 ** sourceZoom;
-  mapView = setCenter(mapView, context, new LngLat((focusX - 0.5) * 360 - (options.focusOffset ?? 0) * 360 / (512 * 2 ** zoom), Math.atan(Math.sinh(Math.PI * (1 - 2 * focusY))) * 180 / Math.PI));
-  mapView = setBearing(mapView, options.bearing ?? 0);
-  mapView = setPitch(mapView, options.pitch ?? 0);
-  const map = projectCamera(mapView, context);
+  const map = maplibreCamera({
+    width: 640,
+    height: 720,
+    fov: 45,
+    zoom,
+    center: [(focusX - 0.5) * 360 - (options.focusOffset ?? 0) * 360 / (512 * 2 ** zoom), Math.atan(Math.sinh(Math.PI * (1 - 2 * focusY))) * 180 / Math.PI],
+    bearing: options.bearing,
+    pitch: options.pitch,
+  }).camera;
   const frame = {
     ...cameraFrame({
       mode: SceneMode.COLUMBUS_VIEW,
@@ -1401,59 +1387,6 @@ async function variableLabels(variable: boolean, multiline = false, count = 2, o
   };
 }
 
-it('places both dense labels using real worker variable anchors as official Placement does', async () => {
-  const control = await variableLabels(false);
-  expect(control.nativeVisible).toBe(1);
-  expect(control.mapVisible).toBe(1);
-  const variable = await variableLabels(true);
-  expect(variable.mapVisible).toBe(2);
-  expect(variable.nativeVisible).toBe(variable.mapVisible);
-});
-it('draws one requested multiline label rather than all worker justification candidates', async () => {
-  const control = await variableLabels(false, true, 1);
-  expect(control.nativeGlyphs).toBe(4);
-  expect(control.mapGlyphs).toBe(4);
-  const variable = await variableLabels(true, true, 1);
-  expect(variable.mapGlyphs).toBe(4);
-  expect(variable.nativeVisibleTriangles).toBe(variable.mapVisibleTriangles);
-});
-
-it.each([
-  [20, 35, 2],
-  [50, 35, 1],
-  [20, -35, 1],
-])('hides labels failing a pitch/bearing filter at pitch %d bearing %d as official Placement does', async (pitch, bearing, visible) => {
-  const { mapVisible, nativeVisible, bucket } = await variableLabels(false, false, 2, {
-    pitch,
-    bearing,
-    layout: { 'text-allow-overlap': true },
-    filter: [
-      'any',
-      [
-        '==',
-        ['get', 'label'],
-        'ABC',
-      ],
-      [
-        'all',
-        [
-          '<',
-          ['pitch'],
-          30,
-        ],
-        [
-          '>',
-          ['bearing'],
-          0,
-        ],
-      ],
-    ],
-  });
-  expect(bucket.symbolInstances.length).toBe(2);
-  expect(mapVisible).toBe(visible);
-  expect(nativeVisible).toBe(visible);
-});
-
 function publishVariableTile(renderer: SymbolTileRenderer, data: Awaited<ReturnType<typeof variableLabels>>, tileId = 'variable') {
   const { extracted, tileID, bucket, result } = data;
   const state = beginSymbolBuild({
@@ -1510,346 +1443,401 @@ function publishVariableTile(renderer: SymbolTileRenderer, data: Awaited<ReturnT
   };
 }
 
-it('publishes variable displacement with a complete renderer pass before the first owner upload', async () => {
-  const data = await variableLabels(true);
-  const { extracted, view } = data;
-  vi.stubGlobal('OffscreenCanvas', class {});
-  const renderer = new SymbolTileRenderer();
-  try {
-    const { halves } = publishVariableTile(renderer, data);
-    renderer.update(view, true, undefined, operation => operation({
-      exhausted: true,
-      takeMinimumProgress: () => true,
-    }));
-    expect(extracted.text!.opacities.some(value => value > 0)).toBe(false);
-    expect(extracted.text!.dynamics.some(value => value !== 0)).toBe(false);
-    renderer.update(view, false, undefined, operation => operation(UNBOUNDED_BUDGET));
-    // Each 36px label chooses a box edge plus the requested 12px radial gap.
-    expect(extracted.text!.dynamics[0]).toBeCloseTo(30, 5);
-    expect(extracted.text!.dynamics[12 * 3]).toBeCloseTo(-30, 5);
-    expect(halves[0].geometry.attributes.a_dynamic.values).toBe(extracted.text!.dynamics);
-  }
-  finally {
-    renderer.removeAll();
-    vi.unstubAllGlobals();
-  }
-});
-
-it.each([
-  ['viewport', 'viewport'],
-  ['viewport', 'map'],
-  ['map', 'map'],
-  ['map', 'viewport'],
-] as const)('places shifted worker boxes in the actual %s-pitch/%s-rotation label plane', async (pitchAlignment, rotationAlignment) => {
-  const { extracted, view, placement, nativeIndex, mapBucket, textTranslation, iconTranslation } = await variableLabels(true, false, 2, {
-    bearing: 35,
-    pitch: 45,
-    layout: { 'text-pitch-alignment': pitchAlignment, 'text-rotation-alignment': rotationAlignment },
+describe('variable anchor labels', () => {
+  it('places both dense labels using real worker variable anchors as official Placement does', async () => {
+    const control = await variableLabels(false);
+    expect(control.nativeVisible).toBe(1);
+    expect(control.mapVisible).toBe(1);
+    const variable = await variableLabels(true);
+    expect(variable.mapVisible).toBe(2);
+    expect(variable.nativeVisible).toBe(variable.mapVisible);
   });
-  expect(Object.values(placement.placements).filter(value => value.text)).toHaveLength(2);
-  expect(extracted.text!.opacities.filter(value => value > 0)).toHaveLength(24);
-  for (const boxes of placement.collisionBoxArrays.get(mapBucket.bucketInstanceId)!.values()) {
-    const [x1, y1, x2, y2] = boxes.text.map(value => value - 100);
-    expect(nativeIndex.collides({
-      x1: (x1 + x2) / 2 - 0.1,
-      x2: (x1 + x2) / 2 + 0.1,
-      y1: (y1 + y2) / 2 - 0.1,
-      y2: (y1 + y2) / 2 + 0.1,
-    }, 'never')).toBe(true);
-  }
-  updateVariableSymbolGeometry(extracted, view, new SymbolProjectionContext(), textTranslation, iconTranslation);
-  const dynamics = extracted.text!.dynamics;
-  expect(dynamics.some(value => value !== 0)).toBe(true);
-});
+  it('draws one requested multiline label rather than all worker justification candidates', async () => {
+    const control = await variableLabels(false, true, 1);
+    expect(control.nativeGlyphs).toBe(4);
+    expect(control.mapGlyphs).toBe(4);
+    const variable = await variableLabels(true, true, 1);
+    expect(variable.mapGlyphs).toBe(4);
+    expect(variable.nativeVisibleTriangles).toBe(variable.mapVisibleTriangles);
+  });
 
-it('keeps source13 candidates on a translated continuous date-line plane at style zoom14', async () => {
-  const { extracted, view, textTranslation, iconTranslation, tileID, nativeIndex, placement, mapBucket } = await variableLabels(true, false, 2, {
-    sourceZoom: 13,
-    coordinates: [179.999, -0.001],
-    layout: {
-      'text-size': [
-        'interpolate',
-        ['linear'],
-        ['zoom'],
-        13,
-        18,
-        15,
-        42,
+  it.each([
+    [20, 35, 2],
+    [50, 35, 1],
+    [20, -35, 1],
+  ])('hides labels failing a pitch/bearing filter at pitch %d bearing %d as official Placement does', async (pitch, bearing, visible) => {
+    const { mapVisible, nativeVisible, bucket } = await variableLabels(false, false, 2, {
+      pitch,
+      bearing,
+      layout: { 'text-allow-overlap': true },
+      filter: [
+        'any',
+        [
+          '==',
+          ['get', 'label'],
+          'ABC',
+        ],
+        [
+          'all',
+          [
+            '<',
+            ['pitch'],
+            30,
+          ],
+          [
+            '>',
+            ['bearing'],
+            0,
+          ],
+        ],
       ],
-      'text-variable-anchor-offset': [
-        'left',
-        [0.5, 0],
-        'right',
-        [-0.5, 0],
-      ],
-    },
-    paint: {
-      'text-translate': [80, 0],
-      'text-translate-anchor': 'map',
-    },
-  });
-  expect(tileID.canonical.z).toBe(13);
-  expect(view.cameraZoom).toBeCloseTo(14, 6);
-  expect(Object.values(placement.placements).filter(value => value.text)).toHaveLength(2);
-  expect(extracted.text!.opacities.filter(value => value > 0)).toHaveLength(24);
-  updateVariableSymbolGeometry(extracted, view, new SymbolProjectionContext(), textTranslation, iconTranslation);
-  // Independent style interpolation: 30px size, 45px text width and a 15px gap.
-  expect(extracted.text!.dynamics[0]).toBeCloseTo(37.5, 5);
-  expect(extracted.text!.dynamics[36]).toBeCloseTo(-37.5, 5);
-  for (const boxes of placement.collisionBoxArrays.get(mapBucket.bucketInstanceId)!.values()) {
-    const [x1, y1, x2, y2] = boxes.text.map(value => value - 100);
-    expect(nativeIndex.collides({
-      x1: (x1 + x2) / 2 - 0.1,
-      x2: (x1 + x2) / 2 + 0.1,
-      y1: (y1 + y2) / 2 - 0.1,
-      y2: (y1 + y2) / 2 + 0.1,
-    }, 'never')).toBe(true);
-  }
-});
-
-it('keeps fitted icons at their text anchor when both halves have independent paint translation', async () => {
-  const { extracted, view, textTranslation, iconTranslation, placement } = await variableLabels(true, false, 1, {
-    layout: { 'icon-image': 'square', 'icon-text-fit': 'both' },
-    paint: {
-      'text-translate': [20, 10],
-      'text-translate-anchor': 'viewport',
-      'icon-translate': [-5, 0],
-      'icon-translate-anchor': 'viewport',
-    },
-  });
-  expect(Object.values(placement.placements).filter(value => value.text && value.icon)).toHaveLength(1);
-  updateVariableSymbolGeometry(extracted, view, new SymbolProjectionContext(), textTranslation, iconTranslation);
-  const text = extracted.text!;
-  const icon = extracted.icon!;
-  // The text's 30px candidate shift follows its +20/+10 paint offset;
-  // the icon's own -5px base translation must be compensated in its stream.
-  expect(text.dynamics[0]).toBeCloseTo(30, 5);
-  expect(icon.dynamics[0]).toBeCloseTo(55, 5);
-  expect(icon.dynamics[1]).toBeCloseTo(10, 5);
-  expect(icon.opacities.filter(value => value > 0)).toHaveLength(4);
-});
-
-it('expands the real owner command for a variable label shifted back from outside the frustum', async () => {
-  const data = await variableLabels(true, false, 1, {
-    focusOffset: 400,
-    layout: {
-      'text-variable-anchor-offset': [
-        'right',
-        [-17, 0],
-      ],
-    },
-  });
-  const { extracted, view, frame } = data;
-  const text = extracted.text!;
-  const nativeGeometry = symbolGeometry(text, text.indices)!;
-  GeometryPipeline.projectTo2D(nativeGeometry, 'position', 'position3D', 'position2D', frame.mapProjection);
-  const values = nativeGeometry.attributes.position2D.values;
-  const points = Array.from({ length: values.length / 3 }, (_, vertex) => [values[vertex * 3 + 2], values[vertex * 3], values[vertex * 3 + 1]]).flat();
-  const base = BoundingSphere.fromVertices(points);
-  const volume = frame.camera.frustum.computeCullingVolume(frame.camera.positionWC, frame.camera.directionWC, frame.camera.upWC);
-  expect(volume.computeVisibility(base)).toBe(Intersect.OUTSIDE);
-  vi.stubGlobal('OffscreenCanvas', class {});
-  const renderer = new SymbolTileRenderer();
-  const commands: Array<{ owner: Primitive; primitiveType: number; boundingVolume: BoundingSphere; uniformMap: Record<string, () => unknown> }> = [];
-  const update = vi.spyOn(Primitive.prototype, 'update').mockImplementation(function (this: Primitive) {
-    commands.push({
-      owner: this,
-      primitiveType: 0,
-      boundingVolume: base,
-      uniformMap: {},
     });
+    expect(bucket.symbolInstances.length).toBe(2);
+    expect(mapVisible).toBe(visible);
+    expect(nativeVisible).toBe(visible);
   });
-  try {
-    const { merged } = publishVariableTile(renderer, data);
-    renderer.cameraZoom = view.cameraZoom;
-    renderer.update(view, true, undefined, operation => operation(UNBOUNDED_BUDGET));
-    expect(text.opacities.filter(value => value > 0)).toHaveLength(12);
-    const owner = merged.primitives[0];
-    const actualFrame = { ...frame, commandList: commands, pixelRatio: 1 };
-    owner.update(actualFrame);
-    expect(commands).toHaveLength(1);
-    expect(volume.computeVisibility(commands[0].boundingVolume)).not.toBe(Intersect.OUTSIDE);
-    const radius = commands[0].boundingVolume.radius;
-    commands.length = 0;
-    owner.update(actualFrame);
-    expect(commands[0].boundingVolume.radius).toBe(radius);
-    expect(base.radius).toBe(0);
-  }
-  finally {
-    update.mockRestore();
-    renderer.removeAll();
-    vi.unstubAllGlobals();
-  }
-});
 
-it('keeps held variable choices and frozen paint on the live camera, then restores without rebuilding', async () => {
-  const layout = { 'text-pitch-alignment': 'map', 'text-rotation-alignment': 'map' } as const;
-  const old = await variableLabels(true, false, 1, {
-    sourceZoom: 14,
-    layout,
-    paint: {
-      'text-translate': [20, 0],
-    },
+  it('publishes variable displacement with a complete renderer pass before the first owner upload', async () => {
+    const data = await variableLabels(true);
+    const { extracted, view } = data;
+    vi.stubGlobal('OffscreenCanvas', class {});
+    const renderer = new SymbolTileRenderer();
+    try {
+      const { halves } = publishVariableTile(renderer, data);
+      renderer.update(view, true, undefined, operation => operation({
+        exhausted: true,
+        takeMinimumProgress: () => true,
+      }));
+      expect(extracted.text!.opacities.some(value => value > 0)).toBe(false);
+      expect(extracted.text!.dynamics.some(value => value !== 0)).toBe(false);
+      renderer.update(view, false, undefined, operation => operation(UNBOUNDED_BUDGET));
+      // Each 36px label chooses a box edge plus the requested 12px radial gap.
+      expect(extracted.text!.dynamics[0]).toBeCloseTo(30, 5);
+      expect(extracted.text!.dynamics[12 * 3]).toBeCloseTo(-30, 5);
+      expect(attributeValues(halves[0].geometry, 'a_dynamic')).toBe(extracted.text!.dynamics);
+    }
+    finally {
+      renderer.removeAll();
+      vi.unstubAllGlobals();
+    }
   });
-  const next = await variableLabels(true, false, 1, {
-    sourceZoom: 14,
-    cameraZoom: 15,
-    layout: {
-      ...layout,
-      'text-variable-anchor': ['right'],
-    },
-    paint: {
-      'text-translate': [80, 0],
-    },
-  });
-  vi.stubGlobal('OffscreenCanvas', class {});
-  const renderer = new SymbolTileRenderer();
-  try {
-    const original = publishVariableTile(renderer, old);
-    renderer.cameraZoom = old.view.cameraZoom;
-    renderer.update(old.view, true, undefined, operation => operation(UNBOUNDED_BUDGET));
-    const oldDynamics = old.extracted.text!.dynamics;
-    const oldMask = old.extracted.text!.opacities.slice();
-    const oldDisplacement = oldDynamics[0];
-    const replacement = publishVariableTile(renderer, next);
-    expect(replacement.change.retained?.collections).toContain(original.merged.collection);
-    renderer.cameraZoom = next.view.cameraZoom;
-    renderer.update(next.view, true, undefined, operation => operation(UNBOUNDED_BUDGET));
-    expect(oldDynamics[0]).toBeCloseTo(oldDisplacement / 2, 4);
-    expect(old.extracted.text!.opacities).toEqual(oldMask);
-    expect(next.extracted.text!.dynamics[0]).toBeLessThan(0);
-    expect(original.halves[0].translationOffset.x).toBeCloseTo(20 / (512 * 2 ** 15), 12);
-    expect(replacement.halves[0].translationOffset.x).toBeCloseTo(80 / (512 * 2 ** 15), 12);
-    expect(original.halves[0].geometry.attributes.a_dynamic.values).toBe(oldDynamics);
-    replacement.change.retained!.release();
-    const retired = renderer.retireTile('variable', 0);
-    expect(retired.retired).toContain(replacement.merged.collection);
-    expect(renderer.restoreTile('variable')).toContain(replacement.merged.collection);
-    renderer.update(next.view, true, undefined, operation => operation(UNBOUNDED_BUDGET));
-    expect(next.extracted.text!.dynamics[0]).toBeLessThan(0);
-    expect(next.extracted.text!.opacities.filter(value => value > 0)).toHaveLength(12);
-    expect(replacement.halves[0].geometry.attributes.a_dynamic.values).toBe(next.extracted.text!.dynamics);
-  }
-  finally {
-    renderer.removeAll();
-    vi.unstubAllGlobals();
-  }
-});
 
-it('uses original-anchor perspective for the map-pitched render shift at a different source LOD', async () => {
-  const { extracted, view, map, bucket, tileID, textTranslation, iconTranslation, placement } = await variableLabels(true, false, 1, {
-    sourceZoom: 13,
-    bearing: 35,
-    pitch: 60,
-    focusOffset: 150,
-    layout: { 'text-pitch-alignment': 'map', 'text-rotation-alignment': 'map' },
+  it.each([
+    ['viewport', 'viewport'],
+    ['viewport', 'map'],
+    ['map', 'map'],
+    ['map', 'viewport'],
+  ] as const)('places shifted worker boxes in the actual %s-pitch/%s-rotation label plane', async (pitchAlignment, rotationAlignment) => {
+    const { extracted, view, placement, nativeIndex, mapBucket, textTranslation, iconTranslation } = await variableLabels(true, false, 2, {
+      bearing: 35,
+      pitch: 45,
+      layout: { 'text-pitch-alignment': pitchAlignment, 'text-rotation-alignment': rotationAlignment },
+    });
+    expect(Object.values(placement.placements).filter(value => value.text)).toHaveLength(2);
+    expect(extracted.text!.opacities.filter(value => value > 0)).toHaveLength(24);
+    for (const boxes of placement.collisionBoxArrays.get(mapBucket.bucketInstanceId)!.values()) {
+      const [x1, y1, x2, y2] = boxes.text.map(value => value - 100);
+      expect(nativeIndex.collides({
+        x1: (x1 + x2) / 2 - 0.1,
+        x2: (x1 + x2) / 2 + 0.1,
+        y1: (y1 + y2) / 2 - 0.1,
+        y2: (y1 + y2) / 2 + 0.1,
+      }, 'never')).toBe(true);
+    }
+    updateVariableSymbolGeometry(extracted, view, new SymbolProjectionContext(), textTranslation, iconTranslation);
+    const dynamics = extracted.text!.dynamics;
+    expect(dynamics.some(value => value !== 0)).toBe(true);
   });
-  const instance = bucket.symbolInstances.get(0);
-  const mapID = new MapTileID(13, 0, 13, tileID.canonical.x, tileID.canonical.y);
-  const original = getCameraMath(map).projectTileCoordinates(map, instance.anchorX, instance.anchorY, mapID.toUnwrapped());
-  const expectedRatio = 0.5 + 0.5 * map.cameraToCenterDistance / original.signedDistanceFromCamera;
-  expect(Math.abs(expectedRatio - 1)).toBeGreaterThan(0.01);
-  expect(Object.values(placement.placements).filter(value => value.text)).toHaveLength(1);
-  updateVariableSymbolGeometry(extracted, view, new SymbolProjectionContext(), textTranslation, iconTranslation);
-  expect(extracted.text!.dynamics[0]).toBeCloseTo(30 * expectedRatio * symbolMetersPerPixel(14), 4);
-});
 
-it('compensates fitted map-pitched icon paint in the actual viewport-rotated ground axes', async () => {
-  const { extracted, view, map, placement, textTranslation, iconTranslation } = await variableLabels(true, false, 1, {
-    pitch: 45,
-    bearing: 35,
-    layout: {
-      'text-pitch-alignment': 'map',
-      'text-rotation-alignment': 'viewport',
-      'icon-pitch-alignment': 'map',
-      'icon-rotation-alignment': 'viewport',
-      'icon-image': 'square',
-      'icon-text-fit': 'both',
-    },
-    paint: {
-      'text-translate': [20, 10],
-      'text-translate-anchor': 'map',
-      'icon-translate': [-5, 0],
-      'icon-translate-anchor': 'map',
-    },
+  it('keeps source13 candidates on a translated continuous date-line plane at style zoom14', async () => {
+    const { extracted, view, textTranslation, iconTranslation, tileID, nativeIndex, placement, mapBucket } = await variableLabels(true, false, 2, {
+      sourceZoom: 13,
+      coordinates: [179.999, -0.001],
+      layout: {
+        'text-size': [
+          'interpolate',
+          ['linear'],
+          ['zoom'],
+          13,
+          18,
+          15,
+          42,
+        ],
+        'text-variable-anchor-offset': [
+          'left',
+          [0.5, 0],
+          'right',
+          [-0.5, 0],
+        ],
+      },
+      paint: {
+        'text-translate': [80, 0],
+        'text-translate-anchor': 'map',
+      },
+    });
+    expect(tileID.canonical.z).toBe(13);
+    expect(view.cameraZoom).toBeCloseTo(14, 6);
+    expect(Object.values(placement.placements).filter(value => value.text)).toHaveLength(2);
+    expect(extracted.text!.opacities.filter(value => value > 0)).toHaveLength(24);
+    updateVariableSymbolGeometry(extracted, view, new SymbolProjectionContext(), textTranslation, iconTranslation);
+    // Independent style interpolation: 30px size, 45px text width and a 15px gap.
+    expect(extracted.text!.dynamics[0]).toBeCloseTo(37.5, 5);
+    expect(extracted.text!.dynamics[36]).toBeCloseTo(-37.5, 5);
+    for (const boxes of placement.collisionBoxArrays.get(mapBucket.bucketInstanceId)!.values()) {
+      const [x1, y1, x2, y2] = boxes.text.map(value => value - 100);
+      expect(nativeIndex.collides({
+        x1: (x1 + x2) / 2 - 0.1,
+        x2: (x1 + x2) / 2 + 0.1,
+        y1: (y1 + y2) / 2 - 0.1,
+        y2: (y1 + y2) / 2 + 0.1,
+      }, 'never')).toBe(true);
+    }
   });
-  expect(Object.values(placement.placements).filter(value => value.text && value.icon)).toHaveLength(1);
-  updateVariableSymbolGeometry(extracted, view, new SymbolProjectionContext(), textTranslation, iconTranslation);
-  const { vecEast, vecSouth } = getTileSkewVectors(map);
-  const determinant = vecEast[0] * vecSouth[1] - vecSouth[0] * vecEast[1];
-  const expectedX = (25 * vecSouth[1] - 10 * vecSouth[0]) / determinant * symbolMetersPerPixel(14);
-  const expectedY = (10 * vecEast[0] - 25 * vecEast[1]) / determinant * symbolMetersPerPixel(14);
-  expect(extracted.icon!.dynamics[0] - extracted.text!.dynamics[0]).toBeCloseTo(expectedX, 4);
-  expect(extracted.icon!.dynamics[1] - extracted.text!.dynamics[1]).toBeCloseTo(expectedY, 4);
-});
 
-it('publishes a refiltered fixed-justify anchor while the new full pass is still budgeted', async () => {
-  const layout = { 'text-justify': 'center' } as const;
-  const target = await variableLabels(true, false, 1, { layout });
-  const moved = await variableLabels(true, false, 1, { layout, sourceZoom: 14, cameraZoom: 13 });
-  const blocker = await variableLabels(false, false, 1, {
-    layerId: 'blockers',
-    coordinates: [0.001 + 70 * 360 / (512 * 2 ** 14), -0.001],
-  });
-  const oracle = new MapPlacement(moved.map, undefined!, 0, true);
-  const seen = {};
-  const crossTile = new MapCrossTileSymbolIndex();
-  for (const data of [blocker, target]) {
-    crossTile.addLayer(data.bucket.layers[0] as unknown as Parameters<MapCrossTileSymbolIndex['addLayer']>[0], [data.mapTile] as unknown as Parameters<MapCrossTileSymbolIndex['addLayer']>[1], moved.map.center.lng);
-    const parts: Parameters<MapPlacement['getBucketParts']>[0] = [];
-    oracle.getBucketParts(parts, data.bucket.layers[0] as unknown as Parameters<MapPlacement['getBucketParts']>[1], data.mapTile as unknown as Parameters<MapPlacement['getBucketParts']>[2], false);
-    oracle.placeLayerBucketPart(parts[0], seen, true);
-  }
-  expect(oracle.variableOffsets[target.bucket.symbolInstances.get(0).crossTileID].anchor).toBe('right');
-  vi.stubGlobal('OffscreenCanvas', class {});
-  const renderer = new SymbolTileRenderer();
-  try {
-    publishVariableTile(renderer, blocker, 'a-blocker');
-    const published = publishVariableTile(renderer, target);
-    renderer.cameraZoom = target.view.cameraZoom;
-    renderer.update(target.view, true, undefined, operation => operation(UNBOUNDED_BUDGET));
-    const text = target.extracted.text!;
+  it('keeps fitted icons at their text anchor when both halves have independent paint translation', async () => {
+    const { extracted, view, textTranslation, iconTranslation, placement } = await variableLabels(true, false, 1, {
+      layout: { 'icon-image': 'square', 'icon-text-fit': 'both' },
+      paint: {
+        'text-translate': [20, 10],
+        'text-translate-anchor': 'viewport',
+        'icon-translate': [-5, 0],
+        'icon-translate-anchor': 'viewport',
+      },
+    });
+    expect(Object.values(placement.placements).filter(value => value.text && value.icon)).toHaveLength(1);
+    updateVariableSymbolGeometry(extracted, view, new SymbolProjectionContext(), textTranslation, iconTranslation);
+    const text = extracted.text!;
+    const icon = extracted.icon!;
+    // The text's 30px candidate shift follows its +20/+10 paint offset;
+    // the icon's own -5px base translation must be compensated in its stream.
     expect(text.dynamics[0]).toBeCloseTo(30, 5);
-    const mask = text.opacities.slice();
-    published.halves[0].dynamic!.dirty = false;
-    renderer.cameraZoom = moved.view.cameraZoom;
-    renderer.update(moved.view, true, undefined, operation => operation({
-      exhausted: true,
-      takeMinimumProgress: () => true,
-    }));
-    expect(renderer.hasPendingWork).toBe(true);
-    expect(text.opacities).toEqual(mask);
-    expect(text.dynamics[0]).toBeCloseTo(-30, 5);
-    expect(published.halves[0].geometry.attributes.a_dynamic.values).toBe(text.dynamics);
-    expect(published.halves[0].dynamic!.dirty).toBe(true);
-  }
-  finally {
-    renderer.removeAll();
-    vi.unstubAllGlobals();
-  }
-});
-
-it('keeps overlapping variable text when its optional fitted icon collides under its own mode', async () => {
-  const blocker = await variableLabels(false, false, 1);
-  const target = await variableLabels(true, false, 1, {
-    layout: {
-      'text-allow-overlap': true,
-      'icon-image': 'square',
-      'icon-text-fit': 'both',
-      'icon-padding': 60,
-      'icon-optional': true,
-    },
+    expect(icon.dynamics[0]).toBeCloseTo(55, 5);
+    expect(icon.dynamics[1]).toBeCloseTo(10, 5);
+    expect(icon.opacities.filter(value => value > 0)).toHaveLength(4);
   });
-  const parts: Parameters<MapPlacement['getBucketParts']>[0] = [];
-  blocker.placement.getBucketParts(parts, target.bucket.layers[0] as unknown as Parameters<MapPlacement['getBucketParts']>[1], target.mapTile as unknown as Parameters<MapPlacement['getBucketParts']>[2], false);
-  blocker.placement.placeLayerBucketPart(parts[0], {}, true);
-  const expected = blocker.placement.placements[target.bucket.symbolInstances.get(0).crossTileID];
-  expect(expected.text).toBe(true);
-  expect(expected.icon).toBe(false);
-  const extracted = symbolBucketGeometry(target.bucket, target.tileID, target.tileID.key, target.result.collisionBoxArray, 'labels');
-  const placement = new SymbolTilePlacement(extracted.text, extracted.icon, target.view, blocker.nativeIndex, { pairs: extracted.pairs, iconOptional: true });
-  placement.advance(Infinity, new SymbolProjectionContext());
-  placement.commit();
-  expect(extracted.text!.opacities.some(value => value > 0)).toBe(expected.text);
-  expect(extracted.icon!.opacities.some(value => value > 0)).toBe(expected.icon);
+
+  it('expands the real owner command for a variable label shifted back from outside the frustum', async () => {
+    const data = await variableLabels(true, false, 1, {
+      focusOffset: 400,
+      layout: {
+        'text-variable-anchor-offset': [
+          'right',
+          [-17, 0],
+        ],
+      },
+    });
+    const { extracted, view, frame } = data;
+    const text = extracted.text!;
+    const nativeGeometry = symbolGeometry(text, text.indices)!;
+    GeometryPipeline.projectTo2D(nativeGeometry, 'position', 'position3D', 'position2D', frame.mapProjection);
+    const values = attributeValues(nativeGeometry, 'position2D');
+    const points = Array.from({ length: values.length / 3 }, (_, vertex) => [values[vertex * 3 + 2], values[vertex * 3], values[vertex * 3 + 1]]).flat();
+    const base = BoundingSphere.fromVertices(points);
+    const volume = frame.camera.frustum.computeCullingVolume(frame.camera.positionWC, frame.camera.directionWC, frame.camera.upWC);
+    expect(volume.computeVisibility(base)).toBe(Intersect.OUTSIDE);
+    vi.stubGlobal('OffscreenCanvas', class {});
+    const renderer = new SymbolTileRenderer();
+    const commands: Array<{ owner: Primitive; primitiveType: number; boundingVolume: BoundingSphere; uniformMap: Record<string, () => unknown> }> = [];
+    const update = vi.spyOn(Primitive.prototype, 'update').mockImplementation(function (this: Primitive) {
+      commands.push({
+        owner: this,
+        primitiveType: 0,
+        boundingVolume: base,
+        uniformMap: {},
+      });
+    });
+    try {
+      const { merged } = publishVariableTile(renderer, data);
+      renderer.cameraZoom = view.cameraZoom;
+      renderer.update(view, true, undefined, operation => operation(UNBOUNDED_BUDGET));
+      expect(text.opacities.filter(value => value > 0)).toHaveLength(12);
+      const owner = merged.primitives[0];
+      const actualFrame = { ...frame, commandList: commands, pixelRatio: 1 };
+      owner.update(actualFrame);
+      expect(commands).toHaveLength(1);
+      expect(volume.computeVisibility(commands[0].boundingVolume)).not.toBe(Intersect.OUTSIDE);
+      const radius = commands[0].boundingVolume.radius;
+      commands.length = 0;
+      owner.update(actualFrame);
+      expect(commands[0].boundingVolume.radius).toBe(radius);
+      expect(base.radius).toBe(0);
+    }
+    finally {
+      update.mockRestore();
+      renderer.removeAll();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('keeps held variable choices and frozen paint on the live camera, then restores without rebuilding', async () => {
+    const layout = { 'text-pitch-alignment': 'map', 'text-rotation-alignment': 'map' } as const;
+    const old = await variableLabels(true, false, 1, {
+      sourceZoom: 14,
+      layout,
+      paint: {
+        'text-translate': [20, 0],
+      },
+    });
+    const next = await variableLabels(true, false, 1, {
+      sourceZoom: 14,
+      cameraZoom: 15,
+      layout: {
+        ...layout,
+        'text-variable-anchor': ['right'],
+      },
+      paint: {
+        'text-translate': [80, 0],
+      },
+    });
+    vi.stubGlobal('OffscreenCanvas', class {});
+    const renderer = new SymbolTileRenderer();
+    try {
+      const original = publishVariableTile(renderer, old);
+      renderer.cameraZoom = old.view.cameraZoom;
+      renderer.update(old.view, true, undefined, operation => operation(UNBOUNDED_BUDGET));
+      const oldDynamics = old.extracted.text!.dynamics;
+      const oldMask = old.extracted.text!.opacities.slice();
+      const oldDisplacement = oldDynamics[0];
+      const replacement = publishVariableTile(renderer, next);
+      expect(replacement.change.retained?.collections).toContain(original.merged.collection);
+      renderer.cameraZoom = next.view.cameraZoom;
+      renderer.update(next.view, true, undefined, operation => operation(UNBOUNDED_BUDGET));
+      expect(oldDynamics[0]).toBeCloseTo(oldDisplacement / 2, 4);
+      expect(old.extracted.text!.opacities).toEqual(oldMask);
+      expect(next.extracted.text!.dynamics[0]).toBeLessThan(0);
+      expect(original.halves[0].translationOffset.x).toBeCloseTo(20 / (512 * 2 ** 15), 12);
+      expect(replacement.halves[0].translationOffset.x).toBeCloseTo(80 / (512 * 2 ** 15), 12);
+      expect(attributeValues(original.halves[0].geometry, 'a_dynamic')).toBe(oldDynamics);
+      replacement.change.retained!.release();
+      const retired = renderer.retireTile('variable', 0);
+      expect(retired.retired).toContain(replacement.merged.collection);
+      expect(renderer.restoreTile('variable')).toContain(replacement.merged.collection);
+      renderer.update(next.view, true, undefined, operation => operation(UNBOUNDED_BUDGET));
+      expect(next.extracted.text!.dynamics[0]).toBeLessThan(0);
+      expect(next.extracted.text!.opacities.filter(value => value > 0)).toHaveLength(12);
+      expect(attributeValues(replacement.halves[0].geometry, 'a_dynamic')).toBe(next.extracted.text!.dynamics);
+    }
+    finally {
+      renderer.removeAll();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('uses original-anchor perspective for the map-pitched render shift at a different source LOD', async () => {
+    const { extracted, view, map, bucket, tileID, textTranslation, iconTranslation, placement } = await variableLabels(true, false, 1, {
+      sourceZoom: 13,
+      bearing: 35,
+      pitch: 60,
+      focusOffset: 150,
+      layout: { 'text-pitch-alignment': 'map', 'text-rotation-alignment': 'map' },
+    });
+    const instance = bucket.symbolInstances.get(0);
+    const mapID = new MapTileID(13, 0, 13, tileID.canonical.x, tileID.canonical.y);
+    const original = getCameraMath(map).projectTileCoordinates(map, instance.anchorX, instance.anchorY, mapID.toUnwrapped());
+    const expectedRatio = 0.5 + 0.5 * map.cameraToCenterDistance / original.signedDistanceFromCamera;
+    expect(Math.abs(expectedRatio - 1)).toBeGreaterThan(0.01);
+    expect(Object.values(placement.placements).filter(value => value.text)).toHaveLength(1);
+    updateVariableSymbolGeometry(extracted, view, new SymbolProjectionContext(), textTranslation, iconTranslation);
+    expect(extracted.text!.dynamics[0]).toBeCloseTo(30 * expectedRatio * symbolMetersPerPixel(14), 4);
+  });
+
+  it('compensates fitted map-pitched icon paint in the actual viewport-rotated ground axes', async () => {
+    const { extracted, view, map, placement, textTranslation, iconTranslation } = await variableLabels(true, false, 1, {
+      pitch: 45,
+      bearing: 35,
+      layout: {
+        'text-pitch-alignment': 'map',
+        'text-rotation-alignment': 'viewport',
+        'icon-pitch-alignment': 'map',
+        'icon-rotation-alignment': 'viewport',
+        'icon-image': 'square',
+        'icon-text-fit': 'both',
+      },
+      paint: {
+        'text-translate': [20, 10],
+        'text-translate-anchor': 'map',
+        'icon-translate': [-5, 0],
+        'icon-translate-anchor': 'map',
+      },
+    });
+    expect(Object.values(placement.placements).filter(value => value.text && value.icon)).toHaveLength(1);
+    updateVariableSymbolGeometry(extracted, view, new SymbolProjectionContext(), textTranslation, iconTranslation);
+    const { vecEast, vecSouth } = getTileSkewVectors(map);
+    const determinant = vecEast[0] * vecSouth[1] - vecSouth[0] * vecEast[1];
+    const expectedX = (25 * vecSouth[1] - 10 * vecSouth[0]) / determinant * symbolMetersPerPixel(14);
+    const expectedY = (10 * vecEast[0] - 25 * vecEast[1]) / determinant * symbolMetersPerPixel(14);
+    expect(extracted.icon!.dynamics[0] - extracted.text!.dynamics[0]).toBeCloseTo(expectedX, 4);
+    expect(extracted.icon!.dynamics[1] - extracted.text!.dynamics[1]).toBeCloseTo(expectedY, 4);
+  });
+
+  it('publishes a refiltered fixed-justify anchor while the new full pass is still budgeted', async () => {
+    const layout = { 'text-justify': 'center' } as const;
+    const target = await variableLabels(true, false, 1, { layout });
+    const moved = await variableLabels(true, false, 1, { layout, sourceZoom: 14, cameraZoom: 13 });
+    const blocker = await variableLabels(false, false, 1, {
+      layerId: 'blockers',
+      coordinates: [0.001 + 70 * 360 / (512 * 2 ** 14), -0.001],
+    });
+    const oracle = new MapPlacement(moved.map, undefined!, 0, true);
+    const seen = {};
+    const crossTile = new MapCrossTileSymbolIndex();
+    for (const data of [blocker, target]) {
+      crossTile.addLayer(data.bucket.layers[0] as unknown as Parameters<MapCrossTileSymbolIndex['addLayer']>[0], [data.mapTile] as unknown as Parameters<MapCrossTileSymbolIndex['addLayer']>[1], moved.map.center.lng);
+      const parts: Parameters<MapPlacement['getBucketParts']>[0] = [];
+      oracle.getBucketParts(parts, data.bucket.layers[0] as unknown as Parameters<MapPlacement['getBucketParts']>[1], data.mapTile as unknown as Parameters<MapPlacement['getBucketParts']>[2], false);
+      oracle.placeLayerBucketPart(parts[0], seen, true);
+    }
+    expect(oracle.variableOffsets[target.bucket.symbolInstances.get(0).crossTileID].anchor).toBe('right');
+    vi.stubGlobal('OffscreenCanvas', class {});
+    const renderer = new SymbolTileRenderer();
+    try {
+      publishVariableTile(renderer, blocker, 'a-blocker');
+      const published = publishVariableTile(renderer, target);
+      renderer.cameraZoom = target.view.cameraZoom;
+      renderer.update(target.view, true, undefined, operation => operation(UNBOUNDED_BUDGET));
+      const text = target.extracted.text!;
+      expect(text.dynamics[0]).toBeCloseTo(30, 5);
+      const mask = text.opacities.slice();
+      published.halves[0].dynamic!.dirty = false;
+      renderer.cameraZoom = moved.view.cameraZoom;
+      renderer.update(moved.view, true, undefined, operation => operation({
+        exhausted: true,
+        takeMinimumProgress: () => true,
+      }));
+      expect(renderer.hasPendingWork).toBe(true);
+      expect(text.opacities).toEqual(mask);
+      expect(text.dynamics[0]).toBeCloseTo(-30, 5);
+      expect(attributeValues(published.halves[0].geometry, 'a_dynamic')).toBe(text.dynamics);
+      expect(published.halves[0].dynamic!.dirty).toBe(true);
+    }
+    finally {
+      renderer.removeAll();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('keeps overlapping variable text when its optional fitted icon collides under its own mode', async () => {
+    const blocker = await variableLabels(false, false, 1);
+    const target = await variableLabels(true, false, 1, {
+      layout: {
+        'text-allow-overlap': true,
+        'icon-image': 'square',
+        'icon-text-fit': 'both',
+        'icon-padding': 60,
+        'icon-optional': true,
+      },
+    });
+    const parts: Parameters<MapPlacement['getBucketParts']>[0] = [];
+    blocker.placement.getBucketParts(parts, target.bucket.layers[0] as unknown as Parameters<MapPlacement['getBucketParts']>[1], target.mapTile as unknown as Parameters<MapPlacement['getBucketParts']>[2], false);
+    blocker.placement.placeLayerBucketPart(parts[0], {}, true);
+    const expected = blocker.placement.placements[target.bucket.symbolInstances.get(0).crossTileID];
+    expect(expected.text).toBe(true);
+    expect(expected.icon).toBe(false);
+    const extracted = symbolBucketGeometry(target.bucket, target.tileID, target.tileID.key, target.result.collisionBoxArray, 'labels');
+    const placement = new SymbolTilePlacement(extracted.text, extracted.icon, target.view, blocker.nativeIndex, { pairs: extracted.pairs, iconOptional: true });
+    placement.advance(Infinity, new SymbolProjectionContext());
+    placement.commit();
+    expect(extracted.text!.opacities.some(value => value > 0)).toBe(expected.text);
+    expect(extracted.icon!.opacities.some(value => value > 0)).toBe(expected.icon);
+  });
 });

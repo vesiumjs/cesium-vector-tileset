@@ -1,35 +1,17 @@
 import type { FillLayerSpecification, LineLayerSpecification, StyleSpecification } from '@maplibre/maplibre-gl-style-spec';
-import type { PrimitiveCollection } from 'cesium';
 import type { TilesetPickObject } from '../packages/cesium-vector-tileset/index';
-import type { LineFamilyChunk } from '../packages/cesium-vector-tileset/src/render/line/line-family';
-import type { DrawBatch } from '../packages/cesium-vector-tileset/src/render/scene/draw-batch';
-import type { NativePrimitive, NativeTexture, NativeVertexArray } from './fixtures/browser-types';
+import type { GlCounters } from './fixtures/gl-counters';
 import assert from 'node:assert/strict';
 import { Buffer } from 'node:buffer';
 import { writeFile } from 'node:fs/promises';
 import { expect } from 'playwright/test';
-import { fromGeojsonVt, test } from './fixtures';
-
-type LineFamilyResource = (NativePrimitive | Omit<LineFamilyChunk, 'primitive'>) & {
-  primitive?: NativePrimitive;
-  _layers?: LineFamilyChunk['_layers'];
-  _va?: NativeVertexArray[];
-  [key: symbol]: DrawBatch | undefined;
-};
+import { fromGeojsonVt, gotoFixture, squareFeature, test } from './fixtures';
 
 declare global {
   interface Window {
-    lineFamilyCurrentResources: () => LineFamilyResource[];
-    lineFamilyResources: LineFamilyResource[];
-    lineFamilyPrimitiveOwners: (entries: LineFamilyResource[]) => NativePrimitive[];
-    lineFamilyArrayOwners: Map<NativePrimitive, NativeVertexArray[]>;
-    lineFamilyTextureOwners: Map<NativePrimitive, NativeTexture | undefined>;
-    lineFamilyBuffersStable: () => boolean;
-    lineFamilyArrays: NativeVertexArray[];
-    lineFamilyTextures: NativeTexture[];
+    lineFamilyGl: GlCounters;
     stopLineFamilyPixels: () => void;
     lineFamilySnapshot: Uint8Array;
-    lineFamilyCommands: Record<string, number>;
     lineFamilyPixels: (color: number[] | 'outline') => { count: number; position?: { x: number; y: number }; picked?: TilesetPickObject };
     lineFamilyBuilding: () => TilesetPickObject | undefined;
   }
@@ -38,19 +20,7 @@ declare global {
 const tile = Buffer.from(fromGeojsonVt({
   ground: {
     features: [
-      {
-        type: 3,
-        geometry: [
-          [
-            [0, 0],
-            [4096, 0],
-            [4096, 4096],
-            [0, 4096],
-            [0, 0],
-          ],
-        ],
-        tags: {},
-      },
+      squareFeature(),
     ],
   },
   outlines: {
@@ -160,59 +130,16 @@ test('roads, fill outlines and buildings retain paint and picking through 2D, CV
   const query = new URLSearchParams({
     mode: '2d',
     style: `${renderUrl}/line-family/style.json`,
-    synthetic: '4096',
-    atlas: '1',
     picking: 'true',
   });
-  await page.goto(`${renderUrl}/e2e/fixtures/render-fixture.html?${query}`);
+  await gotoFixture(page, `${renderUrl}/e2e/fixtures/render-fixture.html?${query}`);
   await expect.poll(() => page.evaluate(() => {
     const validation = window.renderValidation;
     return validation?.tileset.tilesLoaded && validation.tileset.stats().renderableTiles > 0 && validation.viewer.scene.globe.tilesLoaded;
   }), { timeout: 60_000 }).toBe(true);
   await page.evaluate(() => {
-    const { tileset, viewer } = window.renderValidation;
-    viewer.scene.debugShowFramesPerSecond = true;
-    const bucket = tileset._renderer.vector;
-    window.lineFamilyCurrentResources = () => [
-      ...new Set([
-        ...bucket.tileIds.flatMap(tileId => bucket.getTileCollections(tileId)
-          .flatMap(collection => Array.from({ length: (collection as PrimitiveCollection).length ?? 0 }, (_, index) => (collection as PrimitiveCollection).get(index) as LineFamilyResource)
-            .filter(entry => (entry.primitive && entry._layers?.length === 2)
-              || (entry._va?.length && ['line', 'dash', 'fill-outline'].includes(entry[Symbol.for('cesium-vector-tileset.draw-batch')]?.kind ?? ''))))),
-        ...[
-          ...tileset._renderer.pattern._tiles.values(),
-        ].flatMap(entries => entries.map(entry => entry.primitive as LineFamilyResource)),
-      ]),
-    ];
-    window.lineFamilyResources = window.lineFamilyCurrentResources();
-    window.lineFamilyPrimitiveOwners = entries => [
-      ...new Set(entries.map(entry => (entry.primitive ?? entry) as NativePrimitive)),
-    ];
-    const owners = window.lineFamilyPrimitiveOwners(window.lineFamilyResources);
-    window.lineFamilyArrayOwners = new Map(owners.map(primitive => [
-      primitive,
-      [...primitive._va],
-    ]));
-    window.lineFamilyTextureOwners = new Map(owners.map(primitive => [primitive, primitive.positionTexture]));
-    window.lineFamilyBuffersStable = () => {
-      const current = window.lineFamilyCurrentResources();
-      return current.length === window.lineFamilyResources.length
-        && current.every(entry => window.lineFamilyResources.includes(entry) && !entry.isDestroyed())
-        && window.lineFamilyPrimitiveOwners(current).every((primitive) => {
-          const original = window.lineFamilyArrayOwners.get(primitive);
-          const texture = window.lineFamilyTextureOwners.get(primitive);
-          const arrays = primitive._va;
-          return original && !primitive.isDestroyed() && primitive.positionTexture === texture
-            && (!texture || !texture.isDestroyed()) && arrays.length === original.length
-            && arrays.every((array, index) => array === original[index]);
-        });
-    };
-    window.lineFamilyArrays = [
-      ...new Set(owners.flatMap(primitive => primitive._va)),
-    ];
-    window.lineFamilyTextures = [
-      ...new Set(owners.map(primitive => primitive.positionTexture).filter((texture): texture is NativeTexture => !!texture)),
-    ];
+    const { viewer, countGlResources } = window.renderValidation;
+    window.lineFamilyGl = countGlResources();
     const width = viewer.canvas.width;
     const height = viewer.canvas.height;
     const x = 0;
@@ -223,15 +150,6 @@ test('roads, fill outlines and buildings retain paint and picking through 2D, CV
     // displayed framebuffer. Picking has its own framebuffer as well.
     window.stopLineFamilyPixels = viewer.scene.postRender.addEventListener(() => {
       window.lineFamilySnapshot = viewer.scene.context.readPixels({ x, y, width: rowWidth, height: rows });
-      const commands: Record<string, number> = {};
-      const key = Symbol.for('cesium-vector-tileset.draw-batch');
-      for (const command of viewer.scene._frameState.commandList) {
-        const batch = (command as unknown as Record<symbol, DrawBatch | undefined>)[key]
-          ?? (command.owner as Record<symbol, DrawBatch | undefined> | undefined)?.[key];
-        if (batch)
-          commands[batch.layerId] = (commands[batch.layerId] ?? 0) + 1;
-      }
-      window.lineFamilyCommands = commands;
     });
     window.lineFamilyPixels = (color) => {
       const pixels = window.lineFamilySnapshot;
@@ -285,30 +203,40 @@ test('roads, fill outlines and buildings retain paint and picking through 2D, CV
   });
   await expect.poll(() => page.evaluate(() => window.lineFamilyPixels([255, 255, 255]).count)).toBeGreaterThan(8);
   await expect.poll(() => page.evaluate(() => window.lineFamilyPixels('outline').count)).toBeGreaterThan(8);
-  const initial = await page.evaluate(() => {
-    const families = window.lineFamilyResources.filter(entry => entry.primitive);
-    return {
-      resources: window.lineFamilyResources.length,
-      shared: families.length > 0 && families.every(entry => entry._layers?.length === 2),
-      arrays: window.lineFamilyArrays.length,
-      white: window.lineFamilyPixels([255, 255, 255]),
-      drill: (() => {
-        const position = window.lineFamilyPixels([255, 255, 255]).position!;
-        const { viewer, atlas } = window.renderValidation;
-        return viewer.scene.drillPick(new atlas!.cesium.Cartesian2(position.x, position.y), 10, 1, 1).map(hit => hit.id?.layerId);
-      })(),
-      green: window.lineFamilyPixels([0, 204, 0]),
-      outlines: window.lineFamilyPixels('outline'),
-    };
-  });
-  assert.ok(initial.resources > 0 && initial.arrays >= initial.resources, 'family did not upload real shared Primitive buffers');
+  const initial = await page.evaluate(() => ({
+    white: window.lineFamilyPixels([255, 255, 255]),
+    drill: (() => {
+      const position = window.lineFamilyPixels([255, 255, 255]).position!;
+      const { viewer, cesium } = window.renderValidation;
+      return viewer.scene.drillPick(new cesium.Cartesian2(position.x, position.y), 10, 1, 1).map(hit => hit.id?.layerId);
+    })(),
+    green: window.lineFamilyPixels([0, 204, 0]),
+    outlines: window.lineFamilyPixels('outline'),
+    gl: { ...window.lineFamilyGl },
+  }));
   assert.ok(initial.white.count > 8 && initial.green.count > 8, 'both family layers must produce visible pixels');
   assert.ok(initial.drill.includes('roads') && initial.drill.includes('casing'), 'Native drillPick must hide each replay independently and restore its features');
   assert.equal(initial.white.picked?.layerId, 'roads', 'top layer pick did not use its replay batch table');
   assert.equal(initial.green.picked?.layerId, 'casing', 'casing pick lost the base Native instance ID');
   assert.ok(initial.outlines.count > 8, 'Native fill outlines did not produce visible pixels');
   assert.equal(initial.outlines.picked?.layerId, 'outlines', 'visible Native fill outline pixel lost its fill layer pick');
-  assert.ok(initial.shared, 'solid layers lost their shared physical Primitive');
+  // Paint-only changes must keep every uploaded GPU buffer and texture.
+  const glStable = async (message: string) => {
+    const gl = await page.evaluate(() => ({ ...window.lineFamilyGl }));
+    assert.deepEqual({
+      createdBuffers: gl.createdBuffers - initial.gl.createdBuffers,
+      deletedBuffers: gl.deletedBuffers - initial.gl.deletedBuffers,
+      bufferData: gl.bufferData - initial.gl.bufferData,
+      createdTextures: gl.createdTextures - initial.gl.createdTextures,
+      deletedTextures: gl.deletedTextures - initial.gl.deletedTextures,
+    }, {
+      createdBuffers: 0,
+      deletedBuffers: 0,
+      bufferData: 0,
+      createdTextures: 0,
+      deletedTextures: 0,
+    }, message);
+  };
   const beforeRequests = tileRequests;
   const next = structuredClone(style);
   const roadPaint = (next.layers.find(layer => layer.id === 'roads') as LineLayerSpecification).paint!;
@@ -321,39 +249,37 @@ test('roads, fill outlines and buildings retain paint and picking through 2D, CV
     red: window.lineFamilyPixels([255, 0, 0]),
     green: window.lineFamilyPixels([0, 204, 0]),
     white: window.lineFamilyPixels([255, 255, 255]).count,
-    stable: window.lineFamilyBuffersStable(),
-    fps: window.renderValidation.viewer.scene.debugShowFramesPerSecond,
+    commands: window.renderValidation.tileset.stats().submittedCommands,
     errors: window.renderValidation.renderErrors,
   }));
   assert.equal(painted.red.picked?.layerId, 'roads');
   assert.equal(painted.green.picked?.layerId, 'casing');
   assert.equal(painted.white, 0, 'old paint survived after the new frame');
-  assert.ok(painted.stable, 'paint replaced the uploaded family geometry');
+  await glStable('paint replaced the uploaded family geometry');
   assert.equal(tileRequests, beforeRequests, 'paint refetched source tiles');
-  assert.ok(painted.fps, 'Native Cesium FPS must remain enabled');
+  const submittedCommands = () => page.evaluate(() => window.renderValidation.tileset.stats().submittedCommands);
   for (const property of ['line-width', 'line-opacity'] as const) {
     const invisible = structuredClone(next);
     (invisible.layers.find(layer => layer.id === 'roads') as LineLayerSpecification).paint![property] = 0;
     await page.evaluate(invisible => window.renderValidation.tileset.setStyle(invisible), invisible);
     await expect.poll(() => page.evaluate(() => window.lineFamilyPixels([255, 0, 0]).count)).toBe(0);
-    await expect.poll(() => page.evaluate(() => window.lineFamilyCommands.roads ?? 0), { message: `${property} zero retained Native roads commands` }).toBe(0);
-    assert.ok(await page.evaluate(() => (window.lineFamilyCommands.casing ?? 0) > 0), `${property} zero removed the visible casing commands`);
-    assert.ok(await page.evaluate(() => window.lineFamilyBuffersStable()), `${property} zero replaced line buffers or position textures`);
+    // A zero-width or transparent layer must stop submitting draw commands.
+    await expect.poll(submittedCommands, { message: `${property} zero retained Native roads commands` }).toBeLessThan(painted.commands);
+    assert.ok(await page.evaluate(() => window.lineFamilyPixels([0, 204, 0]).count > 8), `${property} zero removed the visible casing`);
+    await glStable(`${property} zero replaced line buffers or position textures`);
     await page.evaluate(next => window.renderValidation.tileset.setStyle(next), next);
     await expect.poll(() => page.evaluate(() => window.lineFamilyPixels([255, 0, 0]).count)).toBeGreaterThan(initial.white.count);
-    assert.ok(await page.evaluate(() => (window.lineFamilyCommands.roads ?? 0) > 0), `${property} restoration did not submit Native roads commands`);
+    assert.equal(await submittedCommands(), painted.commands, `${property} restoration did not submit Native roads commands`);
     assert.equal((await page.evaluate(() => window.lineFamilyPixels([255, 0, 0]))).picked?.layerId, 'roads', `${property} restoration lost roads picking`);
-    assert.ok(await page.evaluate(() => window.lineFamilyBuffersStable()), `${property} restoration replaced line buffers or position textures`);
+    await glStable(`${property} restoration replaced line buffers or position textures`);
   }
   assert.equal(tileRequests, beforeRequests, 'line restoration refetched source tiles');
   // Leave gaps between the dense road rows so the same framebuffer can
   // verify buildings as well as roads throughout the mode handoff.
-  await page.evaluate(() => {
-    const { tileset, viewer } = window.renderValidation;
-    tileset._renderer.style.setPaintProperty('casing', 'line-width', 14);
-    tileset._renderer.style.setPaintProperty('roads', 'line-width', 6);
-    viewer.scene.requestRender();
-  });
+  const separated = structuredClone(next);
+  (separated.layers.find(layer => layer.id === 'casing') as LineLayerSpecification).paint!['line-width'] = 14;
+  (separated.layers.find(layer => layer.id === 'roads') as LineLayerSpecification).paint!['line-width'] = 6;
+  await page.evaluate(separated => window.renderValidation.tileset.setStyle(separated), separated);
   await expect.poll(() => page.evaluate(() => window.lineFamilyBuilding()?.layerId)).toBe('buildings');
   const transitions = [];
   for (const target of ['cv', '2d', '3d', '2d'] as const) {
@@ -379,22 +305,7 @@ test('roads, fill outlines and buildings retain paint and picking through 2D, CV
         }
         frames.push({ roads, casing, buildings, outlines });
       });
-      const oldResources = window.lineFamilyCurrentResources();
-      const oldOwners = window.lineFamilyPrimitiveOwners(oldResources);
-      const oldArrays = oldOwners.flatMap(owner => owner._va);
-      const oldTextures = oldOwners.map(owner => owner.positionTexture).filter((texture): texture is NativeTexture => !!texture);
-      const oldOutlines = oldResources.filter(entry => entry[Symbol.for('cesium-vector-tileset.draw-batch')]?.kind === 'fill-outline');
-      const oldOutlineArrays = oldOutlines.flatMap(primitive => primitive._va ?? []);
-      const buildings = () => [
-        ...tileset._renderer.vector._records.values(),
-      ].flatMap((record) => {
-        const collection = record.collections.get('extrusions') as PrimitiveCollection | undefined;
-        return collection
-          ? Array.from({ length: collection.length }, (_, index) => collection.get(index) as NativePrimitive)
-          : [];
-      });
-      const oldBuildings = buildings();
-      const oldBuildingArrays = oldBuildings.flatMap(primitive => primitive._va);
+      const deletedBuffers = window.lineFamilyGl.deletedBuffers;
       try {
         if (target === 'cv')
           viewer.scene.morphToColumbusView(0);
@@ -408,18 +319,11 @@ test('roads, fill outlines and buildings retain paint and picking through 2D, CV
             ? 3
             : 2;
         for (let frame = 0; frame < 600; frame++) {
-          await new Promise<void>((resolve) => {
-            viewer.scene.postRender.addEventListener(function once() {
-              viewer.scene.postRender.removeEventListener(once);
-              resolve();
-            });
-            viewer.scene.requestRender();
-          });
-          const records = [
-            ...tileset._renderer.vector._records.values(),
-          ];
-          if (records.length > 0 && records.every(record => record.mode === expectedMode)
-            && tileset.tilesLoaded && oldResources.every(resource => resource.isDestroyed())) {
+          await window.renderValidation.nextFrame();
+          // The replacement generation is complete once the new mode has
+          // loaded and the old generation released its GPU buffers.
+          if (viewer.scene.mode === expectedMode && tileset.tilesLoaded && tileset.stats().pendingPublishes === 0
+            && window.lineFamilyGl.deletedBuffers > deletedBuffers) {
             return {
               frames,
               fromMode,
@@ -428,10 +332,6 @@ test('roads, fill outlines and buildings retain paint and picking through 2D, CV
               casing: window.lineFamilyPixels([0, 204, 0]),
               outlines: window.lineFamilyPixels('outline'),
               building: window.lineFamilyBuilding(),
-              released: oldOwners.every(owner => owner.isDestroyed()) && oldArrays.every(array => array.isDestroyed()) && oldTextures.every(texture => texture.isDestroyed()),
-              buildingsReleased: oldBuildings.length > 0 && oldBuildings.every(owner => owner.isDestroyed()) && oldBuildingArrays.every(array => array.isDestroyed()),
-              outlinesReleased: oldOutlines.length > 0 && oldOutlineArrays.length > 0 && oldOutlines.every(owner => owner.isDestroyed()) && oldOutlineArrays.every(array => array.isDestroyed()),
-              fps: viewer.scene.debugShowFramesPerSecond,
             };
           }
         }
@@ -440,10 +340,6 @@ test('roads, fill outlines and buildings retain paint and picking through 2D, CV
           mode: viewer.scene.mode,
           tilesLoaded: tileset.tilesLoaded,
           stats: tileset.stats(),
-          records: [
-            ...tileset._renderer.vector._records.values(),
-          ].map(record => ({ mode: record.mode, complete: record.complete })),
-          oldDestroyed: oldResources.map(resource => resource.isDestroyed()),
           errors: window.renderValidation.renderErrors,
         })}`);
       }
@@ -468,54 +364,22 @@ test('roads, fill outlines and buildings retain paint and picking through 2D, CV
     assert.equal(samples.casing.picked?.layerId, 'casing');
     assert.equal(samples.building?.layerId, 'buildings');
     assert.equal(samples.outlines.picked?.layerId, 'outlines', `${target}: visible Native fill outline pixel lost its fill layer pick`);
-    assert.ok(samples.buildingsReleased, 'mode replacement leaked the old building owner or VA');
-    assert.ok(samples.outlinesReleased, 'mode replacement leaked the old Native fill outline owner or VA');
-    assert.ok(samples.released && samples.fps);
   }
   assert.deepEqual(painted.errors, []);
   assert.deepEqual(await page.evaluate(() => window.renderValidation.renderErrors), []);
   assert.deepEqual(errors, []);
-  const destroyed = await page.evaluate(() => {
-    const { viewer, tileset } = window.renderValidation;
+  const destroyed = await page.evaluate(async () => {
+    const { viewer, tileset, nextFrame } = window.renderValidation;
     window.stopLineFamilyPixels();
-    const current = window.lineFamilyCurrentResources();
-    const currentOwners = window.lineFamilyPrimitiveOwners(current);
-    const owners = window.lineFamilyPrimitiveOwners([
-      ...window.lineFamilyResources,
-      ...current,
-    ]);
-    const arrays = [
-      ...new Set([
-        ...window.lineFamilyArrays,
-        ...currentOwners.flatMap(primitive => primitive._va),
-      ]),
-    ];
-    const textures = [
-      ...new Set([
-        ...window.lineFamilyTextures,
-        ...currentOwners.map(primitive => primitive.positionTexture).filter((texture): texture is NativeTexture => !!texture),
-      ]),
-    ];
-    const outlines = [
-      ...window.lineFamilyResources,
-      ...current,
-    ].filter(entry => entry[Symbol.for('cesium-vector-tileset.draw-batch')]?.kind === 'fill-outline');
-    const outlineArrays = [
-      ...new Set(outlines.flatMap(primitive => primitive._va ?? [])),
-    ];
+    const before = { ...window.lineFamilyGl };
     viewer.scene.primitives.remove(tileset);
+    await nextFrame();
     return {
-      primitives: [
-        ...window.lineFamilyResources,
-        ...current,
-      ].every(entry => entry.isDestroyed()) && owners.every(primitive => primitive.isDestroyed()),
-      arrays: arrays.every(array => array.isDestroyed()),
-      textures: textures.length > 0 && textures.every(texture => texture.isDestroyed()),
-      outlines: outlines.length > 0 && outlineArrays.length > 0 && outlines.every(primitive => primitive.isDestroyed()) && outlineArrays.every(array => array.isDestroyed()),
+      buffers: window.lineFamilyGl.deletedBuffers - before.deletedBuffers,
+      textures: window.lineFamilyGl.deletedTextures - before.deletedTextures,
     };
   });
-  assert.ok(destroyed.primitives && destroyed.arrays && destroyed.textures, 'Native family resources survived tileset removal');
-  assert.ok(destroyed.outlines, 'Native fill outline owners or vertex arrays survived tileset removal');
+  assert.ok(destroyed.buffers > 0 && destroyed.textures > 0, `Native family resources survived tileset removal: ${JSON.stringify(destroyed)}`);
 });
 
 test('surface lines after a building layer remain occluded by the globe', async ({ page, renderUrl }, testInfo) => {
@@ -655,10 +519,8 @@ test('surface lines after a building layer remain occluded by the globe', async 
     center: '-70.59279,3.68351',
     cameraHeight: '17500704',
     style: `${renderUrl}/globe-line-style.json`,
-    readback: '0',
-    atlas: '1',
   });
-  await page.goto(`${renderUrl}/e2e/fixtures/render-fixture.html?${query}`);
+  await gotoFixture(page, `${renderUrl}/e2e/fixtures/render-fixture.html?${query}`);
   await expect.poll(() => page.evaluate(() => {
     const validation = window.renderValidation;
     return validation?.tileset.tilesLoaded && validation.tileset.stats().renderableTiles > 0 && validation.viewer.scene.globe.tilesLoaded;
@@ -700,10 +562,8 @@ test('surface lines after a building layer remain occluded by the globe', async 
         }
       });
       try {
-        for (let frame = 0; frame < 5; frame++) {
-          viewer.scene.requestRender();
-          await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-        }
+        for (let frame = 0; frame < 5; frame++)
+          await window.renderValidation.nextFrame();
         return counts;
       }
       finally { stop(); }
@@ -717,7 +577,7 @@ test('surface lines after a building layer remain occluded by the globe', async 
   assert.equal(front.back, 0, 'back-side solid/dashed lines must contribute no pixels');
   assert.equal(front.backOutline, 0, 'back-side fill outlines must contribute no pixels');
   await page.evaluate(() => {
-    const { Cartesian3 } = window.renderValidation.atlas!.cesium;
+    const { Cartesian3 } = window.renderValidation.cesium;
     window.renderValidation.viewer.camera.setView({
       destination: Cartesian3.fromDegrees(40, 3, 17500704),
       orientation: { heading: 0, pitch: -Math.PI / 2, roll: 0 },

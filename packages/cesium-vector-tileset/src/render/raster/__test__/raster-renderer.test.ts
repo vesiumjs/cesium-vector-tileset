@@ -517,8 +517,9 @@ describe('raster resource ownership', () => {
     }
   });
 
-  it('counts a shared held batch once alongside its new generation until the last old tile releases', () => {
+  it('counts a shared batch texture once through displacement, successors and removal', () => {
     const { layer, renderer, image, tileID } = fixture();
+    const textureBytes = image.width * image.height * 4;
     const memory = () => {
       let bytes = 0;
       renderer.visitMemoryEntries((_tileId, size, pinned) => {
@@ -527,11 +528,17 @@ describe('raster resource ownership', () => {
       });
       return bytes;
     };
+    const otherTileID = new OverscaledTileID(12, 0, 12, 2049, 1362, mercatorWorld);
     try {
       destroyPrimitiveResources(renderer.addTile('first', tileID, image, [layer], layer, true));
       const singletonBytes = memory();
-      destroyPrimitiveResources(renderer.addTile('second', tileID, image, [layer], layer, true));
+      const shared = renderer.addTile('second', otherTileID, image, [layer], layer, true);
+      destroyPrimitiveResources(shared);
+      expect(renderer.collections.get(layer.id)!.length).toBe(1);
+      expect(memory() - collectionGpuBytes(shared.added[0])).toBe(textureBytes);
       const oldBytes = memory();
+
+      // A held old batch counts once alongside its new generation.
       const first = renderer.takeDisplacedTile('first', [])!;
       const second = renderer.takeDisplacedTile('second', [])!;
       expect(memory()).toBe(oldBytes);
@@ -544,6 +551,15 @@ describe('raster resource ownership', () => {
       second.release();
       expect(memory()).toBe(singletonBytes);
       expect(successor.added[0].isDestroyed()).toBe(false);
+
+      // Removing the tile charged for a batch transfers the texture to the
+      // surviving tile rather than dropping or duplicating it.
+      destroyPrimitiveResources(renderer.addTile('second', otherTileID, image, [layer], layer, true));
+      destroyPrimitiveResources(renderer.removeTile('first'));
+      const surviving = renderer.collections.get(layer.id)!.get(0);
+      expect(memory() - collectionGpuBytes(surviving)).toBe(textureBytes);
+      destroyPrimitiveResources(renderer.removeTile('second'));
+      expect(memory()).toBe(0);
     }
     finally { destroyPrimitiveResources(renderer.clear()); }
   });
@@ -595,6 +611,7 @@ describe('raster resource ownership', () => {
       expect(destroy).toHaveBeenCalledTimes(1);
       expect(destroyMaterial).toHaveBeenCalledTimes(1);
       expect(renderer.collectUnusedLayerCollections()).toEqual([parent]);
+      expect(renderer.collections.size).toBe(0);
     }
     finally {
       scene.clearPendingReplacements();
@@ -603,58 +620,5 @@ describe('raster resource ownership', () => {
       root.destroyPrimitives = true;
       root.destroy();
     }
-  });
-
-  it('counts one shared animated texture while preserving all batch geometry bytes', () => {
-    const { layer, renderer, image, tileID } = fixture();
-    const bytes = () => {
-      let total = 0;
-      renderer.visitMemoryEntries((_tileId, size, pinned) => {
-        expect(pinned).toBe(true);
-        total += size;
-      });
-      return total;
-    };
-    try {
-      destroyPrimitiveResources(renderer.addTile('first', tileID, image, [layer], layer, true));
-      const initialBytes = bytes();
-      const otherTileID = new OverscaledTileID(12, 0, 12, 2049, 1362, mercatorWorld);
-      const published = renderer.addTile('second', otherTileID, image, [layer], layer, true);
-      destroyPrimitiveResources(published);
-      const primitive = published.added[0];
-      expect(renderer.collections.get(layer.id)!.length).toBe(1);
-      expect(bytes() - collectionGpuBytes(primitive)).toBe(image.width * image.height * 4);
-      expect(bytes()).toBeGreaterThan(initialBytes);
-
-      // Removing the tile charged for the batch must transfer its accounting
-      // to the surviving tile rather than drop or duplicate the texture.
-      destroyPrimitiveResources(renderer.removeTile('first'));
-      const surviving = renderer.collections.get(layer.id)!.get(0);
-      expect(bytes() - collectionGpuBytes(surviving)).toBe(image.width * image.height * 4);
-      destroyPrimitiveResources(renderer.removeTile('second'));
-      expect(bytes()).toBe(0);
-    }
-    finally { destroyPrimitiveResources(renderer.clear()); }
-  });
-
-  it('keeps a displaced parent until its last retained generation is released', () => {
-    const { layer, renderer, image, tileID } = fixture();
-    try {
-      const published = renderer.addTile('first', tileID, image, [layer], layer);
-      const parent = renderer.collections.get(layer.id)!;
-      const retained = renderer.takeDisplacedTile('first', [])!;
-      // The layer survives in the style but has moved to another render track.
-      destroyPrimitiveResources(renderer.setLayers([], new Map([
-        [layer.id, 0],
-      ])));
-      expect(renderer.collectUnusedLayerCollections()).toEqual([]);
-      expect(parent.get(0)).toBe(published.added[0]);
-      expect(published.added[0].isDestroyed()).toBe(false);
-      retained.release();
-      expect(renderer.collectUnusedLayerCollections()).toEqual([parent]);
-      expect(renderer.collections.size).toBe(0);
-      parent.destroy();
-    }
-    finally { destroyPrimitiveResources(renderer.clear()); }
   });
 });

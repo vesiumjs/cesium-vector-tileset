@@ -1,5 +1,6 @@
 import type { GeoJSONVTTile } from '@maplibre/geojson-vt';
-import { readFile } from 'node:fs/promises';
+import type { Page } from 'playwright/test';
+import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import process from 'node:process';
@@ -20,37 +21,64 @@ export const fromGeojsonVt = encodeTile as (
   options?: { extent?: number; version?: number },
 ) => Uint8Array;
 
-export const test = base.extend<{ cpuThrottle: void }, { renderUrl: string }>({
-  cpuThrottle: [
-    async ({ page }, use) => {
-      const session = process.env.E2E_CPU_RATE
-        ? await page.context().newCDPSession(page)
-        : undefined;
-      if (session) {
-        await session.send('Emulation.setCPUThrottlingRate', {
-          rate: Number(process.env.E2E_CPU_RATE),
-        });
-      }
-      try {
-        await use();
-      }
-      finally {
-        await session?.detach();
-      }
-    },
-    { auto: true },
+/** Square fill covering a whole tile, the common MVT feature of render fixtures. */
+export function squareFeature(extent = 4096, tags: Record<string, unknown> = {}) {
+  return {
+    type: 3,
+    geometry: [
+      [
+        [0, 0],
+        [extent, 0],
+        [extent, extent],
+        [0, extent],
+        [0, 0],
+      ],
+    ],
+    tags,
+  };
+}
+
+const softwareRenderer = /swiftshader|llvmpipe|lavapipe|software/i;
+
+/** Hardware-only oracle comparisons reject software rasterizers explicitly. */
+export function assertHardwareGpu(gpu: Record<string, string>) {
+  for (const renderer of Object.values(gpu))
+    assert.ok(!softwareRenderer.test(renderer), `Hardware comparison ran on a software renderer: ${renderer}`);
+}
+
+/**
+ * Navigates once and retries exactly once when Chromium reports a transient
+ * network change (seen on WSL/VPN hosts); every other failure is real.
+ */
+export async function gotoFixture(page: Page, url: string) {
+  try {
+    await page.goto(url);
+  }
+  catch (error) {
+    if (!(error instanceof Error) || !error.message.includes('net::ERR_NETWORK_CHANGED'))
+      throw error;
+    await page.goto(url);
+  }
+}
+
+export interface WorkerFixtures { renderUrl: string; cesiumBuild: 'source' | 'production' }
+
+export const test = base.extend<object, WorkerFixtures>({
+  // The hardware project renders through Cesium's production build, which
+  // its oracle comparisons were qualified against.
+  cesiumBuild: [
+    'source',
+    { option: true, scope: 'worker' },
   ],
   renderUrl: [
-    // Playwright requires a destructured first argument even without dependencies.
-    // eslint-disable-next-line no-empty-pattern
-    async ({}, use, workerInfo) => {
+    async ({ cesiumBuild }, use, workerInfo) => {
       if (process.env.RENDER_URL) {
         await use(process.env.RENDER_URL);
         return;
       }
       const server = await createServer({
         resolve: {
-          alias: process.env.E2E_CESIUM_BUILD === 'production'
+          alias: cesiumBuild === 'production'
             ? [
                 {
                   find: /^cesium$/,
@@ -59,7 +87,9 @@ export const test = base.extend<{ cpuThrottle: void }, { renderUrl: string }>({
               ]
             : [],
         },
-        cacheDir: path.resolve('node_modules/.cache/playwright/vite', `${process.pid}-${workerInfo.workerIndex}`),
+        // A stable directory per worker slot and build keeps optimized deps
+        // across worker restarts instead of rebundling them for every test.
+        cacheDir: path.resolve('node_modules/.cache/playwright/vite', `${cesiumBuild}-${workerInfo.parallelIndex}`),
         optimizeDeps: {
           entries: [
             'index.html',
@@ -67,48 +97,6 @@ export const test = base.extend<{ cpuThrottle: void }, { renderUrl: string }>({
             'e2e/fixtures/*.html',
           ],
         },
-        plugins: process.env.E2E_BASELINE_DIR
-          ? [
-              {
-                name: 'captured-performance-baseline',
-                enforce: 'pre',
-                async resolveId(source, importer) {
-                  if (!importer || !source.startsWith('.'))
-                    return;
-                  const resolved = path.resolve(path.dirname(importer.split('?')[0]), source);
-                  const relative = path.relative(process.cwd(), resolved);
-                  if (!relative.startsWith('packages/cesium-vector-tileset/src/'))
-                    return;
-                  for (const extension of ['.ts', '/index.ts', '']) {
-                    try {
-                      await readFile(path.join(process.env.E2E_BASELINE_DIR!, relative + extension), 'utf8');
-                      return resolved + extension;
-                    }
-                    catch (error) {
-                      if (!['ENOENT', 'EISDIR'].includes((error as NodeJS.ErrnoException).code ?? ''))
-                        throw error;
-                    }
-                  }
-                },
-                async load(id) {
-                // Vite generates the URL wrapper; freeze the worker module
-                // itself when its worker_file request reaches this loader.
-                  if (new URLSearchParams(id.split('?')[1]).has('worker'))
-                    return;
-                  const relative = path.relative(process.cwd(), id.split('?')[0]);
-                  if (!relative.startsWith('packages/cesium-vector-tileset/src/'))
-                    return;
-                  try {
-                    return await readFile(path.join(process.env.E2E_BASELINE_DIR!, relative), 'utf8');
-                  }
-                  catch (error) {
-                    if ((error as NodeJS.ErrnoException).code !== 'ENOENT')
-                      throw error;
-                  }
-                },
-              },
-            ]
-          : [],
         server: { host: '127.0.0.1', port: 0, hmr: false },
       });
       try {

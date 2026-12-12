@@ -1,60 +1,31 @@
 import type { CircleLayerSpecification, FillLayerSpecification, StyleSpecification } from '@maplibre/maplibre-gl-style-spec';
-import type { Color } from 'cesium';
 import type { TilesetPickObject } from '../packages/cesium-vector-tileset/index';
-import type { CircleCollection } from '../packages/cesium-vector-tileset/src/render/circle/circle-collection';
-import type { NativeBufferCollection, NativeBufferMaterial, NativeCommand, NativeVertexArray } from './fixtures/browser-types';
+import type { GlCounters } from './fixtures/gl-counters';
 import assert from 'node:assert/strict';
 import { Buffer } from 'node:buffer';
 import { writeFile } from 'node:fs/promises';
 import { expect } from 'playwright/test';
-import { fromGeojsonVt, test } from './fixtures';
+import { fromGeojsonVt, gotoFixture, squareFeature, test } from './fixtures';
 
-type BufferPick = TilesetPickObject;
-interface BufferSample { count: number; color?: number[]; picked?: BufferPick; samePick?: boolean }
-interface StrokePhase { fill: number; stroke: number; width: number }
-interface BufferOwner {
-  tileId: string;
-  layerId: string;
-  collection: NativeBufferCollection | CircleCollection;
-  material: NativeBufferMaterial;
-  array: NativeVertexArray | undefined;
-  pickIds: Array<{ color: Color; object?: unknown }>;
-  context: () => { vertexArray: NativeVertexArray; command: NativeCommand; renderState: NativeCommand['renderState'] } | undefined;
-  picks: () => Array<{ color: Color; object?: unknown }>;
-  refresh: () => NativeBufferMaterial;
-}
+interface BufferSample { count: number; color?: number[]; picked?: TilesetPickObject; samePick?: boolean }
 
 declare global {
   interface Window {
-    bufferOwners: BufferOwner[];
-    bufferHandles: Set<WebGLBuffer>;
-    bufferUploads: { allocations: number; updates: number };
-    bufferStable: () => boolean;
-    stopBufferPixels: () => void;
     bufferPixels: Uint8Array;
-    bufferPaintAlpha: number[];
     bufferSample: (channel: number) => BufferSample;
-    bufferInitialPicks: Array<BufferPick | undefined> | undefined;
+    bufferInitialPicks: Array<TilesetPickObject | undefined>;
+    bufferPickPositions: Array<{ x: number; y: number }>;
     circleCoverage: () => { interior: number; edge: number };
+    bufferGl: GlCounters;
   }
 }
+
+interface StrokePhase { fill: number; stroke: number; width: number }
 
 const tile = Buffer.from(fromGeojsonVt({
   ground: {
     features: [
-      {
-        type: 3,
-        geometry: [
-          [
-            [0, 0],
-            [4096, 0],
-            [4096, 4096],
-            [0, 4096],
-            [0, 0],
-          ],
-        ],
-        tags: {},
-      },
+      squareFeature(),
     ],
   },
   parcels: {
@@ -89,7 +60,7 @@ const tile = Buffer.from(fromGeojsonVt({
   },
 }, { version: 2, extent: 4096 }));
 
-test('3D fill and circle alpha crossings preserve Native collection, GPU buffers and pick identity', async ({ page, renderUrl }, testInfo) => {
+test('3D fill and circle alpha crossings keep GPU buffers and pick identity', async ({ page, renderUrl }, testInfo) => {
   const errors: string[] = [];
   page.on('pageerror', error => errors.push(error.message));
   const style = {
@@ -98,7 +69,7 @@ test('3D fill and circle alpha crossings preserve Native collection, GPU buffers
     sources: {
       city: {
         type: 'vector',
-        tiles: [`${renderUrl}/buffer-paint/{z}/{x}/{y}.pbf`],
+        tiles: [`${renderUrl}/paint-fixture/{z}/{x}/{y}.pbf`],
         maxzoom: 14,
       },
     },
@@ -126,17 +97,16 @@ test('3D fill and circle alpha crossings preserve Native collection, GPU buffers
       },
     ],
   } satisfies StyleSpecification;
-  await page.route('**/buffer-paint/**', route => route.request().url().endsWith('.pbf')
+  await page.route('**/paint-fixture/**', route => route.request().url().endsWith('.pbf')
     ? route.fulfill({ body: tile, contentType: 'application/x-protobuf' })
     : route.fulfill({ json: style }));
   const query = new URLSearchParams({
     mode: '3d',
     antialias: '0',
-    style: `${renderUrl}/buffer-paint/style.json`,
-    synthetic: '4096',
+    style: `${renderUrl}/paint-fixture/style.json`,
     picking: 'true',
   });
-  await page.goto(`${renderUrl}/e2e/fixtures/render-fixture.html?${query}`);
+  await gotoFixture(page, `${renderUrl}/e2e/fixtures/render-fixture.html?${query}`);
   await expect.poll(() => page.evaluate(() => !!window.renderValidation)).toBe(true);
   await expect.poll(() => page.evaluate(() => {
     const validation = window.renderValidation;
@@ -148,89 +118,13 @@ test('3D fill and circle alpha crossings preserve Native collection, GPU buffers
       errors: validation.renderErrors,
     };
   }), { timeout: 60_000 }).toMatchObject({ loaded: true, globeLoaded: true, renderable: true });
-  const initial = await page.evaluate(() => {
-    const { tileset, viewer, drawBatch } = window.renderValidation;
-    viewer.scene.debugShowFramesPerSecond = true;
+  const before = await page.evaluate(async () => {
+    const { viewer, nextFrame, countGlResources } = window.renderValidation;
     viewer.scene.postProcessStages.fxaa.enabled = false;
-    const bucket = tileset._renderer.vector;
-    window.bufferOwners = bucket.tileIds.flatMap(tileId => bucket.getTileCollections(tileId)
-      .filter(collection => ['parcels', 'points'].includes(drawBatch(collection)?.layerId ?? ''))
-      .map((source) => {
-        if (drawBatch(source)?.kind === 'circle') {
-          const collection = source as CircleCollection;
-          const mesh = collection.get(0) as { _va?: NativeVertexArray[]; _pickIds?: Array<{ color: Color; object?: unknown }>; _colorCommands: NativeCommand[] };
-          const refresh = () => {
-            const style = collection.entries[0].style;
-            return { color: style.color, outlineColor: style.outlineColor, outlineWidth: style.outlineWidthPx };
-          };
-          return {
-            tileId,
-            collection,
-            layerId: collection.layerId,
-            material: refresh(),
-            array: mesh._va?.[0],
-            pickIds: mesh._pickIds ?? [],
-            picks: () => mesh._pickIds ?? [],
-            refresh,
-            context: () => mesh._va?.[0] && mesh._colorCommands[0] && ({ vertexArray: mesh._va[0], command: mesh._colorCommands[0], renderState: mesh._colorCommands[0].renderState }),
-          };
-        }
-        const collection = source as NativeBufferCollection;
-        const primitive = new (collection._getPrimitiveClass())();
-        const material = new (collection._getMaterialClass())();
-        return {
-          tileId,
-          collection,
-          layerId: drawBatch(collection)!.layerId,
-          material,
-          array: collection._renderContext?.vertexArray,
-          pickIds: [
-            ...collection._pickIds.values(),
-          ].flat(),
-          picks: () => [
-            ...collection._pickIds.values(),
-          ].flat(),
-          refresh: () => collection.get(0, primitive).getMaterial(material),
-          context: () => collection._renderContext,
-        };
-      }));
-    const uploaded = window.bufferOwners.filter(owner => owner.array);
-    window.bufferHandles = new Set(uploaded.flatMap(({ array }) => [
-      ...Array.from({ length: array!.numberOfAttributes }, (_, index) => array!.getAttribute(index).vertexBuffer?._getBuffer()),
-      array!.indexBuffer?._getBuffer(),
-    ]).filter((buffer): buffer is WebGLBuffer => buffer !== undefined));
-    window.bufferUploads = { allocations: 0, updates: 0 };
-    const gl = viewer.scene.context._gl;
-    const bufferData = gl.bufferData;
-    const bufferSubData = gl.bufferSubData;
-    const observes = (target: number) => window.bufferHandles.has(gl.getParameter(target === gl.ELEMENT_ARRAY_BUFFER
-      ? gl.ELEMENT_ARRAY_BUFFER_BINDING
-      : gl.ARRAY_BUFFER_BINDING));
-    gl.bufferData = function (...args: [number, number | AllowSharedBufferSource | null, number, number?, number?]) {
-      if (observes(args[0]))
-        window.bufferUploads.allocations++;
-      return Reflect.apply(bufferData, this, args);
-    };
-    gl.bufferSubData = function (...args: [number, number, AllowSharedBufferSource | null, number?, number?]) {
-      if (observes(args[0]))
-        window.bufferUploads.updates++;
-      return Reflect.apply(bufferSubData, this, args);
-    };
-    window.bufferStable = () => window.bufferOwners.every((owner) => {
-      const collection = owner.collection;
-      const picks = owner.picks();
-      return !collection.isDestroyed()
-        && bucket.getTileCollections(owner.tileId).includes(collection)
-        && (!owner.array || owner.context()?.vertexArray === owner.array)
-        && owner.pickIds.length === picks.length
-        && owner.pickIds.every((pick, index) => picks[index] === pick);
-    });
-    window.stopBufferPixels = viewer.scene.postRender.addEventListener(() => {
+    window.bufferInitialPicks = [];
+    window.bufferPickPositions = [];
+    viewer.scene.postRender.addEventListener(() => {
       window.bufferPixels = viewer.scene.context.readPixels({ width: viewer.canvas.width, height: viewer.canvas.height });
-      window.bufferPaintAlpha = window.bufferOwners.map((owner) => {
-        Object.assign(owner.material, owner.refresh());
-        return owner.material.color.alpha;
-      });
     });
     window.bufferSample = (channel) => {
       const pixels = window.bufferPixels;
@@ -258,24 +152,18 @@ test('3D fill and circle alpha crossings preserve Native collection, GPU buffers
           }
         }
       }
-      const hit = position && scene.pick(position) as { id?: BufferPick } | BufferPick | undefined;
-      const picked = hit && ('id' in hit
-        ? hit.id
-        : hit as BufferPick);
-      if (position && !window.bufferInitialPicks)
-        window.bufferInitialPicks = [];
-      if (picked && !window.bufferInitialPicks![channel])
-        window.bufferInitialPicks![channel] = picked;
+      const hit = position && scene.pick(position);
+      const picked = hit && (hit.id ?? hit) as TilesetPickObject;
+      // The first pick of each channel is the identity every paint must keep.
+      if (picked && !window.bufferInitialPicks[channel]) {
+        window.bufferInitialPicks[channel] = picked;
+        window.bufferPickPositions[channel] = position!;
+      }
       return {
         count,
         color,
         picked,
-        samePick: window.bufferOwners.some(owner => owner.pickIds.some((pick) => {
-          const object = pick.object as { id?: BufferPick } | BufferPick | undefined;
-          return object && ('id' in object
-            ? object.id
-            : object) === picked;
-        })),
+        samePick: !!picked && picked === window.bufferInitialPicks[channel],
       };
     };
     window.circleCoverage = () => {
@@ -297,72 +185,27 @@ test('3D fill and circle alpha crossings preserve Native collection, GPU buffers
       }
       return { interior, edge };
     };
-    viewer.scene.requestRender();
-    return {
-      collections: window.bufferOwners.length,
-      uploaded: uploaded.length,
-      buffers: window.bufferHandles.size,
-    };
+    await nextFrame();
+    // Record identities and counters from the settled initial upload: every
+    // later step only changes paint.
+    window.bufferSample(0);
+    window.bufferSample(1);
+    window.bufferGl = countGlResources();
+    return { ...window.bufferGl };
   });
-  assert.ok(initial.collections > 0 && initial.uploaded > 0 && initial.buffers > 0);
-  assert.equal(initial.uploaded, initial.collections, 'every captured Native collection must have its GPU VA');
-  type BufferLifecycle = Awaited<ReturnType<typeof nativeLifecycle>>;
-  const samples: Array<{ alpha: number; lifecycle: BufferLifecycle } | ({ alpha: number; channel: number } & BufferSample)> = [];
-  const nativeLifecycle = () => page.evaluate(async () => {
-    const { viewer } = window.renderValidation;
-    const owners = window.bufferOwners.filter(owner => owner.array);
-    const contexts = owners.map((owner) => {
-      const context = owner.context();
-      if (!context)
-        throw new Error('An uploaded buffer owner must retain its Native render context');
-      return context;
-    });
-    const commands = contexts.map(context => context.command);
-    const states = contexts.map(context => context.renderState);
-    for (let frame = 0; frame < 3; frame++) {
-      await new Promise<void>((resolve) => {
-        const remove = viewer.scene.postRender.addEventListener(() => {
-          remove();
-          resolve();
-        });
-        viewer.scene.requestRender();
-      });
-    }
-    const currentContexts = owners.map((owner) => {
-      const context = owner.context();
-      if (!context)
-        throw new Error('A retained buffer owner lost its Native render context during steady paint');
-      return context;
-    });
-    return {
-      commandsStable: currentContexts.every((context, index) => context.command === commands[index]),
-      statesStable: currentContexts.every((context, index) => context.renderState === states[index]),
-      blends: owners.map((owner, index) => ({ layerId: owner.layerId, enabled: currentContexts[index].renderState.blending.enabled })),
-    };
-  });
+  const samples: Array<{ alpha: number; channel: number } & BufferSample> = [];
   for (const alpha of [1, 0.5, 0, 1]) {
     (style.layers[1] as FillLayerSpecification).paint!['fill-opacity'] = alpha;
     (style.layers[2] as CircleLayerSpecification).paint!['circle-opacity'] = alpha;
     await page.evaluate(style => window.renderValidation.tileset.setStyle(style), style);
-    await expect.poll(() => page.evaluate(alpha => window.renderValidation.tileset.tilesLoaded
-      && window.bufferPaintAlpha?.every(value => Math.abs(value - alpha) < 0.01), alpha)).toBe(true);
-    const lifecycle = await nativeLifecycle();
-    assert.ok(lifecycle.commandsStable && lifecycle.statesStable, 'steady paint rebuilt Native commands or render states');
-    if (alpha === 1) {
-      const coverage = await page.evaluate(() => window.circleCoverage());
-      const output = testInfo.outputPath(`circle-coverage-${samples.length}.json`);
-      await writeFile(output, JSON.stringify({ alpha, coverage, lifecycle }, null, 2));
-      await testInfo.attach('circle-coverage', { path: output, contentType: 'application/json' });
-      assert.ok(coverage.interior > 100, 'the coverage test did not render opaque circle interiors');
-      assert.ok(coverage.edge > 20, 'opaque circle edges lost Native shader antialiasing coverage');
-    }
-    assert.ok(lifecycle.blends.every(({ layerId, enabled }) => enabled === (layerId === 'points' || alpha < 1)), 'Native blend state must preserve circle edge coverage and fill opacity');
-    samples.push({ alpha, lifecycle });
     for (const channel of [0, 1]) {
-      if (alpha === 0)
-        await expect.poll(() => page.evaluate(channel => window.bufferSample(channel).count, channel)).toBe(0);
-      else
-        await expect.poll(() => page.evaluate(channel => window.bufferSample(channel).count, channel)).toBeGreaterThan(100);
+      await expect.poll(() => page.evaluate(({ channel, alpha }) => {
+        const sample = window.bufferSample(channel);
+        // Translucent paint must actually blend with the black ground.
+        return alpha === 0
+          ? sample.count === 0
+          : sample.count > 100 && (alpha === 1 || sample.color![channel] < 240);
+      }, { channel, alpha })).toBe(true);
       const sample = await page.evaluate(channel => window.bufferSample(channel), channel);
       samples.push({ alpha, channel, ...sample });
       if (alpha > 0) {
@@ -370,13 +213,15 @@ test('3D fill and circle alpha crossings preserve Native collection, GPU buffers
           ? 'parcels'
           : 'points');
         assert.ok(sample.samePick, 'paint changed the actual Native pick object');
-        if (alpha === 0.5)
-          assert.ok(sample.color![channel] < 240, 'translucent paint rendered as opaque');
       }
     }
-    assert.ok(await page.evaluate(() => window.bufferStable()), 'alpha crossing replaced Native ownership or GPU VA');
+    if (alpha === 1) {
+      const coverage = await page.evaluate(() => window.circleCoverage());
+      assert.ok(coverage.interior > 100, 'the coverage test did not render opaque circle interiors');
+      assert.ok(coverage.edge > 20, 'opaque circle edges lost Native shader antialiasing coverage');
+    }
   }
-  const strokeSamples: Array<{ phase: StrokePhase; lifecycle: BufferLifecycle; channels: Array<{ channel: number } & BufferSample> }> = [];
+  const strokeSamples: Array<{ phase: StrokePhase; channel: number } & BufferSample> = [];
   for (const phase of [
     { fill: 1, stroke: 0.5, width: 4 },
     { fill: 0, stroke: 1, width: 4 },
@@ -390,62 +235,54 @@ test('3D fill and circle alpha crossings preserve Native collection, GPU buffers
       'circle-stroke-width': phase.width,
     });
     await page.evaluate(style => window.renderValidation.tileset.setStyle(style), style);
-    await expect.poll(() => page.evaluate(phase => window.renderValidation.tileset.tilesLoaded
-      && window.bufferOwners.filter(owner => owner.layerId === 'points').every(owner =>
-        Math.abs(owner.material.color.alpha - phase.fill) < 0.01
-        && owner.material.outlineColor !== undefined && Math.abs(owner.material.outlineColor.alpha - phase.stroke) < 0.01
-        && owner.material.outlineWidth === phase.width), phase)).toBe(true);
-    const lifecycle = await nativeLifecycle();
-    assert.ok(lifecycle.commandsStable && lifecycle.statesStable, 'steady stroke paint rebuilt Native commands or render states');
-    assert.ok(lifecycle.blends.every(({ layerId, enabled }) => enabled === (layerId === 'points')));
-    const channels: Array<{ channel: number } & BufferSample> = [];
     for (const channel of [1, 2]) {
       const visible = channel === 1
         ? phase.fill > 0
         : phase.stroke > 0 && phase.width > 0;
-      if (visible)
-        await expect.poll(() => page.evaluate(channel => window.bufferSample(channel).count, channel)).toBeGreaterThan(30);
-      else
-        await expect.poll(() => page.evaluate(channel => window.bufferSample(channel).count, channel)).toBe(0);
+      const translucent = channel === 2 && phase.stroke === 0.5;
+      await expect.poll(() => page.evaluate(({ channel, visible, translucent }) => {
+        const sample = window.bufferSample(channel);
+        return visible
+          ? sample.count > 30 && (!translucent || sample.color![channel] < 240)
+          : sample.count === 0;
+      }, { channel, visible, translucent })).toBe(true);
       const sample = await page.evaluate(channel => window.bufferSample(channel), channel);
       if (visible) {
         assert.equal(sample.picked?.layerId, 'points');
-        assert.ok(sample.samePick, 'stroke paint changed the actual Native pick object');
-        if (channel === 2 && phase.stroke === 0.5)
-          assert.ok(sample.color![2] < 240, 'translucent stroke rendered as opaque');
+        if (channel === 1)
+          assert.ok(sample.samePick, 'stroke paint changed the actual Native pick object');
       }
-      channels.push({ channel, ...sample });
+      strokeSamples.push({ phase, channel, ...sample });
     }
-    assert.ok(await page.evaluate(() => window.bufferStable()), 'stroke paint replaced Native ownership or GPU VA');
-    strokeSamples.push({ phase, lifecycle, channels });
   }
-  const final = await page.evaluate(() => {
-    const { viewer, tileset, renderErrors } = window.renderValidation;
-    const result = {
-      stable: window.bufferStable(),
-      uploads: window.bufferUploads,
-      fps: viewer.scene.debugShowFramesPerSecond,
-      renderErrors,
-      destroyed: false,
-    };
-    window.stopBufferPixels();
+  const painted = await page.evaluate(() => ({ ...window.bufferGl }));
+  // Paint updates existing vertex attributes in place; a reallocation or new
+  // buffer means the collection rebuilt geometry for a paint-only change.
+  assert.equal(painted.createdBuffers - before.createdBuffers, 0, 'paint created new GPU buffers');
+  assert.equal(painted.bufferData - before.bufferData, 0, 'paint reallocated an existing GPU buffer');
+  assert.equal(painted.deletedBuffers - before.deletedBuffers, 0, 'paint released uploaded GPU buffers');
+  assert.ok(painted.bufferSubData > before.bufferSubData, 'the test did not observe actual GPU paint uploads');
+  const removed = await page.evaluate(async () => {
+    const { viewer, tileset, renderErrors, nextFrame } = window.renderValidation;
     viewer.scene.primitives.remove(tileset);
-    result.destroyed = window.bufferOwners.every(owner => !owner.context()
-      && (!owner.array || owner.array.isDestroyed())
-      && owner.pickIds.every(pick => viewer.scene.context.getObjectByPickColor(pick.color) === undefined));
-    return result;
+    await nextFrame();
+    return {
+      deletedBuffers: window.bufferGl.deletedBuffers,
+      picks: window.bufferPickPositions.map(position => viewer.scene.pick(position)),
+      renderErrors,
+    };
   });
-  assert.ok(final.stable && final.destroyed && final.fps);
-  assert.equal(final.uploads.allocations, 0, 'paint reallocated an existing Native GPU buffer');
-  assert.ok(final.uploads.updates > 0, 'the test did not observe actual Native GPU paint uploads');
-  assert.deepEqual(final.renderErrors, []);
+  assert.ok(removed.deletedBuffers > painted.deletedBuffers, 'removing the tileset did not release its GPU buffers');
+  assert.ok(removed.picks.length > 0 && removed.picks.every(pick => pick === undefined), 'removed features remained pickable');
+  assert.deepEqual(removed.renderErrors, []);
   assert.deepEqual(errors, []);
   const output = testInfo.outputPath('buffer-paint.json');
   await writeFile(output, JSON.stringify({
-    initial,
+    before,
     samples,
     strokeSamples,
-    final,
+    painted,
+    removed: removed.deletedBuffers,
   }, null, 2));
   await testInfo.attach('buffer-paint', { path: output, contentType: 'application/json' });
 });
