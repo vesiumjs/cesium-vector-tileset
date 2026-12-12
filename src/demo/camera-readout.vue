@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { OrthographicOffCenterFrustum, Scene } from 'cesium';
 import { Cartesian3, Math as CesiumMath, SceneMode } from 'cesium';
-import { onBeforeUnmount, shallowRef, watch } from 'vue';
+import { shallowRef, watch } from 'vue';
 
 const props = defineProps<{ scene: Scene }>();
 const pose = shallowRef<{
@@ -13,7 +13,7 @@ const pose = shallowRef<{
   roll: number;
 }>();
 
-const stop = watch(() => props.scene, (scene, _previous, onCleanup) => {
+watch(() => props.scene, (scene, _previous, onCleanup) => {
   const position = new Cartesian3();
   const direction = new Cartesian3();
   const up = new Cartesian3();
@@ -61,13 +61,20 @@ const stop = watch(() => props.scene, (scene, _previous, onCleanup) => {
     Cartesian3.clone(camera.upWC, up);
   }
 
-  // Camera motion renders frames even in requestRenderMode. Sampling here
-  // follows flights and gestures without requesting frames for the readout.
-  onCleanup(scene.postRender.addEventListener(update));
+  // Camera motion renders frames even in requestRenderMode. Sampling after
+  // rendered frames follows flights and gestures without requesting frames
+  // for the readout; the trailing timer limits Vue updates to ~10 per second
+  // and still catches the final pose.
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  onCleanup(scene.postRender.addEventListener(() => {
+    timer ??= setTimeout(() => {
+      timer = undefined;
+      update();
+    }, 100);
+  }));
+  onCleanup(() => clearTimeout(timer));
   update();
 }, { immediate: true });
-
-onBeforeUnmount(stop);
 
 function format(value: number | undefined, digits: number): string {
   if (value === undefined || !Number.isFinite(value))
