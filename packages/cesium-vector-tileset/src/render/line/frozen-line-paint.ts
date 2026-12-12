@@ -2,7 +2,6 @@ import type { LineBucket } from '../../data/bucket-runtime';
 import type { FeaturePaintRange, ProgramConfiguration } from '../../data/program-configuration';
 import type { LineStyleLayer } from '../../style/style-layer/line-style-layer';
 import type { FeaturePaintConfiguration, LineFeatureStyle } from '../vector/feature-attributes';
-import { EvaluationParameters } from '../../style/evaluation-parameters';
 import { findRange, layerFor, lineStyleForFeature, lineStyleForPaint } from '../vector/feature-attributes';
 
 export type FrozenLineCameraPaint = (zoom: number) => LineFeatureStyle;
@@ -24,10 +23,9 @@ const featureRange: FeaturePaintRange = { index: 0, start: 0, end: 1 };
 
 /** Preserve committed style and transition time while its camera zoom stays live. */
 export function freezeLineCameraPaint(layer: LineStyleLayer): FrozenLineCameraPaint {
-  const now = layer.paint.get('line-width').parameters.now;
-  const transitions = layer._transitioningPaint.snapshot(properties);
+  const held = layer.holdCameraPaint(properties);
   return zoom => lineStyleForPaint({
-    paint: transitions.possiblyEvaluate(new EvaluationParameters(zoom, { now })),
+    paint: held.at(zoom),
   }, emptyConfiguration, featureRange, zoom);
 }
 
@@ -53,14 +51,11 @@ export function freezeLineFeaturePaint(bucket: LineBucket, layerId: string, indi
   if (!snapshot || snapshot.layerRevision !== layer.paintRevision
     || snapshot.featureRevision !== bucket.programConfigurations.paintRevision
     || snapshot.configuration !== configuration || snapshot.transitions !== layer._transitioningPaint) {
-    const now = layer.paint.get('line-width').parameters.now;
-    const transitions = layer._transitioningPaint.snapshot(properties);
+    const held = layer.holdCameraPaint(properties);
     const usesZoom = layer.hasTransition() || properties.some((property) => {
       const kind = layer.paintExpressionKind(property);
       return kind === 'camera' || kind === 'composite';
     });
-    let evaluatedZoom: number;
-    let paint: LineStyleLayer['paint'];
     snapshot = {
       layerRevision: layer.paintRevision,
       featureRevision: bucket.programConfigurations.paintRevision,
@@ -97,13 +92,9 @@ export function freezeLineFeaturePaint(bucket: LineBucket, layerId: string, indi
           getAttributeArray: property => slots.get(property),
           getInterpolationFactor: (property, zoom) => factors.get(property)?.(zoom) ?? 0,
         };
-        return (zoom) => {
-          if (evaluatedZoom !== zoom) {
-            paint = transitions.possiblyEvaluate(new EvaluationParameters(zoom, { now }));
-            evaluatedZoom = zoom;
-          }
-          return lineStyleForPaint({ paint }, frozen, featureRange, zoom);
-        };
+        return zoom => lineStyleForPaint({
+          paint: held.at(zoom),
+        }, frozen, featureRange, zoom);
       },
     };
     layers.set(layerId, snapshot);

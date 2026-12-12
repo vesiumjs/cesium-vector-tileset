@@ -44,7 +44,7 @@ import { ExtrusionGeometryPrimitive, GeometryPrimitive } from '../geometry/geome
 import { freezeLineFeaturePaint } from '../line/frozen-line-paint';
 import { lineAppearanceForMode } from '../line/line-appearance-mode';
 import { PatternLineAppearance } from '../line/line-appearances';
-import { linePaintUniforms } from '../line/line-family';
+import { linePaintUniforms, lineShapeAttribute } from '../line/line-family';
 import { createLineGeometry } from '../line/line-geometry';
 import { lineGroundScale } from '../line/line-ground-scale';
 import { linePages } from '../line/line-renderer';
@@ -1493,12 +1493,7 @@ export class PatternTileRenderer {
               lineWidth: new GeometryInstanceAttribute({
                 componentDatatype: ComponentDatatype.FLOAT,
                 componentsPerAttribute: 4,
-                value: [
-                  style.widthPx,
-                  style.gapWidthPx,
-                  style.offsetPx,
-                  style.blurPx,
-                ],
+                value: lineShapeAttribute(style),
               }),
               lineMiterLimit: new GeometryInstanceAttribute({
                 componentDatatype: ComponentDatatype.FLOAT,
@@ -1931,13 +1926,7 @@ export class PatternTileRenderer {
         const line = this._linePaint.get(primitive);
         if (line && line.zoom !== zoom) {
           for (const instance of line.instances) {
-            const style = line.evaluate.get(instanceFeatureIndex(instance.id))!(zoom);
-            const value = [
-              Math.max(0, style.widthPx),
-              style.gapWidthPx,
-              style.offsetPx,
-              style.blurPx,
-            ];
+            const value = lineShapeAttribute(line.evaluate.get(instanceFeatureIndex(instance.id))!(zoom));
             if (primitive.ready)
               primitive.getGeometryInstanceAttributes(instance.id).lineWidth = value;
             else instance.attributes.lineWidth.value = value;

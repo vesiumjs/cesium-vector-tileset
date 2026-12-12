@@ -1981,33 +1981,23 @@ export class SymbolTileRenderer {
       if (previous && !paintChanged && (!previous.zoomDependent || samePaintZoom(previous.zoom, zoom)))
         continue;
       const zoomDependent = paintChanged
-        ? layers.some((layer) => {
-          for (const property of [
-            'text-color',
-            'text-opacity',
-            'text-halo-color',
-            'text-halo-width',
-            'text-halo-blur',
-            'icon-color',
-            'icon-opacity',
-            'icon-halo-color',
-            'icon-halo-width',
-            'icon-halo-blur',
-            'text-translate',
-            'text-translate-anchor',
-            'icon-translate',
-            'icon-translate-anchor',
-          ] as const) {
-            // A transition's prior camera value still follows zoom until
-            // evaluation expires it, even when its new value is constant.
-            for (const value of layer._transitioningPaint.valueChain(property)) {
-              const kind = value.expression.kind;
-              if (kind === 'camera' || kind === 'composite')
-                return true;
-            }
-          }
-          return false;
-        }) || entry.batches.some(batch => batch.text?.paint?.config.hasCompositeProperties() || batch.icon?.paint?.config.hasCompositeProperties())
+        ? layers.some(layer => ([
+          'text-color',
+          'text-opacity',
+          'text-halo-color',
+          'text-halo-width',
+          'text-halo-blur',
+          'icon-color',
+          'icon-opacity',
+          'icon-halo-color',
+          'icon-halo-width',
+          'icon-halo-blur',
+          'text-translate',
+          'text-translate-anchor',
+          'icon-translate',
+          'icon-translate-anchor',
+        ] as const).some(property => layer.paintChainHasExpressionKind(property, ['camera', 'composite'])))
+        || entry.batches.some(batch => batch.text?.paint?.config.hasCompositeProperties() || batch.icon?.paint?.config.hasCompositeProperties())
         : previous!.zoomDependent;
       const byId = this._placementEntryIndexFor(entry).layers;
       for (const half of entry.halves) {

@@ -21,7 +21,7 @@ export class FillBufferPaint {
   }
 
   updateCameraPaint(layer: FillStyleLayer, zoom: number, bearing?: number): void {
-    if (this._paint.update(layer, zoom, bearing))
+    if (this._paint.update(layer.paint, zoom, bearing))
       this._applyTranslation();
   }
 
