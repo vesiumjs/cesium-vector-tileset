@@ -2,7 +2,7 @@ import type { TilesetPickObject } from '../packages/cesium-vector-tileset/index'
 import assert from 'node:assert/strict';
 import { createCanvas } from 'canvas';
 import { expect } from 'playwright/test';
-import { test } from './fixtures';
+import { gotoFixture, test } from './fixtures';
 
 // A transparent sprite center must pick the visible geometry underneath,
 // while its painted border and text belong to their individual source feature.
@@ -200,8 +200,6 @@ test('native picking honors type selection, alpha holes and per-feature drillPic
       cameraHeight: '1200',
       style: `${renderUrl}/native-picking/style.json`,
       antialias: '0',
-      readback: '0',
-      atlas: '1',
     });
     if (policy !== 'default') {
       query.set('picking', policy === 'all'
@@ -210,19 +208,17 @@ test('native picking honors type selection, alpha holes and per-feature drillPic
             ? { symbol: true }
             : { fill: true, raster: true }));
     }
-    await page.goto(`${renderUrl}/e2e/fixtures/render-fixture.html?${query}`);
+    await gotoFixture(page, `${renderUrl}/e2e/fixtures/render-fixture.html?${query}`);
     await expect.poll(() => page.evaluate(() => {
       const validation = window.renderValidation;
       return validation?.tileset.tilesLoaded && validation.tileset.stats().symbol.primitives > 0 && validation.viewer.scene.globe.tilesLoaded;
     }), { timeout: 60_000 }).toBe(true);
     const capture = await page.evaluate(async () => {
-      const { viewer, projectPosition, tileset } = window.renderValidation;
+      const { viewer, projectPosition, tileset, nextFrame } = window.renderValidation;
       let pixels: Uint8Array | undefined;
       const stop = viewer.scene.postRender.addEventListener(() => pixels = viewer.scene.context.readPixels({ width: viewer.canvas.width, height: viewer.canvas.height }));
-      for (let frame = 0; frame < 8; frame++) {
-        viewer.scene.requestRender();
-        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-      }
+      for (let frame = 0; frame < 8; frame++)
+        await nextFrame();
       stop();
       if (!pixels)
         throw new Error('The actual symbol framebuffer is missing');
@@ -245,7 +241,7 @@ test('native picking honors type selection, alpha holes and per-feature drillPic
         if (!text)
           throw new Error('The real red Chinese label must render before testing picking');
         const border = { x: anchor.x - 12, y: anchor.y };
-        const drill = viewer.scene.drillPick(new window.renderValidation.atlas!.cesium.Cartesian2(border.x, border.y), 10, 1, 1).map(hit => (hit.id ?? hit) as TilesetPickObject);
+        const drill = viewer.scene.drillPick(new window.renderValidation.cesium.Cartesian2(border.x, border.y), 10, 1, 1).map(hit => (hit.id ?? hit) as TilesetPickObject);
         return {
           icon: pick(border),
           text: pick(text),
@@ -259,7 +255,7 @@ test('native picking honors type selection, alpha holes and per-feature drillPic
         const color = [
           ...pixels!.slice(offset, offset + 3),
         ];
-        const drill = viewer.scene.drillPick(new window.renderValidation.atlas!.cesium.Cartesian2(position.x, position.y), 10, 1, 1).map(hit => (hit.id ?? hit) as TilesetPickObject);
+        const drill = viewer.scene.drillPick(new window.renderValidation.cesium.Cartesian2(position.x, position.y), 10, 1, 1).map(hit => (hit.id ?? hit) as TilesetPickObject);
         return {
           color,
           picked: pick(position),

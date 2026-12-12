@@ -1,16 +1,14 @@
 import assert from 'node:assert/strict';
 import { writeFile } from 'node:fs/promises';
-import process from 'node:process';
 import { expect } from 'playwright/test';
-import { test } from './fixtures';
+import { assertHardwareGpu, gotoFixture, test } from './fixtures';
 
 test.use({ deviceScaleFactor: 1 });
 
 // Distinct public paint branches change the actual cross-road profile:
 // a hollow center, a shifted centerline, and a wider alpha falloff.
-test('line gap, offset and blur reach the actual framebuffer', async ({ page, renderUrl }, testInfo) => {
-  test.skip(process.env.E2E_GPU !== 'hardware', 'Line paint profiles require hardware');
-  await page.goto(`${renderUrl}/e2e/fixtures/line-perspective-fixture.html`);
+test('line gap, offset and blur reach the actual framebuffer', { tag: '@hardware' }, async ({ page, renderUrl }, testInfo) => {
+  await gotoFixture(page, `${renderUrl}/e2e/fixtures/line-perspective-fixture.html`);
   await expect.poll(() => page.evaluate(() => window.linePerspective?.ready()), { timeout: 90_000 }).toBe(true);
   const captures = [];
   for (const paint of [
@@ -40,11 +38,10 @@ test('line gap, offset and blur reach the actual framebuffer', async ({ page, re
   assert.deepEqual(differences, [], 'Line paint is accepted but its independent GPU profile differs');
 });
 
-test('ground line width matches actual MapLibre through near and far perspective', async ({ page, renderUrl }, testInfo) => {
-  test.skip(process.env.E2E_GPU !== 'hardware', 'This pixel comparison requires the actual hardware backend');
+test('ground line width matches actual MapLibre through near and far perspective', { tag: '@hardware' }, async ({ page, renderUrl }, testInfo) => {
   const pageErrors: string[] = [];
   page.on('pageerror', error => pageErrors.push(error.message));
-  await page.goto(`${renderUrl}/e2e/fixtures/line-perspective-fixture.html`);
+  await gotoFixture(page, `${renderUrl}/e2e/fixtures/line-perspective-fixture.html`);
   await expect.poll(() => page.evaluate(() => window.linePerspective?.ready()), { timeout: 90_000 }).toBe(true);
   const captures = [];
   for (const pitch of [0, 60, 70]) {
@@ -64,8 +61,7 @@ test('ground line width matches actual MapLibre through near and far perspective
   // hardware renderers must draw visible lines with matching camera geometry.
   for (const capture of captures) {
     assert.deepEqual(capture.errors, []);
-    assert.ok(!/swiftshader|llvmpipe|software/i.test(capture.gpu.native), capture.gpu.native);
-    assert.ok(!/swiftshader|llvmpipe|software/i.test(capture.gpu.reference), capture.gpu.reference);
+    assertHardwareGpu(capture.gpu);
     assert.deepEqual(capture.viewport.native, capture.viewport.reference);
     assert.equal(capture.viewport.native[0], capture.viewport.native[2]);
     assert.ok(Math.abs(capture.camera.fov - capture.camera.nativeFov) < 1e-6);
@@ -112,11 +108,10 @@ test('ground line width matches actual MapLibre through near and far perspective
 
 // A buffered polygon can have no in-tile fill triangles while its one-pixel
 // outline still owns visible pixels. The equatorial edge exercises that case.
-test('fill outlines retain tile boundary pixels and match MapLibre under tilt', async ({ page, renderUrl }, testInfo) => {
-  test.skip(process.env.E2E_GPU !== 'hardware', 'This pixel comparison requires the actual hardware backend');
+test('fill outlines retain tile boundary pixels and match MapLibre under tilt', { tag: '@hardware' }, async ({ page, renderUrl }, testInfo) => {
   const pageErrors: string[] = [];
   page.on('pageerror', error => pageErrors.push(error.message));
-  await page.goto(`${renderUrl}/e2e/fixtures/line-perspective-fixture.html?outline=1`);
+  await gotoFixture(page, `${renderUrl}/e2e/fixtures/line-perspective-fixture.html?outline=1`);
   await expect.poll(() => page.evaluate(() => window.linePerspective?.ready()), { timeout: 90_000 }).toBe(true);
   const captures = [];
   for (const pitch of [0, 60, 70]) {
@@ -131,8 +126,7 @@ test('fill outlines retain tile boundary pixels and match MapLibre under tilt', 
   assert.deepEqual(pageErrors, []);
   for (const capture of captures) {
     assert.deepEqual(capture.errors, []);
-    assert.ok(!/swiftshader|llvmpipe|software/i.test(capture.gpu.native), capture.gpu.native);
-    assert.ok(!/swiftshader|llvmpipe|software/i.test(capture.gpu.reference), capture.gpu.reference);
+    assertHardwareGpu(capture.gpu);
     assert.deepEqual(capture.viewport.native, capture.viewport.reference);
     assert.ok(Math.abs(capture.camera.fov - capture.camera.nativeFov) < 1e-6);
     assert.ok(Math.abs(capture.camera.pitch - capture.camera.nativePitch) < 1e-6);

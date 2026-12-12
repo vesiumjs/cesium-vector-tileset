@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { writeFile } from 'node:fs/promises';
 import { expect } from 'playwright/test';
-import { test } from './fixtures';
+import { gotoFixture, test } from './fixtures';
 
 export interface MvtWorkerObservation {
   worker: Worker;
@@ -57,7 +57,7 @@ test('a real failed MVT Worker rejects all shared clients while the healthy Work
       await route.continue();
     }
   });
-  await page.goto(`${renderUrl}/e2e/fixtures/mvt-worker-fixture.html`);
+  await gotoFixture(page, `${renderUrl}/e2e/fixtures/mvt-worker-fixture.html`);
   await expect.poll(() => page.evaluate(() => !!window.mvtWorkerFixture)).toBe(true);
   await page.evaluate(() => window.mvtWorkerFixture.start());
   await expect.poll(() => !!heldRequest).toBe(true);

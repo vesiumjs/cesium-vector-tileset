@@ -1,16 +1,14 @@
 import type { Page, TestInfo } from 'playwright/test';
 import assert from 'node:assert/strict';
 import { writeFile } from 'node:fs/promises';
-import process from 'node:process';
 import { expect } from 'playwright/test';
-import { test } from './fixtures';
+import { assertHardwareGpu, gotoFixture, test } from './fixtures';
 
 test.use({ deviceScaleFactor: 1 });
 type Capture = ReturnType<Window['symbolPerspective']['capture']>;
 function qualify(capture: Capture) {
   assert.deepEqual(capture.errors, []);
-  assert.ok(!/swiftshader|llvmpipe|software/i.test(capture.gpu.native), capture.gpu.native);
-  assert.ok(!/swiftshader|llvmpipe|software/i.test(capture.gpu.reference), capture.gpu.reference);
+  assertHardwareGpu(capture.gpu);
   assert.deepEqual(capture.viewport.native, capture.viewport.reference);
   assert.equal(capture.viewport.native[0], capture.viewport.native[2]);
   assert.ok(Math.abs(capture.camera.pitch - capture.pitch) < 1e-8 && Math.abs(capture.camera.nativePitch - capture.pitch) < 1e-8);
@@ -31,11 +29,10 @@ async function save(testInfo: TestInfo, page: Page, captures: Capture[], name: s
   await testInfo.attach(name, { path: png, contentType: 'image/png' });
 }
 
-test('actual point icon pixels match MapLibre perspective size and horizon cutoff', async ({ page, renderUrl }, testInfo) => {
-  test.skip(process.env.E2E_GPU !== 'hardware', 'Actual symbol comparison requires hardware');
+test('actual point icon pixels match MapLibre perspective size and horizon cutoff', { tag: '@hardware' }, async ({ page, renderUrl }, testInfo) => {
   const errors: string[] = [];
   page.on('pageerror', error => errors.push(error.message));
-  await page.goto(`${renderUrl}/e2e/fixtures/symbol-perspective-fixture.html`);
+  await gotoFixture(page, `${renderUrl}/e2e/fixtures/symbol-perspective-fixture.html`);
   await expect.poll(() => page.evaluate(() => window.symbolPerspective?.ready()), { timeout: 90_000 }).toBe(true);
   const captures: Capture[] = [];
   for (const pitch of [0, 75, 85, 89, 89.9, 90]) {
@@ -86,11 +83,10 @@ test('actual point icon pixels match MapLibre perspective size and horizon cutof
   assert.deepEqual({ widthFailures, cutoffFailures }, { widthFailures: [], cutoffFailures: [] });
 });
 
-test('near icon collision matches actual MapLibre raw perspective boxes', async ({ page, renderUrl }, testInfo) => {
-  test.skip(process.env.E2E_GPU !== 'hardware', 'Actual symbol comparison requires hardware');
+test('near icon collision matches actual MapLibre raw perspective boxes', { tag: '@hardware' }, async ({ page, renderUrl }, testInfo) => {
   const errors: string[] = [];
   page.on('pageerror', error => errors.push(error.message));
-  await page.goto(`${renderUrl}/e2e/fixtures/symbol-perspective-fixture.html?case=collision`);
+  await gotoFixture(page, `${renderUrl}/e2e/fixtures/symbol-perspective-fixture.html?case=collision`);
   await expect.poll(() => page.evaluate(() => window.symbolPerspective?.ready()), { timeout: 90_000 }).toBe(true);
   await page.evaluate(() => window.symbolPerspective.setView(89));
   await expect.poll(() => page.evaluate(() => window.symbolPerspective.ready()), { timeout: 60_000 }).toBe(true);

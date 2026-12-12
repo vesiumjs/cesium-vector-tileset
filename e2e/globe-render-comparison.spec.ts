@@ -1,10 +1,9 @@
 import type { Page, TestInfo } from 'playwright/test';
 import assert from 'node:assert/strict';
 import { writeFile } from 'node:fs/promises';
-import process from 'node:process';
 import { createCanvas } from 'canvas';
 import { expect } from 'playwright/test';
-import { test } from './fixtures';
+import { assertHardwareGpu, gotoFixture, test } from './fixtures';
 
 test.use({
   deviceScaleFactor: 1,
@@ -24,8 +23,7 @@ async function waitForReady(page: Page) {
 
 function qualify(capture: Capture) {
   assert.deepEqual(capture.errors, []);
-  assert.ok(!/swiftshader|llvmpipe|software/i.test(capture.gpu.native), capture.gpu.native);
-  assert.ok(!/swiftshader|llvmpipe|software/i.test(capture.gpu.reference), capture.gpu.reference);
+  assertHardwareGpu(capture.gpu);
   assert.deepEqual(capture.viewport.native, [640, 720, 640, 720]);
   assert.deepEqual(capture.viewport.native, capture.viewport.reference);
   assert.equal(capture.tilesLoaded, true);
@@ -148,11 +146,10 @@ async function save(page: Page, testInfo: TestInfo, captures: Capture[], errors:
   await testInfo.attach('globe-render-comparison', { path: png, contentType: 'image/png' });
 }
 
-test('default globe at city zoom actually uses Mercator GPU projection', async ({ page, renderUrl }, testInfo) => {
-  test.skip(process.env.E2E_GPU !== 'hardware', 'Independent actual GPU comparison requires hardware');
+test('default globe at city zoom actually uses Mercator GPU projection', { tag: '@hardware' }, async ({ page, renderUrl }, testInfo) => {
   const errors: string[] = [];
   page.on('pageerror', error => errors.push(error.message));
-  await page.goto(`${renderUrl}/e2e/fixtures/globe-render-comparison-fixture.html?projection=globe`);
+  await gotoFixture(page, `${renderUrl}/e2e/fixtures/globe-render-comparison-fixture.html?projection=globe`);
   await waitForReady(page);
   const capture = await page.evaluate(() => window.globeRenderComparison.capture());
   await save(page, testInfo, [capture], errors);
@@ -162,11 +159,10 @@ test('default globe at city zoom actually uses Mercator GPU projection', async (
   assert.equal(capture.camera.nativeMode, 1);
 });
 
-test('actual globe compares extrusion depth against a later style line', async ({ page, renderUrl }, testInfo) => {
-  test.skip(process.env.E2E_GPU !== 'hardware', 'Independent actual GPU comparison requires hardware');
+test('actual globe compares extrusion depth against a later style line', { tag: '@hardware' }, async ({ page, renderUrl }, testInfo) => {
   const errors: string[] = [];
   page.on('pageerror', error => errors.push(error.message));
-  await page.goto(`${renderUrl}/e2e/fixtures/globe-render-comparison-fixture.html?projection=vertical-perspective&occlusion=1`);
+  await gotoFixture(page, `${renderUrl}/e2e/fixtures/globe-render-comparison-fixture.html?projection=vertical-perspective&occlusion=1`);
   await waitForReady(page);
   await page.evaluate(() => window.globeRenderComparison.setView(65));
   await waitForReady(page);
@@ -216,11 +212,10 @@ test('actual globe compares extrusion depth against a later style line', async (
   assert.ok(removed.deletedBuffers > replaced.deletedBuffers, 'Removing the completed handoff must release actual Native GPU buffers');
 });
 
-test('automatic globe compares calibrated shapes before its Mercator transition', async ({ page, renderUrl }, testInfo) => {
-  test.skip(process.env.E2E_GPU !== 'hardware', 'Independent actual GPU comparison requires hardware');
+test('automatic globe compares calibrated shapes before its Mercator transition', { tag: '@hardware' }, async ({ page, renderUrl }, testInfo) => {
   const errors: string[] = [];
   page.on('pageerror', error => errors.push(error.message));
-  await page.goto(`${renderUrl}/e2e/fixtures/globe-render-comparison-fixture.html?projection=globe&zoom=11`);
+  await gotoFixture(page, `${renderUrl}/e2e/fixtures/globe-render-comparison-fixture.html?projection=globe&zoom=11`);
   await waitForReady(page);
   const captures: Capture[] = [];
   for (const pitch of [0, 65]) {
@@ -234,9 +229,7 @@ test('automatic globe compares calibrated shapes before its Mercator transition'
   assert.deepEqual(captures.flatMap(differences), [], 'Qualified automatic globe shapes differ before transition');
 });
 
-test('actual globe raster covers both visible polar caps beyond the Mercator limit', async ({ page, renderUrl }, testInfo) => {
-  test.skip(process.env.E2E_GPU !== 'hardware', 'Polar coverage requires actual hardware GPU rendering');
-  assert.equal(process.env.E2E_CESIUM_BUILD, 'production', 'Polar coverage requires the production Cesium build');
+test('actual globe raster covers both visible polar caps beyond the Mercator limit', { tag: '@hardware' }, async ({ page, renderUrl }, testInfo) => {
   test.setTimeout(210_000);
   const errors: string[] = [];
   const requests: string[] = [];
@@ -258,7 +251,7 @@ test('actual globe raster covers both visible polar caps beyond the Mercator lim
     const requestStart = requests.length;
     let capture: PolarCapture | undefined;
     try {
-      await page.goto(`${renderUrl}/e2e/fixtures/polar-raster-fixture.html?latitude=${latitude}`);
+      await gotoFixture(page, `${renderUrl}/e2e/fixtures/polar-raster-fixture.html?latitude=${latitude}`);
       await page.waitForFunction(() => window.polarRaster?.ready() || window.polarRaster?.status().errors.length, undefined, { timeout: 90_000 });
       capture = await page.evaluate(() => window.polarRaster.capture());
     }
@@ -281,8 +274,7 @@ test('actual globe raster covers both visible polar caps beyond the Mercator lim
     assert.deepEqual(errors, []);
     assert.deepEqual(capture.errors, []);
     assert.ok(requests.length > requestStart, 'The hemisphere must request the known green raster PNG');
-    for (const renderer of ['native', 'reference'] as const)
-      assert.ok(!/swiftshader|llvmpipe|lavapipe|software/i.test(capture.gpu[renderer]), capture.gpu[renderer]);
+    assertHardwareGpu(capture.gpu);
     assert.equal(capture.mode, 3);
     assert.deepEqual(capture.viewport.native, [640, 720, 640, 720]);
     assert.deepEqual(capture.viewport.native, capture.viewport.reference);
@@ -313,16 +305,14 @@ test('actual globe raster covers both visible polar caps beyond the Mercator lim
   }
 });
 
-test('actual globe extrusion walls preserve the complete roof and wall color profile across the subdivision grid', async ({ page, renderUrl }, testInfo) => {
-  test.skip(process.env.E2E_GPU !== 'hardware', 'Wall continuity requires actual hardware GPU rendering');
-  assert.equal(process.env.E2E_CESIUM_BUILD, 'production', 'Wall continuity requires the production Cesium build');
+test('actual globe extrusion walls preserve the complete roof and wall color profile across the subdivision grid', { tag: '@hardware' }, async ({ page, renderUrl }, testInfo) => {
   test.setTimeout(120_000);
   const errors: string[] = [];
   page.on('pageerror', error => errors.push(error.stack ?? error.message));
   type WallCapture = ReturnType<Window['extrusionWall']['capture']>;
   let capture: WallCapture | undefined;
   try {
-    await page.goto(`${renderUrl}/e2e/fixtures/extrusion-wall-fixture.html`);
+    await gotoFixture(page, `${renderUrl}/e2e/fixtures/extrusion-wall-fixture.html`);
     await page.waitForFunction(() => window.extrusionWall?.ready() || window.extrusionWall?.status().errors.length, undefined, { timeout: 90_000 });
     capture = await page.evaluate(() => window.extrusionWall.capture());
   }
@@ -338,8 +328,7 @@ test('actual globe extrusion walls preserve the complete roof and wall color pro
   assert.ok(capture, 'Actual post-render capture must exist');
   assert.deepEqual(errors, []);
   assert.deepEqual(capture.errors, []);
-  for (const renderer of ['native', 'reference'] as const)
-    assert.ok(!/swiftshader|llvmpipe|lavapipe|software/i.test(capture.gpu[renderer]), capture.gpu[renderer]);
+  assertHardwareGpu(capture.gpu);
   assert.equal(capture.mode, 3);
   assert.deepEqual(capture.viewport.native, [640, 720, 640, 720]);
   assert.deepEqual(capture.viewport.native, capture.viewport.reference);
