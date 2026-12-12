@@ -320,6 +320,30 @@ export class Transitioning<Props> {
     }
   }
 
+  /** A property's current value followed by the prior values it still blends from. */
+  valueChain(property: keyof Props): Array<PropertyValue<unknown, unknown>> {
+    const chain: Array<PropertyValue<unknown, unknown>> = [];
+    for (let node: TransitioningPropertyValue<unknown, unknown> | undefined = this._values[property]; node; node = node.prior)
+      chain.push(node.value);
+    return chain;
+  }
+
+  /**
+   * Whether a running transition blends from or to a data-driven value. An
+   * interrupted transition can keep a data expression deep in its prior chain.
+   */
+  hasDataDrivenTransition(): boolean {
+    for (const transition of this._transitions) {
+      if (!transition.prior)
+        continue;
+      for (let node: TransitioningPropertyValue<unknown, unknown> | undefined = transition; node; node = node.prior) {
+        if (node.value.isDataDriven())
+          return true;
+      }
+    }
+    return false;
+  }
+
   /** Own selected expression trees and globals while reusing transition evaluation. */
   snapshot(propertyNames: readonly (keyof Props)[]): Transitioning<Props> {
     const values = Object.create(this._properties.defaultTransitioningPropertyValues) as Transitioning<Props>['_values'];

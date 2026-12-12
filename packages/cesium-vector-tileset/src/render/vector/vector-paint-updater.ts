@@ -712,9 +712,9 @@ function samePackedColor(a: Color | undefined, b: Color): boolean {
  * vertex, binders), so the zoom walk must be kept alive for their layers too.
  */
 function layerHasZoomDependentConstantPaint(layer: StyleLayer): boolean {
-  const values = layer._transitionablePaint._values;
-  for (const property in values) {
-    if (values[property].value.expression.kind === 'camera')
+  // `_values` inherits every property's default from its prototype.
+  for (const property in layer._transitionablePaint._values) {
+    if (layer.paintExpressionKind(property) === 'camera')
       return true;
   }
   return false;

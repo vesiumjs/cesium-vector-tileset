@@ -1,18 +1,17 @@
 import type { PrimitiveCollection } from 'cesium';
-import type { PatternTileUpdate } from '../pattern/pattern-renderer';
 import type { RasterTileUpdate } from '../raster/raster-renderer';
 import type { VectorCollection } from '../vector/vector-tile-renderer';
 import type { Budget } from './frame-budget';
+import type { PrimitiveTileUpdate } from './primitive-tile-update';
 import type { RenderFrameState } from './render-frame';
 import type { TileGeneration } from './tile-generation';
 import type { TilePublishResult } from './tile-publish-queue';
 import { BufferPolygonCollection, PrimitiveCollection as CesiumPrimitiveCollection, Primitive } from 'cesium';
 import { collectionUpdate } from '../../cesium-internals';
 import { GeometryPrimitive, hasRunnableGeometryUpdate, updateGeometryWithBudget } from '../geometry/geometry-primitive';
-import { destroyPatternResources } from '../pattern/pattern-renderer';
-import { destroyRasterResources } from '../raster/raster-renderer';
 import { isClampHeightReference } from '../vector/vector-tile-renderer';
 import { allDrawLayersHidden, drawBatchForOwner, drawLayersForOwner } from './draw-batch';
+import { destroyPrimitiveResources } from './primitive-tile-update';
 import { captureUploadedPrimitiveBytes, primitiveResourceOwner } from './resource-memory';
 
 export type SceneCollection = VectorCollection | PrimitiveCollection | Primitive;
@@ -232,9 +231,8 @@ export class SceneCollections {
 
   private readonly _pendingRelease: Array<() => void> = [];
 
-  private _pendingRaster: RasterTileUpdate = { removed: [], added: [], removedMaterials: [] };
-
-  private _pendingPattern: PatternTileUpdate = { removed: [], added: [], removedMaterials: [] };
+  /** Raster and pattern resources detached this frame, destroyed after it. */
+  private _pendingPrimitiveRelease: Pick<PrimitiveTileUpdate, 'removed' | 'removedMaterials'> = { removed: [], removedMaterials: [] };
 
   constructor(root: PrimitiveCollection, options: SceneCollectionsOptions) {
     this._root = root;
@@ -362,15 +360,14 @@ export class SceneCollections {
       }
       this._removeFirstUpdate(previous);
     }
-    this._applyPrimitivePublication(update);
-    this._pendingRaster.removed.push(...update.removed);
-    this._pendingRaster.removedMaterials.push(...update.removedMaterials);
+    this.applyPrimitiveUpdate(update);
   }
 
-  applyPatternUpdate(update: PatternTileUpdate): void {
+  /** Attaches a pattern or raster publication and defers destroying what it detached. */
+  applyPrimitiveUpdate(update: PrimitiveTileUpdate): void {
     this._applyPrimitivePublication(update);
-    this._pendingPattern.removed.push(...update.removed);
-    this._pendingPattern.removedMaterials.push(...update.removedMaterials);
+    this._pendingPrimitiveRelease.removed.push(...update.removed);
+    this._pendingPrimitiveRelease.removedMaterials.push(...update.removedMaterials);
   }
 
   applyPublication(result: TilePublishResult): void {
@@ -379,7 +376,7 @@ export class SceneCollections {
     }
     this.applyRasterUpdate(result.raster);
     if (result.pattern)
-      this.applyPatternUpdate(result.pattern);
+      this.applyPrimitiveUpdate(result.pattern);
     if (result.removedSymbols.length > 0 || result.addedSymbols.length > 0 || result.retainedSymbols) {
       this._applySymbolPublication(result);
     }
@@ -412,7 +409,7 @@ export class SceneCollections {
   /**
    * @internal
    */
-  private _applyPrimitivePublication(update: PatternTileUpdate | RasterTileUpdate): void {
+  private _applyPrimitivePublication(update: PrimitiveTileUpdate): void {
     for (const [primitive, parent] of update.parents ?? []) {
       this._parents.set(primitive, parent);
     }
@@ -425,8 +422,7 @@ export class SceneCollections {
     }
     let replacement = [...this._replacements].find(item => item.kind === 'vector' && item.tileId === update.tileId);
     if (!replacement && update.retained) {
-      this._beginReplacement('vector', update.tileId, new Set(), new Set());
-      replacement = [...this._replacements].find(item => item.kind === 'vector' && item.tileId === update.tileId)!;
+      replacement = this._beginReplacement('vector', update.tileId, new Set(), new Set());
     }
     if (replacement) {
       let retainedVisible = false;
@@ -575,8 +571,8 @@ export class SceneCollections {
       }
     }
     if (replacing) {
-      this._beginReplacement('vector', result.tileId, old, new Set(result.addedVector), undefined, release, retained);
-      const replacement = [...this._replacements].find(item => item.kind === 'vector' && item.tileId === result.tileId)!;
+      // A tile can hold an older pending handoff; tag the one just begun.
+      const replacement = this._beginReplacement('vector', result.tileId, old, new Set(result.addedVector), undefined, release, retained);
       replacement.generation = result.generation;
     }
     else {
@@ -1322,10 +1318,8 @@ export class SceneCollections {
       }
     }
     let changed = this._pendingRelease.length > 0
-      || this._pendingRaster.removed.some(primitive => !primitive.isDestroyed())
-      || this._pendingRaster.removedMaterials.some(material => !material.isDestroyed())
-      || this._pendingPattern.removed.some(primitive => !primitive.isDestroyed())
-      || this._pendingPattern.removedMaterials.some(material => !material.isDestroyed());
+      || this._pendingPrimitiveRelease.removed.some(primitive => !primitive.isDestroyed())
+      || this._pendingPrimitiveRelease.removedMaterials.some(material => !material.isDestroyed());
     for (const collection of this._pendingDestroy) {
       this.detach(collection);
       if (!collection.isDestroyed()) {
@@ -1339,10 +1333,8 @@ export class SceneCollections {
     for (const release of this._pendingRelease.splice(0)) {
       release();
     }
-    destroyRasterResources(this._pendingRaster);
-    this._pendingRaster = { removed: [], added: [], removedMaterials: [] };
-    destroyPatternResources(this._pendingPattern);
-    this._pendingPattern = { removed: [], added: [], removedMaterials: [] };
+    destroyPrimitiveResources(this._pendingPrimitiveRelease);
+    this._pendingPrimitiveRelease = { removed: [], removedMaterials: [] };
     return changed;
   }
 }

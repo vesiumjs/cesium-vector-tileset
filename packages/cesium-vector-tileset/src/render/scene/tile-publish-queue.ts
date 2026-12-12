@@ -4,13 +4,14 @@ import type { RasterStyleLayer } from '../../style/style-layer/raster-style-laye
 import type { SymbolStyleLayer } from '../../style/style-layer/symbol-style-layer';
 import type { Tile } from '../../tile/tile';
 import type { PatternStyleLayer } from '../pattern/pattern-layer';
-import type { PatternBuildBegun, PatternBuildState, PatternTileRenderer, PatternTileUpdate } from '../pattern/pattern-renderer';
+import type { PatternBuildBegun, PatternBuildState, PatternTileRenderer } from '../pattern/pattern-renderer';
 import type { RasterTileCoordinate } from '../raster/raster-geometry';
 import type { RasterTileRenderer, RasterTileUpdate } from '../raster/raster-renderer';
 import type { SymbolBuildState, SymbolTileRenderer } from '../symbol/symbol-renderer';
 import type { VectorTileBuildState } from '../vector/vector-tile-builder';
 import type { VectorCollection, VectorTileRenderer } from '../vector/vector-tile-renderer';
 import type { Budget } from './frame-budget';
+import type { PrimitiveTileUpdate } from './primitive-tile-update';
 import type { RetainedSurface } from './scene-collections';
 import type { TileGenerationData, TilePublicationProgress } from './tile-generation';
 import { Math as CesiumMath } from 'cesium';
@@ -82,7 +83,7 @@ export interface TilePublishResult {
   /** Immutable observation of this commit; continuing work uses generation instead. */
   progress: Readonly<TilePublicationProgress>;
   generation: TileGeneration;
-  pattern?: PatternTileUpdate;
+  pattern?: PrimitiveTileUpdate;
   /** Keep picks from the still-visible old symbols until the detail stage swaps them. */
   retainPreviousGeneration: boolean;
   previousVector: readonly VectorCollection[];
@@ -119,7 +120,7 @@ export interface TilePublishOptions {
   };
   isRenderable: (sourceId: string, tileKey: string) => boolean;
   publish: (result: TilePublishResult) => void;
-  publishPattern: (sourceId: string, tileID: Tile['tileID'], update?: PatternTileUpdate) => void;
+  publishPattern: (sourceId: string, tileID: Tile['tileID'], update?: PrimitiveTileUpdate) => void;
   requestRender: () => void;
 }
 
@@ -201,7 +202,7 @@ export class TilePublishQueue {
     const lightRevision = this._options.lightRevision();
     const pixelRatio = this._options.vector.pixelRatio;
     const layerOrder = this._options.layerOrder();
-    if (style._changed !== false || style.getRenderTransitionFlags().any !== false
+    if (!style.isSettled()
       || ![
         style.styleRevision,
         style.renderRevision,
@@ -804,7 +805,7 @@ export class TilePublishQueue {
     const { pattern } = this._options;
     const style = this._options.style();
     job.patternLayers ??= this._options.patternLayers(job.sourceId);
-    let update: PatternTileUpdate | undefined;
+    let update: PrimitiveTileUpdate | undefined;
     if (job.patternLayers.length > 0) {
       job.patternBuild ??= pattern.beginPatternBuild({
         tileId: job.tileId,

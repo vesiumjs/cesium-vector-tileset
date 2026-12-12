@@ -24,8 +24,8 @@ import { isRasterStyleLayer } from '../../style/style-layer/raster-style-layer';
 import { browser } from '../../util/browser';
 import { RGBAImage } from '../../util/image';
 import { isPatternStyleLayer } from '../pattern/pattern-layer';
-import { destroyPatternResources, PatternTileRenderer } from '../pattern/pattern-renderer';
-import { destroyRasterResources, rasterSourceInfo, RasterTileRenderer } from '../raster/raster-renderer';
+import { PatternTileRenderer } from '../pattern/pattern-renderer';
+import { rasterSourceInfo, RasterTileRenderer } from '../raster/raster-renderer';
 import { SymbolTileRenderer } from '../symbol/symbol-renderer';
 import { isClampHeightReference, VectorTileRenderer } from '../vector/vector-tile-renderer';
 import { BackgroundRenderer } from './background-renderer';
@@ -34,6 +34,7 @@ import { DrawCommands } from './draw-commands';
 import { FeaturePicking } from './feature-picking';
 import { MAX_TILE_COMMITS } from './frame-budget';
 import { FramePreparation, pixelRatioCompensation } from './frame-preparation';
+import { destroyPrimitiveResources } from './primitive-tile-update';
 import { cameraBearingForFrame } from './render-frame';
 import { RenderLayerIndex } from './render-layer-index';
 import { SceneCollections } from './scene-collections';
@@ -192,7 +193,7 @@ export class TilesetRenderer {
       publishPattern: (sourceId, tileID, update) => {
         this.residency.published(sourceId, tileID);
         if (update) {
-          this.collections.applyPatternUpdate(update);
+          this.collections.applyPrimitiveUpdate(update);
         }
         this._memoryBudgetDirty = true;
       },
@@ -440,11 +441,9 @@ export class TilesetRenderer {
       : []));
     const retainedOrder = new Map(previousStyle.layers.map((layer, index) => [layer.id, index]));
     this.residency.reconcileSources(sourceIds, addedSourceIds, retainedOrder, previousFirstExtrusionLayerId);
-    for (const sourceId in this.style._updatedSources) {
-      if (this.style._updatedSources[sourceId] === 'reload'
-        && sourceId in previousStyle.sources && sourceIds.has(sourceId)) {
+    for (const sourceId of sourceIds) {
+      if (sourceId in previousStyle.sources && this.style.isSourceReloading(sourceId))
         this.residency.beginSourceReplacement(sourceId);
-      }
     }
     for (const change of changes) {
       if (change.command === 'addSource') {
@@ -496,8 +495,8 @@ export class TilesetRenderer {
     // Parked builds belong to the previous layer plan; committed tiles stay
     // drawable until SceneCollections accepts their replacements.
     this.publishQueue.clearPatternRefreshes();
-    this.collections.applyPatternUpdate(this.pattern.clearRetired());
-    this.collections.applyPatternUpdate(this.pattern.setLayers([...this.layerIndex.patternLayers], this.layerIndex.order));
+    this.collections.applyPrimitiveUpdate(this.pattern.clearRetired());
+    this.collections.applyPrimitiveUpdate(this.pattern.setLayers([...this.layerIndex.patternLayers], this.layerIndex.order));
     for (const collection of this.pattern.collections.values()) {
       this.collections.add(collection);
     }
@@ -794,7 +793,7 @@ export class TilesetRenderer {
     // A style mutation invalidates pooled symbol and pattern paints.
     if (evaluatedStyle.retiredPaintChanged) {
       this.collections.queueSymbolRemoval(this.symbol.clearRetired());
-      this.collections.applyPatternUpdate(this.pattern.clearRetired());
+      this.collections.applyPrimitiveUpdate(this.pattern.clearRetired());
     }
     const paintFrame = {
       zoom: this.evaluation.zoom,
@@ -940,8 +939,8 @@ export class TilesetRenderer {
     this.style.destroy();
     this.collections.clearPendingReplacements();
     this.collections.flushRemovals();
-    destroyRasterResources(this.raster.clear());
-    destroyPatternResources(this.pattern.clear());
+    destroyPrimitiveResources(this.raster.clear());
+    destroyPrimitiveResources(this.pattern.clear());
     const activeChildren = new Set<VectorCollection | PrimitiveCollection>([
       ...this.vector.collections.values(),
       ...this.vector.retiredCollections,

@@ -116,7 +116,6 @@ function fixture(publish?: (result: TilePublishResult) => void) {
   }
   const style = {
     z: 0,
-    _changed: false,
     styleRevision: 0,
     renderRevision: 0,
     getLayer: (id: string) => layers.get(id),
@@ -124,6 +123,7 @@ function fixture(publish?: (result: TilePublishResult) => void) {
       ...layers.keys(),
     ],
     getRenderTransitionFlags: vi.fn(() => ({ any: false })),
+    isSettled: () => true,
   };
   const inputs = {
     lightRevision: 0,

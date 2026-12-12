@@ -8,6 +8,7 @@ import type { CanonicalTileID, OverscaledTileID } from '../../tile/tile-id';
 import type { RasterFade } from '../../tile/tile-pyramid';
 import type { TilesetPickObject } from '../scene/feature-picking';
 import type { MemoryBudgetVisitor } from '../scene/gpu-memory-budget';
+import type { PrimitiveTileUpdate } from '../scene/primitive-tile-update';
 import type { RetainedSurface } from '../scene/scene-collections';
 import type { RasterPrimitiveGeometry, RasterStyle, RasterTileCoordinate } from './raster-geometry';
 import type { RasterTextureLease, RasterTextureSource } from './raster-textures';
@@ -30,6 +31,7 @@ import {
 import { registerDrawBatch } from '../scene/draw-batch';
 import { FeaturePicking } from '../scene/feature-picking';
 import { LayerCollections } from '../scene/layer-collections';
+import { destroyPrimitiveResources } from '../scene/primitive-tile-update';
 import { collectionGpuBytes } from '../scene/resource-memory';
 import { RasterCoverage, rasterParentTransform } from './raster-coverage';
 import {
@@ -199,18 +201,9 @@ class RasterImageMaterial extends RuntimeMaterial {
   }
 }
 
-export interface RasterTileUpdate {
-  /** Resources detached from the collection and safe to destroy after the frame. */
-  removed: Primitive[];
-  /** Resources created for the tile. */
-  added: Primitive[];
-  /** Materials own the Cesium textures and must be destroyed with the primitive. */
-  removedMaterials: Material[];
+export interface RasterTileUpdate extends PrimitiveTileUpdate {
   /** At least one tile is mid-crossfade: keep frames coming until it completes. */
   fading?: boolean;
-  tileId?: string;
-  parents?: ReadonlyMap<Primitive, PrimitiveCollection>;
-  retained?: RetainedSurface;
   /** A rebuilt batch replaces the physical owner for all its logical tiles. */
   replacedOwners?: Array<{ previous: Primitive; next: Primitive; parent: PrimitiveCollection; tileIds: ReadonlySet<string> }>;
   /** A ready owner kept its geometry while adopting a resized texture. */
@@ -669,13 +662,12 @@ export class RasterTileRenderer {
           return;
         for (const entry of entries) {
           if (entry.type === 'dynamic') {
-            destroyRasterResources(this._removeDynamicEntry(entry));
+            destroyPrimitiveResources(this._removeDynamicEntry(entry));
           }
           else {
             entry.collection.remove(entry.primitive);
-            destroyRasterResources({
+            destroyPrimitiveResources({
               removed: [entry.primitive],
-              added: [],
               removedMaterials: [entry.material],
             });
           }
@@ -1299,18 +1291,5 @@ export class RasterTileRenderer {
       result.removedMaterials.push(...update.removedMaterials);
     }
     return result;
-  }
-}
-
-export function destroyRasterResources(update: RasterTileUpdate): void {
-  for (const primitive of update.removed) {
-    if (!primitive.isDestroyed()) {
-      primitive.destroy();
-    }
-  }
-  for (const material of update.removedMaterials) {
-    if (!material.isDestroyed()) {
-      material.destroy();
-    }
   }
 }

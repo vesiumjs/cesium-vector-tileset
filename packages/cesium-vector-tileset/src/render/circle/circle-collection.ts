@@ -485,16 +485,13 @@ export class CircleCollection extends RuntimeCircleCollection {
     const config = bucket.programConfigurations.get(layer.id);
     if (config.hasCompositeProperties())
       return true;
-    const paints = (layer as typeof layer & {
-      _transitionablePaint: { _values: Record<string, { value: { expression?: { kind?: string } } }> };
-    })._transitionablePaint._values;
     return [
       'circle-color',
       'circle-opacity',
       'circle-stroke-color',
       'circle-stroke-opacity',
     ]
-      .some(property => paints[property]?.value.expression?.kind === 'camera');
+      .some(property => layer.paintExpressionKind(property) === 'camera');
   }
 
   updatePaint(bucket: CircleBucket, zoom: number): void {

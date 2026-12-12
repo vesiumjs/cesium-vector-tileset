@@ -4,6 +4,7 @@ import type {
   FeatureFilter,
   FilterSpecification,
   LayerSpecification,
+  StylePropertyExpression,
   VisibilityExpression,
   VisibilitySpecification,
 } from '@maplibre/maplibre-gl-style-spec';
@@ -299,6 +300,18 @@ export abstract class StyleLayer<
 
   hasTransition(): boolean {
     return this._transitioningPaint.hasTransition();
+  }
+
+  /**
+   * Expression kind of a paint property's specification value: `camera` and
+   * `composite` vary with zoom, `source` and `composite` vary per feature.
+   * Renderers use it to decide which paints need a per-zoom walk.
+   */
+  paintExpressionKind(property: string): StylePropertyExpression['kind'] {
+    const value = (this._transitionablePaint._values as Record<string, { value: PropertyValue<unknown, unknown> } | undefined>)[property];
+    if (!value)
+      throw new Error(`Layer "${this.id}" has no paint property "${property}".`);
+    return value.value.expression.kind;
   }
 
   recalculateVisibility(): void {

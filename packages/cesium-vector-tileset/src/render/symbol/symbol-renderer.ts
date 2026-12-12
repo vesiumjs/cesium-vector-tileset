@@ -2043,14 +2043,12 @@ export class SymbolTileRenderer {
             'icon-translate',
             'icon-translate-anchor',
           ] as const) {
-            let value: typeof layer._transitioningPaint._values[typeof property] | undefined = layer._transitioningPaint._values[property];
             // A transition's prior camera value still follows zoom until
             // evaluation expires it, even when its new value is constant.
-            while (value) {
-              const kind = value.value.expression.kind;
+            for (const value of layer._transitioningPaint.valueChain(property)) {
+              const kind = value.expression.kind;
               if (kind === 'camera' || kind === 'composite')
                 return true;
-              value = value.prior;
             }
           }
           return false;

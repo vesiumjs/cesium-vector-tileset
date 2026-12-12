@@ -71,10 +71,6 @@ interface PendingSourceParseState extends SourceParseState {
   reject: (error: unknown) => void;
 }
 
-interface PaintTransition {
-  value: { isDataDriven: () => boolean };
-  prior?: PaintTransition;
-}
 /**
  * A feature identifier that is bound to a source
  */
@@ -273,17 +269,9 @@ export class Style extends Evented<StyleEventType> {
       const layer = this._layers[id];
       if (layer.source !== source)
         continue;
-      const transitions = Object.values(layer._transitioningPaint._values) as unknown as PaintTransition[];
-      for (const transition of transitions) {
-        if (!transition.prior)
-          continue;
-        // An interrupted transition can retain a data expression deeper in
-        // its prior chain. Constant-only transitions keep the same schema.
-        for (let value: PaintTransition | undefined = transition; value; value = value.prior) {
-          if (value.value.isDataDriven())
-            return true;
-        }
-      }
+      // Constant-only transitions keep the worker's attribute schema.
+      if (layer._transitioningPaint.hasDataDrivenTransition())
+        return true;
     }
     return false;
   }
@@ -742,6 +730,25 @@ export class Style extends Evented<StyleEventType> {
 
   hasTransitions(): boolean {
     return this.getRenderTransitionFlags().any;
+  }
+
+  /**
+   * Whether the next update() can change rendered output: a pending style
+   * mutation or a running transition. Settled styles let the renderer spend
+   * frame time on publication instead.
+   */
+  isSettled(): boolean {
+    return !this._changed && !this.hasTransitions();
+  }
+
+  /** Whether the pending mutation reloads (not just clears) a source's tiles. */
+  isSourceReloading(sourceId: string): boolean {
+    return this._updatedSources[sourceId] === 'reload';
+  }
+
+  /** Whether the pending mutation needs new worker buckets for a layer. */
+  isLayerUpdatePending(layerId: string): boolean {
+    return this._updatedLayers[layerId] === true;
   }
 
   /**

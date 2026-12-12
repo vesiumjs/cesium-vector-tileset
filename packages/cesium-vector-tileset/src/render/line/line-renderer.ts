@@ -1071,14 +1071,11 @@ const lineGroups = new WeakMap<Primitive, LineGroup>();
 const lineFamilies = new WeakMap<LineFamilyChunk, LineFamilyLayer[]>();
 const lineGeometryInputs = new WeakMap<PrimitiveCollection, Array<Pick<LineBuildState['byLayer'][number], 'layerId' | 'dash' | 'sources' | 'geometryInputs'>>>();
 
-function linePaintKinds(bucket: Bucket | undefined, layerId: string): Array<string | undefined> {
+function linePaintKinds(bucket: Bucket | undefined, layerId: string): Array<ReturnType<StyleLayer['paintExpressionKind']>> {
   if (!(bucket instanceof LineBucket) && !(bucket instanceof FillBucket)) {
     return [];
   }
-  const layer = bucket.layers.find(candidate => candidate.id === layerId);
-  const values = (layer as {
-    _transitionablePaint?: { _values?: Record<string, { value?: { expression?: { kind?: string } } }> };
-  } | undefined)?._transitionablePaint?._values;
+  const layer = layerFor(bucket, layerId);
   const properties = bucket instanceof LineBucket
     ? [
         'line-width',
@@ -1096,7 +1093,7 @@ function linePaintKinds(bucket: Bucket | undefined, layerId: string): Array<stri
         'fill-layer-opacity',
         'fill-antialias',
       ];
-  return properties.map(property => values?.[property]?.value?.expression?.kind);
+  return properties.map(property => layer.paintExpressionKind(property));
 }
 
 function linePaintUsesZoom(bucket: Bucket | undefined, layerId: string): boolean {
