@@ -944,7 +944,7 @@ export class TileResidency {
       let restoredOther = false;
       const published = this._tiles.get(tileId);
       const generation = published?.generation;
-      const matchingPublication = generation?.matches(tile, this._paintFrame().styleRevision ?? 0, mode) === true;
+      const matchingPublication = generation?.matches(tile, this._paintFrame().styleRevision, mode) === true;
       const cancelled = matchingPublication
         ? this._symbolRenderer.cancelFade(tileId, tile.buckets)
         : undefined;

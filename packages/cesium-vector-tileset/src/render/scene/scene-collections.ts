@@ -181,6 +181,16 @@ function captureUploadedBytes(collection: SceneCollection): void {
   }
 }
 
+export interface SceneCollectionsOptions {
+  requestRender: () => void;
+  isSymbolPlaced: (tileId: string) => boolean;
+  /** Returns the vector renderer's draped collection to its pool. */
+  releaseDrapedCollection: (collection: VectorCollection) => void;
+  /** Prepares first paint within the budget; false keeps the collection queued. */
+  preparePaint: (collection: SceneCollection, budget?: Budget) => boolean;
+  releaseVectorCollection: (collection: VectorCollection) => void;
+}
+
 /**
  * Owns the handoff between renderer resources and Cesium's scene collection.
  * Renderers retain committed tiles; this owner attaches their collections,
@@ -229,20 +239,13 @@ export class SceneCollections {
 
   private _pendingPattern: PatternTileUpdate = { removed: [], added: [], removedMaterials: [] };
 
-  constructor(
-    root: PrimitiveCollection,
-    requestRender: () => void,
-    isSymbolPlaced: (tileId: string) => boolean,
-    releaseDrapedCollection: (collection: VectorCollection) => void = () => {},
-    preparePaint: (collection: SceneCollection, budget?: Budget) => boolean = () => true,
-    releaseVectorCollection: (collection: VectorCollection) => void = () => {},
-  ) {
+  constructor(root: PrimitiveCollection, options: SceneCollectionsOptions) {
     this._root = root;
-    this._requestRender = requestRender;
-    this._releaseDrapedCollection = releaseDrapedCollection;
-    this._isSymbolPlaced = isSymbolPlaced;
-    this._preparePaint = preparePaint;
-    this._releaseVectorCollection = releaseVectorCollection;
+    this._requestRender = options.requestRender;
+    this._releaseDrapedCollection = options.releaseDrapedCollection;
+    this._isSymbolPlaced = options.isSymbolPlaced;
+    this._preparePaint = options.preparePaint;
+    this._releaseVectorCollection = options.releaseVectorCollection;
   }
 
   add(collection: SceneCollection): void {
@@ -297,12 +300,14 @@ export class SceneCollections {
    * @internal
    */
   private _syncDrapedCollection(collection: BufferPolygonCollection): void {
-    if (!this._vectorVisibility.has(collection)) {
-      this._vectorVisibility.set(collection, true);
+    let tileVisible = this._vectorVisibility.get(collection);
+    if (tileVisible === undefined) {
+      tileVisible = true;
+      this._vectorVisibility.set(collection, tileVisible);
     }
     const layers = drawLayersForOwner(collection);
     const styleVisible = layers.size === 0 || [...layers].some(id => this._layerVisibility.get(id) !== false);
-    collection.show = (this._vectorVisibility.get(collection) ?? true)
+    collection.show = tileVisible
       && styleVisible && !this._replacementForCollection.has(collection)
       && !this._pendingDestroy.has(collection);
   }

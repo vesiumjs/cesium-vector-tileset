@@ -2,7 +2,6 @@ import type {
   Event,
 } from 'cesium';
 import type { Style } from '../../style/style';
-import type { Tile } from '../../tile/tile';
 import type { CesiumVectorTilesetOptions, TilesetStyleSpecification as StyleSpecification } from '../../tileset-options';
 import type { TilesetImage, TilesetImageOptions, TilesetStats } from '../../tileset-types';
 import type { SourceDataEvent, StyleDataEvent } from '../../util/events';
@@ -137,20 +136,19 @@ export class TilesetRenderer {
   ) {
     this.root = root;
     this.errorEvent = errorEvent;
-    this.collections = new SceneCollections(
-      this.root,
-      () => this.wake.request(),
-      tileId => this.symbol.isTilePlacementActive(tileId),
-      collection => this.vector.releaseDrapedCollection(collection),
-      (collection, budget) => {
+    this.collections = new SceneCollections(this.root, {
+      requestRender: () => this.wake.request(),
+      isSymbolPlaced: tileId => this.symbol.isTilePlacementActive(tileId),
+      releaseDrapedCollection: collection => this.vector.releaseDrapedCollection(collection),
+      preparePaint: (collection, budget) => {
         const paint = this.vector.refreshCollectionPaint(collection, this._paintFrame(budget));
         for (const { tileId, old, replacement } of paint.replacements) {
           this.collections.replaceWhenReady(tileId, old, replacement);
         }
         return paint.ready;
       },
-      collection => this.vector.releaseCollection(collection),
-    );
+      releaseVectorCollection: collection => this.vector.releaseCollection(collection),
+    });
     this.covering = new SceneTileCovering(() => {
       if (!this._destroyed && this.root.show && this._ready) {
         this.wake.request();
@@ -913,7 +911,7 @@ export class TilesetRenderer {
   }
 
   private _onTileData(event: SourceDataEvent): void {
-    const tile: Tile | undefined = event.tile;
+    const tile = event.tile;
     if (!tile) {
       return;
     }

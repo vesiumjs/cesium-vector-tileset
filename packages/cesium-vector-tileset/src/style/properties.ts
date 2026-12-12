@@ -243,7 +243,7 @@ class TransitioningPropertyValue<T, R> {
   constructor(property: Property<T, R>, value: PropertyValue<T, R>, prior: TransitioningPropertyValue<T, R> | undefined, transition: TransitionSpecification, now: TimePoint) {
     this.property = property;
     this.value = value;
-    this.begin = (now ?? 0) + (transition.delay ?? 0);
+    this.begin = now + (transition.delay ?? 0);
     this.end = this.begin + (transition.duration ?? 0);
     if (property.specification.transition && (transition.delay || transition.duration)) {
       this.prior = prior;

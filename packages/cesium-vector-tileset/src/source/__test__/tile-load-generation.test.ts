@@ -141,10 +141,8 @@ function fixture(type: 'vector' | 'geojson', radius: unknown = sourceRadius, col
         type: 'geojson' as const,
         data: { type: 'FeatureCollection' as const, features: [] },
       };
-  const pyramid = new TilePyramid('vector', options, style.dispatcher);
+  const pyramid = new TilePyramid('vector', options, style);
   const source = pyramid.getSource();
-  source.style = style;
-  pyramid.style = style;
   style.tilePyramids.vector = pyramid;
   style.addLayer(specification(radius, color), undefined, { validate: false });
   style.update(new EvaluationParameters(2));

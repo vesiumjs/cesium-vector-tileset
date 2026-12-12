@@ -6,7 +6,6 @@ import type {
 import type { Style } from '../style/style';
 import type { Tile } from '../tile/tile';
 import type { SourceEventType } from '../util/events';
-import type { WorkerDispatcher } from '../worker/dispatcher';
 import type { CanvasSourceSpecification } from './canvas-source';
 import type { Source } from './source';
 
@@ -99,8 +98,7 @@ export class ImageSource extends Evented<SourceEventType> implements Source {
   coordinates: Coordinates;
   tiles: Record<string, Tile>;
   options: ImageSourceOptions;
-  dispatcher: WorkerDispatcher;
-  style?: Style;
+  readonly style: Style;
   image?: ImageSourceImage;
   tileID?: CanonicalTileID;
   tileCoords: Point[] = [];
@@ -111,10 +109,10 @@ export class ImageSource extends Evented<SourceEventType> implements Source {
   /**
    * @internal
    */
-  constructor(id: string, options: ImageSourceSpecification | VideoSourceSpecification | CanvasSourceSpecification, dispatcher: WorkerDispatcher, eventedParent: Evented) {
+  constructor(id: string, options: ImageSourceSpecification | VideoSourceSpecification | CanvasSourceSpecification, style: Style, eventedParent: Evented) {
     super();
     this.id = id;
-    this.dispatcher = dispatcher;
+    this.style = style;
     this.coordinates = options.coordinates;
 
     this.type = 'image';
@@ -143,7 +141,7 @@ export class ImageSource extends Evented<SourceEventType> implements Source {
     const requestController = new AbortController();
     this._request = requestController;
     try {
-      const request = await transformRequest(url, ResourceType.Image, this.style?.transformRequest);
+      const request = await transformRequest(url, ResourceType.Image, this.style.transformRequest);
       if (this._request !== requestController || requestController.signal.aborted) {
         return;
       }

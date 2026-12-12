@@ -6,7 +6,6 @@ import type { Tile } from '../tile/tile';
 
 import type { CanonicalTileID, OverscaledTileID } from '../tile/tile-id';
 import type { Event, Evented } from '../util/evented';
-import type { WorkerDispatcher } from '../worker/dispatcher';
 import { CanvasSource } from '../source/canvas-source';
 import { GeoJSONSource } from '../source/geojson-source';
 import { ImageSource } from '../source/image-source';
@@ -78,9 +77,9 @@ export interface Source {
    */
   fire: (event: Event) => unknown;
   /**
-   * The style this source belongs to, set by the owning {@link TilePyramid}.
+   * The style this source belongs to.
    */
-  style?: Style;
+  readonly style: Style;
   /**
    * This method is called when the source is added to the renderer.
    */
@@ -127,24 +126,24 @@ export interface Source {
  *
  * @param id - The id for the source. Must not be used by any existing source.
  * @param specification - Source options, specific to the source type (except for `options.type`, which is always required).
- * @param dispatcher - A {@link WorkerDispatcher} instance, which can be used to send messages to the workers.
+ * @param style - The owning style; sources reach the workers through its dispatcher.
  * @param eventedParent - The evented parent of the source.
  * @returns a newly created source
  */
-export function createSource(id: string, specification: AnySourceSpecification, dispatcher: WorkerDispatcher, eventedParent: Evented): Source {
+export function createSource(id: string, specification: AnySourceSpecification, style: Style, eventedParent: Evented): Source {
   switch (specification.type) {
     case 'geojson':
-      return new GeoJSONSource(id, specification, dispatcher, eventedParent);
+      return new GeoJSONSource(id, specification, style, eventedParent);
     case 'image':
-      return new ImageSource(id, specification, dispatcher, eventedParent);
+      return new ImageSource(id, specification, style, eventedParent);
     case 'raster':
-      return new RasterTileSource(id, specification, dispatcher, eventedParent);
+      return new RasterTileSource(id, specification, style, eventedParent);
     case 'vector':
-      return new VectorTileSource(id, specification, dispatcher, eventedParent);
+      return new VectorTileSource(id, specification, style, eventedParent);
     case 'video':
-      return new VideoSource(id, specification, dispatcher, eventedParent);
+      return new VideoSource(id, specification, style, eventedParent);
     case 'canvas':
-      return new CanvasSource(id, specification, dispatcher, eventedParent);
+      return new CanvasSource(id, specification, style, eventedParent);
     default:
       throw new Error(`Unknown source type "${specification.type}".`);
   }

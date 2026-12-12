@@ -141,7 +141,6 @@ export class VectorTileRenderer {
     this._paint = new VectorPaintUpdater({
       picking,
       records: () => this._records,
-      pixelRatio: () => this._pixelRatio,
       lighting: () => this.lighting,
       dashMaterial: this.dashMaterial,
       replace: (tileId, kind, old, replacement, replacements) =>

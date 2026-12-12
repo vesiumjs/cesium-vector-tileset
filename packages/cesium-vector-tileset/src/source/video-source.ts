@@ -1,7 +1,7 @@
 import type { VideoSourceSpecification } from '@maplibre/maplibre-gl-style-spec';
 
+import type { Style } from '../style/style';
 import type { Evented } from '../util/evented';
-import type { WorkerDispatcher } from '../worker/dispatcher';
 import { ValidationError } from '@maplibre/maplibre-gl-style-spec';
 import { getVideo } from '../util/ajax';
 import { ensureError } from '../util/errors';
@@ -28,11 +28,11 @@ export class VideoSource extends ImageSource {
    * @internal
    */
   private _onPlayingHandler = () => {
-    this.style?.triggerRepaint?.();
+    this.style.triggerRepaint();
   };
 
-  constructor(id: string, options: VideoSourceSpecification, dispatcher: WorkerDispatcher, eventedParent: Evented) {
-    super(id, options, dispatcher, eventedParent);
+  constructor(id: string, options: VideoSourceSpecification, style: Style, eventedParent: Evented) {
+    super(id, options, style, eventedParent);
     this.type = 'video';
     this.options = options;
     this.urls = options.urls.slice();
@@ -46,7 +46,7 @@ export class VideoSource extends ImageSource {
     try {
       const urls: string[] = [];
       for (const url of options.urls) {
-        const request = await transformRequest(url, ResourceType.Source, this.style?.transformRequest);
+        const request = await transformRequest(url, ResourceType.Source, this.style.transformRequest);
         if (generation !== this._loadGeneration)
           return;
         urls.push(request.url);

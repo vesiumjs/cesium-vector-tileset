@@ -1,5 +1,5 @@
 import type { OrthographicOffCenterFrustum } from 'cesium';
-import type { WorkerDispatcher } from '../../../worker/dispatcher';
+import type { Style } from '../../../style/style';
 import { Cartesian3, Ellipsoid, SceneMode, WebMercatorProjection, WebMercatorTilingScheme } from 'cesium';
 import { describe, expect, it, vi } from 'vitest';
 /* eslint-disable antfu/no-import-node-modules-by-path -- Independent pinned primary-source oracle; MapLibre does not export these source APIs. */
@@ -46,8 +46,10 @@ describe('source perspective LOD', () => {
       maxzoom: 13,
       data: { type: 'FeatureCollection', features: [] },
     }, {
-      getChannel: () => new Promise(() => {}),
-    } as unknown as WorkerDispatcher, new Evented());
+      dispatcher: {
+        getChannel: () => new Promise(() => {}),
+      },
+    } as unknown as Style, new Evented());
     const zoom = 19.425905933;
     const span = 2 * Math.PI * Ellipsoid.WGS84.maximumRadius * 1280 / (512 * 2 ** zoom);
     const frame = cameraFrame({

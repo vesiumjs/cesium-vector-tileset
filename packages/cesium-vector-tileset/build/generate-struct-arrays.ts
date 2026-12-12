@@ -8,7 +8,7 @@
 
 'use strict';
 
-import type { StructArrayLayout } from '../src/util/struct-array';
+import type { StructArrayLayout, StructArrayMember, ViewType } from '../src/util/struct-array';
 import * as fs from 'node:fs';
 import { dashAttributes } from '../src/data/bucket/dash-attributes';
 import { patternAttributes } from '../src/data/bucket/pattern-attributes';
@@ -36,7 +36,7 @@ const posAttributes = createLayout([
   { name: 'a_pos', type: 'Int16', components: 2 },
 ]);
 
-const typeAbbreviations = {
+const typeAbbreviations: Record<ViewType, string> = {
   Int8: 'b',
   Uint8: 'ub',
   Int16: 'i',
@@ -46,11 +46,34 @@ const typeAbbreviations = {
   Float32: 'f',
 };
 
-const arraysWithStructAccessors = [];
-const arrayTypeEntries = new Set();
-const layoutCache = {};
+/** Layout member with its element byte size and the typed-array view name used by generated accessors. */
+interface NormalizedMember extends StructArrayMember {
+  size: number;
+  view: string;
+}
 
-function normalizeMembers(members, usedTypes) {
+interface LayoutClassLocals {
+  className: string;
+  members: NormalizedMember[];
+  size: number;
+  usedTypes: Set<ViewType>;
+}
+
+interface StructArrayLocals {
+  arrayClass: string;
+  members: NormalizedMember[];
+  size: number;
+  usedTypes: Set<ViewType>;
+  hasAnchorPoint: boolean;
+  layoutClass: string;
+  includeStructAccessors: boolean;
+}
+
+const arraysWithStructAccessors: StructArrayLocals[] = [];
+const arrayTypeEntries = new Set<string>();
+const layoutCache: Record<string, LayoutClassLocals> = {};
+
+function normalizeMembers(members: StructArrayMember[], usedTypes: Set<ViewType>): NormalizedMember[] {
   return members.map((member) => {
     if (usedTypes && !usedTypes.has(member.type)) {
       usedTypes.add(member.type);
@@ -74,7 +97,7 @@ function createStructArrayType(name: string, layout: StructArrayLayout, includeS
   const arrayClass = `${camelize(name)}Array`;
 
   if (includeStructAccessors) {
-    const usedTypes = new Set(['Uint8']);
+    const usedTypes = new Set<ViewType>(['Uint8']);
     const members = normalizeMembers(layout.members, usedTypes);
     arraysWithStructAccessors.push({
       arrayClass,
@@ -91,14 +114,14 @@ function createStructArrayType(name: string, layout: StructArrayLayout, includeS
   }
 }
 
-function createStructArrayLayoutType({ members, size, alignment }) {
-  const usedTypes = new Set(['Uint8']);
-  members = normalizeMembers(members, usedTypes);
+function createStructArrayLayoutType({ members: layoutMembers, size, alignment }: StructArrayLayout) {
+  const usedTypes = new Set<ViewType>(['Uint8']);
+  let members = normalizeMembers(layoutMembers, usedTypes);
 
   // combine consecutive 'members' with same underlying type, summing their
   // component counts
   if (!alignment || alignment === 1) {
-    members = members.reduce((memo, member) => {
+    members = members.reduce<NormalizedMember[]>((memo, member) => {
       if (memo.length > 0 && memo[memo.length - 1].type === member.type) {
         const last = memo[memo.length - 1];
         return memo.slice(0, -1).concat(Object.assign({}, last, {
@@ -122,8 +145,8 @@ function createStructArrayLayoutType({ members, size, alignment }) {
   return className;
 }
 
-function camelize(str) {
-  return str.replace(/(?:^|[-_])(.)/g, (_, x) => {
+function camelize(str: string) {
+  return str.replace(/(?:^|[-_])(.)/g, (_, x: string) => {
     return /^\d$/.test(x)
       ? _
       : x.toUpperCase();
@@ -133,7 +156,7 @@ function camelize(str) {
 createStructArrayType('pos', posAttributes);
 
 // layout vertex arrays
-const layoutAttributes = {
+const layoutAttributes: Record<string, StructArrayLayout> = {
   'circle': circleAttributes,
   'fill': fillAttributes,
   'fill-extrusion': fillExtrusionAttributes,
@@ -198,8 +221,8 @@ createStructArrayLayoutType(createLayout([
 
 const layouts = Object.keys(layoutCache).map(k => layoutCache[k]);
 
-function emitStructArrayLayout(locals) {
-  const output = [];
+function emitStructArrayLayout(locals: LayoutClassLocals) {
+  const output: string[] = [];
   const {
     className,
     members,
@@ -248,9 +271,9 @@ class ${structArrayLayoutClass} extends StructArray {`,
   // prep for emplaceBack: collect type sizes and count the number of arguments
   // we'll need
   const bytesPerElement = size;
-  const usedTypeSizes = [];
-  const argNames = [];
-  const argNamesTyped = [];
+  const usedTypeSizes: number[] = [];
+  const argNames: string[] = [];
+  const argNamesTyped: string[] = [];
 
   for (const member of members) {
     if (!usedTypeSizes.includes(member.size)) {
@@ -310,8 +333,8 @@ ${structArrayLayoutClass}.prototype.bytesPerElement = ${size};
   return output.join('\n');
 }
 
-function emitStructArray(locals) {
-  const output = [];
+function emitStructArray(locals: StructArrayLocals) {
+  const output: string[] = [];
   const {
     arrayClass,
     members,
@@ -326,7 +349,7 @@ function emitStructArray(locals) {
   const structArrayLayoutClass = layoutClass;
 
   // collect components
-  const components = [];
+  const components: { name: string; member: NormalizedMember; component: number }[] = [];
   for (const member of members) {
     for (let c = 0; c < member.components; c++) {
       let name = member.name;

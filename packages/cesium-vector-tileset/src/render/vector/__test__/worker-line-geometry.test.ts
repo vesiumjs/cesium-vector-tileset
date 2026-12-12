@@ -4,7 +4,7 @@ import type { WorkerTileParameters, WorkerTileWithData } from '../../../source/w
 import type { Style } from '../../../style/style';
 import type { WorkerMessageSender } from '../../../worker/worker-channel';
 import { SceneMode } from 'cesium';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, assert, describe, expect, it, vi } from 'vitest';
 import { DashAtlas } from '../../../assets/dash-atlas';
 import { LineBucket } from '../../../data/bucket-runtime';
 import { GeoJSONWorkerSource } from '../../../source/geojson-worker-source';
@@ -104,7 +104,6 @@ async function workerLines(dashed = false, longPath = false, paint: LineLayerSpe
     source: 'roads',
     tileID,
     zoom: 0,
-    tileSize: 512,
     pixelRatio: 1,
     promoteId: undefined,
     request: { url: '' },
@@ -190,6 +189,7 @@ describe('worker solid line compilation', () => {
       }
       const held = captureUniformLinePaint(collection, tile.buckets);
       for (const bucket of Object.values(tile.buckets)) {
+        assert(bucket instanceof LineBucket);
         const configuration = bucket.programConfigurations.get(bucket.layers[0].id);
         for (const property of ['line-gap-width', 'line-offset', 'line-blur'])
           new Float32Array(configuration.getAttributeArray(property)!.arrayBuffer).fill(100);

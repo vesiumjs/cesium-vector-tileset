@@ -661,7 +661,7 @@ export interface SymbolFadeCancel {
  */
 export function symbolEntryBytes(entry: Pick<SymbolTileEntry, 'halves'>): number {
   let bytes = 0;
-  for (const half of entry.halves ?? []) {
+  for (const half of entry.halves) {
     bytes += geometryBytes(half.geometry);
   }
   return bytes;
@@ -1389,7 +1389,10 @@ export class SymbolTileRenderer {
    * @internal
    */
   private _releaseMaterial(material: Material): void {
-    const refs = (this._materialRefs.get(material) ?? 0) - 1;
+    const held = this._materialRefs.get(material);
+    if (held === undefined)
+      throw new Error('Symbol material released without a matching retain.');
+    const refs = held - 1;
     if (refs > 0) {
       this._materialRefs.set(material, refs);
       return;
@@ -2380,7 +2383,7 @@ export class SymbolTileRenderer {
    */
   private _fadeTargets(entry: SymbolTileEntry): Array<{ set: (value: number) => void }> | undefined {
     const targets: Array<{ set: (value: number) => void }> = [];
-    for (const primitive of entry.primitives ?? []) {
+    for (const primitive of entry.primitives) {
       const primitiveTargets = primitive.fadeTargets();
       if (!primitiveTargets)
         return undefined;

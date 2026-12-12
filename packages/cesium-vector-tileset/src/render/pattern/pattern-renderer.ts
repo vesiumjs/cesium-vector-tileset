@@ -222,11 +222,6 @@ export interface PatternFillResume {
 
 /**
  * A begun pattern build: either already complete or resumable state.
- *
- * Discriminated by the string literal `status` rather than a boolean
- * `complete` flag: the library compiles with `strictNullChecks: false`
- * (MapLibre heritage), and that mode widens boolean literals to `boolean`,
- * which disables narrowing on a boolean discriminant.
  */
 export type PatternBuildBegun
   = | { status: 'complete'; update: PatternTileUpdate }
@@ -693,7 +688,7 @@ export class PatternTileRenderer {
         if (seen.has(entry.primitive))
           continue;
         seen.add(entry.primitive);
-        bytes += entry.bytes ?? 0;
+        bytes += entry.bytes;
       }
       return bytes;
     };
@@ -1040,7 +1035,7 @@ export class PatternTileRenderer {
     // Geometry stores local repeats; owner uniforms apply the live map zoom.
     const layerKey = layers.map(layer => layer.id).join('|');
     const atlasVersion = atlas
-      ? String(atlas.revision ?? 0)
+      ? String(atlas.revision)
       : '';
     const existing = this._tiles.get(tileId);
     const tileState = this._tileStates.get(tileId);

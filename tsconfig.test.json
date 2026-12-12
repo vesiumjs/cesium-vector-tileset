@@ -1,0 +1,16 @@
+{
+  "extends": "./tsconfig.build.json",
+  "compilerOptions": {
+    "tsBuildInfoFile": "./node_modules/.tmp/tsconfig.test.tsbuildinfo",
+    "declaration": false,
+    "declarationMap": false
+  },
+  "include": [
+    "packages/cesium-vector-tileset/src/**/*.d.ts",
+    "packages/cesium-vector-tileset/src/**/__test__/**/*.ts"
+  ],
+  "exclude": [
+    "packages/cesium-vector-tileset/src/render/scene/__test__/source-tile-lod.test.ts",
+    "packages/cesium-vector-tileset/src/render/symbol/__test__/symbol-placement-collision.test.ts"
+  ]
+}

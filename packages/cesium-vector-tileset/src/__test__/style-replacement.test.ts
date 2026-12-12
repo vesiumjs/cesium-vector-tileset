@@ -1,4 +1,4 @@
-import type { StyleSpecification } from '@maplibre/maplibre-gl-style-spec';
+import type { FillLayerSpecification, StyleSpecification } from '@maplibre/maplibre-gl-style-spec';
 import type { BufferPolygonCollection } from 'cesium';
 import type { SceneCollections } from '../render/scene/scene-collections';
 import type { TileResidency } from '../render/scene/tile-residency';
@@ -17,7 +17,7 @@ import { EvaluationParameters } from '../style/evaluation-parameters';
 import { Tile } from '../tile/tile';
 import { OverscaledTileID } from '../tile/tile-id';
 
-function style(color = '#3366aa', source = 'land'): StyleSpecification {
+function style(color = '#3366aa', source = 'land'): StyleSpecification & { layers: FillLayerSpecification[] } {
   return {
     version: 8,
     sources: {
@@ -38,7 +38,7 @@ function style(color = '#3366aa', source = 'land'): StyleSpecification {
   };
 }
 
-async function loadedSurface(initial = style()) {
+async function loadedSurface(initial: StyleSpecification = style()) {
   const tileset = new CesiumVectorTileset({ style: initial });
   await tileset.whenReady();
   const internals = (tileset as unknown as { _renderer: { style: Style; vector: VectorTileRenderer } })._renderer;
@@ -56,7 +56,7 @@ async function loadedSurface(initial = style()) {
       new Point(4096, 4096),
       new Point(0, 4096),
     ],
-  ], 0, tileID, {});
+  ], 0, tileID.canonical, {});
   buildVectorTile(internals.vector, {
     tileId: `land/${tileID.key}`,
     buckets: { land: bucket },
@@ -334,7 +334,7 @@ describe('style replacement resource lifetime', () => {
           new Point(4096, 4096),
           new Point(0, 4096),
         ],
-      ], 0, childID, {});
+      ], 0, childID.canonical, {});
       child.buckets = { land: bucket };
       child.state = 'loaded';
       buildVectorTile(internals.vector, { tileId: `land/${childID.key}`, buckets: child.buckets, tileID: childID });
@@ -406,7 +406,7 @@ describe('style replacement resource lifetime', () => {
           new Point(4096, 4096),
           new Point(0, 4096),
         ],
-      ], 0, tileID, {});
+      ], 0, tileID.canonical, {});
       buildVectorTile(internals.vector, {
         tileId: `land/${tileID.key}`,
         buckets: { land: bucket },
@@ -419,7 +419,17 @@ describe('style replacement resource lifetime', () => {
       painted.layers[0].filter = next.layers[0].filter;
       tileset.setStyle(painted);
       internals.style.update(new EvaluationParameters(12));
-      internals.vector.updatePaint({ zoom: 12, styleRevision: internals.style.styleRevision, budget: UNBOUNDED_BUDGET });
+      internals.vector.updatePaint({
+        zoom: 12,
+        bearing: undefined,
+        evaluationId: 1,
+        force: false,
+        styleRevision: internals.style.styleRevision,
+        transitionLayerIds: undefined,
+        pixelRatio: internals.vector.pixelRatio,
+        lightRevision: 0,
+        budget: UNBOUNDED_BUDGET,
+      });
       expect(successor.get(0, new BufferPolygon()).getMaterial(new BufferPolygonMaterial()).color).toEqual(Color.fromCssColorString('#22aa55'));
       expect((surface as BufferPolygonCollection).get(0, new BufferPolygon()).getMaterial(new BufferPolygonMaterial()).color).toEqual(Color.fromCssColorString('#3366aa'));
     }

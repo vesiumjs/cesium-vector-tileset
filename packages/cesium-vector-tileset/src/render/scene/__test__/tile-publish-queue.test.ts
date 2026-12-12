@@ -8,6 +8,8 @@ import type { WorkerMessageSender } from '../../../worker/worker-channel';
 import type { GeometryPrepareBatchRequest } from '../../geometry/geometry-preparation';
 import type { SymbolPrimitiveGeometry } from '../../symbol/symbol-geometry';
 import type { SymbolBuildState, SymbolTileInput } from '../../symbol/symbol-renderer';
+import type { VectorPaintFrame } from '../../vector/vector-paint-updater';
+import type { VectorTileBuildState } from '../../vector/vector-tile-builder';
 import type { Budget } from '../frame-budget';
 import type { TilePublishOptions, TilePublishResult } from '../tile-publish-queue';
 import Point from '@mapbox/point-geometry';
@@ -47,20 +49,36 @@ function minimumBudget() {
   };
 }
 
+let nextEvaluationId = 1;
+/** A frame without camera input; each call is a distinct StyleEvaluation, so no record counts as already evaluated. */
+function paintFrame(vector: VectorTileRenderer, zoom: number, styleRevision: number, budget?: Budget): VectorPaintFrame {
+  return {
+    zoom,
+    bearing: undefined,
+    evaluationId: nextEvaluationId++,
+    force: false,
+    styleRevision,
+    transitionLayerIds: undefined,
+    pixelRatio: vector.pixelRatio,
+    lightRevision: 0,
+    budget,
+  };
+}
+
 function fixture(publish?: (result: TilePublishResult) => void) {
   const land = new FillStyleLayer({
     id: 'land',
     type: 'fill',
     source: 'source',
     paint: { 'fill-antialias': false },
-  });
+  }, {});
   const hatch = new FillStyleLayer({
     id: 'hatch',
     type: 'fill',
     source: 'source',
     minzoom: 1,
     paint: { 'fill-pattern': 'hatch' },
-  });
+  }, {});
   const labels = new SymbolStyleLayer({ id: 'labels', type: 'symbol', source: 'source' }, {});
   const detail = new SymbolStyleLayer({
     id: 'detail',
@@ -92,7 +110,7 @@ function fixture(publish?: (result: TilePublishResult) => void) {
           new Point(4096, 4096),
           new Point(0, 4096),
         ],
-      ], 0, tileID, {});
+      ], 0, tileID.canonical, {});
       tile.buckets[layer.id] = bucket;
     }
   }
@@ -159,7 +177,7 @@ function fixture(publish?: (result: TilePublishResult) => void) {
     rasterLayers: () => [],
     rasterSource: () => ({ identity: {}, dynamic: false }),
     isRenderable: () => true,
-    publish: (result) => {
+    publish: (result: TilePublishResult) => {
       published.push(result);
       publish?.(result);
     },
@@ -202,7 +220,7 @@ function vectorFixture(publish?: (result: TilePublishResult) => void) {
   return state;
 }
 
-function beginPendingVector(state: ReturnType<typeof fixture>) {
+function beginPendingVector(state: ReturnType<typeof fixture>): VectorTileBuildState {
   state.queue.enqueue('source', state.tile);
   state.queue.drain(minimumBudget(), 1, undefined, true);
   state.requestRender.mockClear();
@@ -405,7 +423,6 @@ async function loadTransferredVectors(state: ReturnType<typeof vectorFixture>, p
     source: 'source',
     tileID: state.tile.tileID,
     zoom: 0,
-    tileSize: 512,
     pixelRatio: 1,
     promoteId: undefined,
     request: { url: '' },
@@ -448,8 +465,14 @@ describe('detached vector preparation on idle ticks', () => {
   it('admits transferred Worker lines to Native while real extrusion construction is unfinished', async () => {
     const root = new PrimitiveCollection({ destroyPrimitives: false });
     let state: ReturnType<typeof vectorFixture>;
-    const scene = new SceneCollections(root, vi.fn(), () => false, () => {}, (collection, allowance) =>
-      state.vector.refreshCollectionPaint(collection, { zoom: 0, styleRevision: 0, budget: allowance }).ready);
+    const scene = new SceneCollections(root, {
+      requestRender: vi.fn(),
+      isSymbolPlaced: () => false,
+      releaseDrapedCollection: () => {},
+      preparePaint: (collection, allowance) =>
+        state.vector.refreshCollectionPaint(collection, paintFrame(state.vector, 0, 0, allowance)).ready,
+      releaseVectorCollection: () => {},
+    });
     state = vectorFixture(result => scene.applyPublication(result));
     await loadTransferredVectors(state);
 
@@ -468,13 +491,13 @@ describe('detached vector preparation on idle ticks', () => {
       terminate: vi.fn(),
     });
     const schedule = TaskProcessor.prototype.scheduleTask;
-    const tasks = vi.spyOn(TaskProcessor.prototype, 'scheduleTask').mockImplementation(function (request, buffers) {
+    const tasks = vi.spyOn(TaskProcessor.prototype, 'scheduleTask').mockImplementation(function (this: TaskProcessor, request, buffers) {
       Object.assign(this, { _worker: nativeWorker });
       return schedule.call(this, request, buffers);
     });
     // Only Cesium's GPU boundary is replaced. GeometryPrimitive copying,
     // admission, TaskProcessor dispatch and transferred kernel inputs stay real.
-    const nativeUpdate = vi.spyOn(Primitive.prototype, 'update').mockImplementation(function () {
+    const nativeUpdate = vi.spyOn(Primitive.prototype, 'update').mockImplementation(function (this: Primitive) {
       Object.assign(this, {
         _batchTable: {
           destroy: () => undefined,
@@ -495,7 +518,7 @@ describe('detached vector preparation on idle ticks', () => {
       const owner = lines.get(0) as GeometryPrimitive;
       const instances = owner.geometryInstances as GeometryInstance[];
       const geometry = instances[0].geometry;
-      const cachedPositions = geometry.attributes.position.values as Float64Array;
+      const cachedPositions = geometry.attributes.position!.values as Float64Array;
       const positionsBeforeAdmission = new Float64Array(cachedPositions);
       expect(instances[0].id).toMatchObject({
         type: 'line',
@@ -593,7 +616,13 @@ describe('detached vector preparation on idle ticks', () => {
     let residency: TileResidency;
     const state = vectorFixture(result => residency.commit(result));
     const root = new PrimitiveCollection({ destroyPrimitives: false });
-    const scene = new SceneCollections(root, vi.fn(), () => false);
+    const scene = new SceneCollections(root, {
+      requestRender: vi.fn(),
+      isSymbolPlaced: () => false,
+      releaseDrapedCollection: () => {},
+      preparePaint: () => true,
+      releaseVectorCollection: () => {},
+    });
     residency = new TileResidency({
       vector: state.vector,
       symbol: state.symbol as unknown as SymbolTileRenderer,
@@ -602,7 +631,7 @@ describe('detached vector preparation on idle ticks', () => {
       raster: new RasterTileRenderer(),
       publishQueue: state.queue,
       fadeDuration: () => 0,
-      paintFrame: () => ({ zoom: state.style.z, styleRevision: state.style.styleRevision }),
+      paintFrame: () => paintFrame(state.vector, state.style.z, state.style.styleRevision),
     });
     await loadTransferredVectors(state, true, true);
     try {

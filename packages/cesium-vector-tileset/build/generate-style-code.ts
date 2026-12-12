@@ -266,7 +266,7 @@ function specProperties(specKey: string, tag: Pick<SpecProperty, 'layerType'> | 
 }
 
 /** The style-spec type import needed for each spec scalar type used by a property. */
-const nativeTypeImports: Partial<Record<SpecScalarType, string>> = {
+const nativeTypeImports: Partial<Record<SpecValue['type'], string>> = {
   color: 'Color',
   padding: 'Padding',
   numberArray: 'NumberArray',

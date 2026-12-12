@@ -8,7 +8,6 @@ import type { Tile } from '../tile/tile';
 
 import type { OverscaledTileID } from '../tile/tile-id';
 import type { SourceEventType } from '../util/events';
-import type { WorkerDispatcher } from '../worker/dispatcher';
 import type { Source } from './source';
 import { TileBounds } from '../tile/tile-bounds';
 import { isAbortError } from '../util/abort-error';
@@ -39,18 +38,17 @@ export class RasterTileSource extends Evented<SourceEventType> implements Source
 
   bounds?: [number, number, number, number];
   tileBounds?: TileBounds;
-  dispatcher: WorkerDispatcher;
-  style?: Style;
+  readonly style: Style;
   tiles: string[];
 
   _loaded: boolean;
   _options: RasterSourceSpecification | RasterDEMSourceSpecification;
   _tileJSONRequest?: AbortController;
 
-  constructor(id: string, options: RasterSourceSpecification | RasterDEMSourceSpecification, dispatcher: WorkerDispatcher, eventedParent: Evented) {
+  constructor(id: string, options: RasterSourceSpecification | RasterDEMSourceSpecification, style: Style, eventedParent: Evented) {
     super();
     this.id = id;
-    this.dispatcher = dispatcher;
+    this.style = style;
     this.setEventedParent(eventedParent);
 
     this.type = options.type;
@@ -73,7 +71,7 @@ export class RasterTileSource extends Evented<SourceEventType> implements Source
     const tileJSONRequest = new AbortController();
     this._tileJSONRequest = tileJSONRequest;
     try {
-      const tileJSON = await loadTileJson(this._options, this.style?.transformRequest, tileJSONRequest);
+      const tileJSON = await loadTileJson(this._options, this.style.transformRequest, tileJSONRequest);
       if (this._tileJSONRequest !== tileJSONRequest || tileJSONRequest.signal.aborted) {
         return;
       }
@@ -164,14 +162,14 @@ export class RasterTileSource extends Evented<SourceEventType> implements Source
    * @internal
    */
   private async _loadTile(tile: Tile): Promise<void> {
-    const url = tile.tileID.canonical.url(this.tiles, this.style?.pixelRatio ?? 1, this.scheme);
+    const url = tile.tileID.canonical.url(this.tiles, this.style.pixelRatio, this.scheme);
     const abortController = new AbortController();
     tile.abortController = abortController;
     try {
       if (tile.aborted) {
         return;
       }
-      const request = await transformRequest(url, ResourceType.Tile, this.style?.transformRequest);
+      const request = await transformRequest(url, ResourceType.Tile, this.style.transformRequest);
       // Keep passing the controller through even if abortTile() raced with
       // transformRequest(). getImage owns the abort-aware fetch path; a
       // mocked/custom request must still receive the same live controller.
@@ -181,7 +179,7 @@ export class RasterTileSource extends Evented<SourceEventType> implements Source
       const response = await getImage(
         request,
         abortController,
-        this.style?.refreshExpiredTiles ?? false,
+        this.style.refreshExpiredTiles,
       );
       if (tile.abortController === abortController) {
         delete tile.abortController;
@@ -192,7 +190,7 @@ export class RasterTileSource extends Evented<SourceEventType> implements Source
         return;
       }
       if (response?.data) {
-        if ((this.style?.refreshExpiredTiles ?? false) && (response.cacheControl || response.expires)) {
+        if (this.style.refreshExpiredTiles && (response.cacheControl || response.expires)) {
           tile.setExpiryData({ cacheControl: response.cacheControl, expires: response.expires });
         }
         // Published pixels are shared with generations and pending Native

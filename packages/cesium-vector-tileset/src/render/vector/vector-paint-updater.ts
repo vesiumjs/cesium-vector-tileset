@@ -61,14 +61,17 @@ export interface VectorPaintPreparation {
 
 export interface VectorPaintFrame {
   zoom: number;
-  bearing?: number;
+  /** Undefined until the first camera update supplies a bearing. */
+  bearing: number | undefined;
   /** Identifies one StyleEvaluation.evaluate shared by update and upload preparation. */
-  evaluationId?: number;
-  force?: boolean;
-  styleRevision?: number;
-  transitionLayerIds?: ReadonlySet<string>;
-  pixelRatio?: number;
-  lightRevision?: number;
+  evaluationId: number;
+  force: boolean;
+  styleRevision: number;
+  /** Layers with running transitions; undefined forces every layer. */
+  transitionLayerIds: ReadonlySet<string> | undefined;
+  pixelRatio: number;
+  lightRevision: number;
+  /** Absent for synchronous refreshes that must finish in one call. */
   budget?: Budget;
 }
 
@@ -159,7 +162,6 @@ export function createVectorPaintState(seed: VectorPaintSeed): VectorPaintState 
 interface VectorPaintOptions {
   picking: FeaturePicking;
   records: () => Iterable<[string, VectorTileRecord]>;
-  pixelRatio: () => number;
   lighting: () => ExtrusionLighting | undefined;
   dashMaterial?: DashMaterial;
   replace: (
@@ -301,7 +303,7 @@ export class VectorPaintUpdater {
           continue;
         const bucket = record.buckets[collection.layerId];
         if (bucket instanceof CircleBucket) {
-          collection.updatePolicy(bucket, frame.pixelRatio ?? this._options.pixelRatio());
+          collection.updatePolicy(bucket, frame.pixelRatio);
           collection.updateCamera(frame.zoom, frame.bearing);
         }
       }
@@ -322,10 +324,10 @@ export class VectorPaintUpdater {
   update(frame: VectorPaintFrame): VectorCollectionReplacement[] {
     const {
       zoom,
-      force = false,
-      styleRevision = 0,
-      pixelRatio = this._options.pixelRatio(),
-      lightRevision = 0,
+      force,
+      styleRevision,
+      pixelRatio,
+      lightRevision,
       budget,
     } = frame;
     this.needsContinuation = false;
@@ -389,11 +391,11 @@ export class VectorPaintUpdater {
   private _updateRecord(tileId: string, record: VectorTileRecord, frame: VectorPaintFrame, replacements: VectorCollectionReplacement[], budget?: Budget): boolean {
     const {
       zoom,
-      force = false,
-      styleRevision = 0,
+      force,
+      styleRevision,
       transitionLayerIds,
-      pixelRatio = this._options.pixelRatio(),
-      lightRevision = 0,
+      pixelRatio,
+      lightRevision,
     } = frame;
     if (record.paint.frozen) {
       return true;
@@ -418,7 +420,7 @@ export class VectorPaintUpdater {
     // (setLight, light transitions).
     const lightChanged = record.paint.lastLightRevision !== lightRevision;
     const inputsChanged = styleChanged || zoomChanged || paintChanged || pixelRatioChanged || lightChanged;
-    const alreadyEvaluated = frame.evaluationId !== undefined && record.paint.lastEvaluationId === frame.evaluationId;
+    const alreadyEvaluated = record.paint.lastEvaluationId === frame.evaluationId;
     const forceRecord = force
       && !(alreadyEvaluated && !inputsChanged)
       && (!transitionLayerIds || record.layerIds.some(layerId => transitionLayerIds.has(layerId)));

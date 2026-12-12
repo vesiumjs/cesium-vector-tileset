@@ -28,8 +28,10 @@ import { GlyphSource } from '../assets/glyph-source';
 import { StyleImages } from '../assets/style-images';
 import { GeoJSONSource } from '../source/geojson-source';
 import { TilePyramid } from '../tile/tile-pyramid';
+import { isAbortError } from '../util/abort-error';
 import { getReferrer } from '../util/ajax';
 import { browser } from '../util/browser';
+import { ensureError } from '../util/errors';
 import { ErrorEvent, Evented } from '../util/evented';
 import { SourceDataEvent, StyleDataEvent, StyleLoadEvent } from '../util/events';
 import { clone, deepEqual, filterObject } from '../util/objects';
@@ -196,6 +198,23 @@ export class Style extends Evented<StyleEventType> {
   /** Revision for style mutations, excluding a camera-only zoom change. */
   styleRevision = 0;
 
+  /**
+   * Worker failures reach Style twice: through the dispatcher's failure
+   * callback and as the rejection of every pending broadcast on that channel.
+   * Report each error object once; aborts only mean the style was removed.
+   */
+  private readonly _reportedWorkerErrors = new WeakSet<Error>();
+
+  private readonly _reportWorkerError = (reason: unknown): void => {
+    if (isAbortError(reason))
+      return;
+    const error = ensureError(reason);
+    if (this._reportedWorkerErrors.has(error))
+      return;
+    this._reportedWorkerErrors.add(error);
+    this.fire(new ErrorEvent(error));
+  };
+
   private readonly _sourceParseStates = new Map<string, PendingSourceParseState>();
 
   private readonly _pendingSourceParses = new Map<string, PendingSourceParseState>();
@@ -280,16 +299,16 @@ export class Style extends Evented<StyleEventType> {
     super();
 
     this.transformRequest = transformRequest;
-    this.dispatcher = new WorkerDispatcher(getSharedWorkerPool(), `style-${styleIdCounter++}`, error => this.fire(new ErrorEvent(error)));
+    this.dispatcher = new WorkerDispatcher(getSharedWorkerPool(), `style-${styleIdCounter++}`, this._reportWorkerError);
     void this.dispatcher.registerMessageHandler(MessageType.getGlyphs, (mapId, params) => {
       return this.getGlyphs(mapId, params);
-    }).catch(() => {});
+    }).catch(this._reportWorkerError);
     void this.dispatcher.registerMessageHandler(MessageType.getImages, (mapId, params) => {
       return this.getImages(mapId, params);
-    }).catch(() => {});
+    }).catch(this._reportWorkerError);
     void this.dispatcher.registerMessageHandler(MessageType.getDashes, (mapId, params) => {
       return this.getDashes(mapId, params);
-    }).catch(() => {});
+    }).catch(this._reportWorkerError);
     this.images = new StyleImages();
     this.images.setEventedParent(this);
     if (options.pixelRatio !== undefined && options.pixelRatio > 0) {
@@ -304,7 +323,7 @@ export class Style extends Evented<StyleEventType> {
 
     const referrer = getReferrer();
     if (referrer !== undefined)
-      void this.dispatcher.broadcast(MessageType.setReferrer, referrer).catch(() => {});
+      void this.dispatcher.broadcast(MessageType.setReferrer, referrer).catch(this._reportWorkerError);
 
     this.on('data', (event) => {
       if (event.dataType !== 'source' || event.sourceDataType !== 'metadata') {
@@ -420,7 +439,7 @@ export class Style extends Evented<StyleEventType> {
     }
 
     // Send the full snapshot: transfer serialization omits undefined patch values.
-    void this.dispatcher.broadcast(MessageType.updateGlobalState, this._globalState).catch(() => {});
+    void this.dispatcher.broadcast(MessageType.updateGlobalState, this._globalState).catch(this._reportWorkerError);
 
     for (const id in this.tilePyramids) {
       if (sourceIdsToReload.has(id)) {
@@ -438,7 +457,13 @@ export class Style extends Evented<StyleEventType> {
       delete this._frameRequest;
       options.validate = options.validate !== false;
       this._load(json, options);
-    }).catch(() => {}); // ignore abort
+    }).catch((error: unknown) => {
+      // Superseded or removed loads abort the frame wait. Anything else came
+      // from _load (source/layer construction) and must reach `error`
+      // listeners, or the tileset ready promise never settles.
+      if (!isAbortError(error))
+        this.fire(new ErrorEvent(ensureError(error)));
+    });
   }
 
   /**
@@ -490,7 +515,7 @@ export class Style extends Evented<StyleEventType> {
 
     // Broadcast layers to workers first, so that expensive style processing (createStyleLayer)
     // can happen in parallel on both main and worker threads.
-    void this.dispatcher.broadcast(MessageType.setLayers, dereferencedLayers).catch(() => {});
+    void this.dispatcher.broadcast(MessageType.setLayers, dereferencedLayers).catch(this._reportWorkerError);
 
     this._order = dereferencedLayers.map(layer => layer.id);
     this._layers = Object.create(null);
@@ -589,7 +614,7 @@ export class Style extends Evented<StyleEventType> {
         this._changed = true;
       }
 
-      void this.dispatcher.broadcast(MessageType.setImages, this._availableImages).catch(() => {});
+      void this.dispatcher.broadcast(MessageType.setImages, this._availableImages).catch(this._reportWorkerError);
       this.fire(new StyleDataEvent('data'));
 
       if (completion) {
@@ -771,7 +796,7 @@ export class Style extends Evented<StyleEventType> {
     }
     if (changed) {
       if (this._imagesListDirty) {
-        void this.dispatcher.broadcast(MessageType.setImages, this._availableImages).catch(() => {});
+        void this.dispatcher.broadcast(MessageType.setImages, this._availableImages).catch(this._reportWorkerError);
         this._imagesListDirty = false;
       }
 
@@ -1202,8 +1227,7 @@ export class Style extends Evented<StyleEventType> {
       : validateStyle.source;
     if (shouldValidate && this._validate(sourceValidator, `sources.${id}`, source, null, options))
       return;
-    const tilePyramid = this.tilePyramids[id] = new TilePyramid(id, source, this.dispatcher);
-    tilePyramid.style = this;
+    const tilePyramid = this.tilePyramids[id] = new TilePyramid(id, source, this);
     tilePyramid.setEventedParent(this, () => ({
       isSourceLoaded: tilePyramid.loaded(),
       source: tilePyramid.serialize(),

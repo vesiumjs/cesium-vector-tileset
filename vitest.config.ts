@@ -14,6 +14,7 @@ export default defineConfig({
     },
     setupFiles: [
       'vitest-webgl-canvas-mock',
+      'packages/cesium-vector-tileset/src/__test__/worker-stub.ts',
     ],
     include: [
       'packages/cesium-vector-tileset/src/**/__test__/*.test.ts',

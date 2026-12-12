@@ -1,4 +1,4 @@
-import type { RetainedSurface } from '../../scene/scene-collections';
+import type { RetainedSurface, SceneCollectionsOptions } from '../../scene/scene-collections';
 import type { TilePublishResult } from '../../scene/tile-publish-queue';
 import { PrimitiveCollection, SceneMode, TextureMagnificationFilter, TextureMinificationFilter } from 'cesium';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -12,6 +12,15 @@ import { SceneCollections } from '../../scene/scene-collections';
 import { TileGeneration } from '../../scene/tile-generation';
 import { RasterCoverage } from '../raster-coverage';
 import { destroyRasterResources, RasterTileRenderer } from '../raster-renderer';
+
+// Raster handoff never reaches the vector or symbol callbacks.
+const RASTER_ONLY_SCENE: SceneCollectionsOptions = {
+  requestRender: () => {},
+  isSymbolPlaced: () => true,
+  releaseDrapedCollection: () => {},
+  preparePaint: () => true,
+  releaseVectorCollection: () => {},
+};
 
 const textures = vi.hoisted(() => ({ uploads: [] as Array<{ source: object; texture: { isDestroyed: () => boolean }; destroy: ReturnType<typeof vi.fn> }> }));
 
@@ -356,7 +365,7 @@ describe('raster resource ownership', () => {
   it('migrates every pending tile to a rebuilt shared successor before uploads resume', () => {
     const { layer, renderer, image, tileID } = fixture();
     const root = new PrimitiveCollection({ destroyPrimitives: false });
-    const scene = new SceneCollections(root, () => {}, () => true);
+    const scene = new SceneCollections(root, RASTER_ONLY_SCENE);
     root.add(renderer.collections.get(layer.id)!);
     try {
       destroyRasterResources(renderer.addTile('first', tileID, image, [layer], layer, true));
@@ -425,9 +434,12 @@ describe('raster resource ownership', () => {
     const { layer, renderer, image, tileID } = fixture();
     const overlay = new RasterStyleLayer({ id: 'overlay', type: 'raster', source: 'source' }, {});
     overlay.recalculate(new EvaluationParameters(12), []);
-    renderer.setLayers([layer, overlay], layer);
+    renderer.setLayers([layer, overlay], new Map([
+      [layer.id, 0],
+      [overlay.id, 1],
+    ]));
     const root = new PrimitiveCollection({ destroyPrimitives: false });
-    const scene = new SceneCollections(root, () => {}, () => true);
+    const scene = new SceneCollections(root, RASTER_ONLY_SCENE);
     for (const parent of renderer.collections.values())
       root.add(parent);
     try {
@@ -465,7 +477,7 @@ describe('raster resource ownership', () => {
   it('releases only a cancelled tile and cleans up the last shared owner at scene teardown', () => {
     const { layer, renderer, image, tileID } = fixture();
     const root = new PrimitiveCollection({ destroyPrimitives: false });
-    const scene = new SceneCollections(root, () => {}, () => true);
+    const scene = new SceneCollections(root, RASTER_ONLY_SCENE);
     root.add(renderer.collections.get(layer.id)!);
     let cancelled: PrimitiveCollection | undefined;
     try {
@@ -539,7 +551,7 @@ describe('raster resource ownership', () => {
   it('hands shared animated tiles to the scene independently and destroys their owner after the last handoff', () => {
     const { layer, renderer, image, tileID } = fixture();
     const root = new PrimitiveCollection({ destroyPrimitives: false });
-    const scene = new SceneCollections(root, () => {}, () => true);
+    const scene = new SceneCollections(root, RASTER_ONLY_SCENE);
     root.add(renderer.collections.get(layer.id)!);
     try {
       destroyRasterResources(renderer.addTile('first', tileID, image, [layer], layer, true));

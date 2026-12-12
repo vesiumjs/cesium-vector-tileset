@@ -1,5 +1,6 @@
 import type { SourceSpecification } from '@maplibre/maplibre-gl-style-spec';
 
+import type { Tile } from '../tile/tile';
 import type { OverscaledTileID } from '../tile/tile-id';
 import type { ErrorEvent } from './evented';
 import { Event } from './evented';
@@ -103,7 +104,7 @@ export class SourceDataEvent extends Event {
    * The tile being loaded or changed, if the event has a `dataType` of `source` and
    * the event is related to loading of a tile.
    */
-  declare tile: any;
+  declare tile?: Tile;
   /**
    * The tile ID of the tile being loaded or changed, if the event is related to loading of a tile.
    */
