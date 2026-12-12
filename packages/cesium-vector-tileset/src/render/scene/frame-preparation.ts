@@ -2,10 +2,10 @@ import type { PrimitiveCollection } from 'cesium';
 import type { Style } from '../../style/style';
 import type { SymbolTileRenderer } from '../symbol/symbol-renderer';
 import type { VectorTileRenderer } from '../vector/vector-tile-renderer';
-import type { FrameBudget } from './frame-budget';
+import type { Budget, FrameBudget } from './frame-budget';
 import type { CoveringCache, RenderFrameState } from './render-frame';
 import type { SceneCollections } from './scene-collections';
-import type { SceneFrameBudgetLease, SceneFrameWork } from './scene-frame-budget';
+import type { RunnableStages, SceneFrameBudgetLease, SceneFrameWork, Stage } from './scene-frame-budget';
 import type { SceneRenderWake } from './scene-render-wake';
 import type { TilePublishQueue } from './tile-publish-queue';
 import { GeographicProjection, SceneMode, WebMercatorProjection } from 'cesium';
@@ -22,6 +22,19 @@ export interface AdmittedFrame {
   budget: FrameBudget;
   requestGeneration: number;
   successfulUpdate: boolean;
+}
+
+/**
+ * One participant's deferred stages for a physical tick. Eligibility is fixed
+ * when the stages are bound, so every continuation in that tick competes over
+ * the same set.
+ * @internal
+ */
+export interface FrameStages {
+  /** The tile or placement budget, or a continuation once it is spent; `undefined` when neither applies. */
+  continuation: (stage: Stage) => Budget | undefined;
+  /** Run a stage under its budget or continuation, charging its time to the tick. */
+  run: <T>(stage: Stage, operation: (budget: Budget) => T) => T;
 }
 
 /**
@@ -146,25 +159,15 @@ export class FramePreparation {
     }
     const cpuUpload = this.collections.hasRunnablePreparations;
     const resources = this.collections.hasRunnableResourceUploads;
-    const upload = cpuUpload || resources;
     const builds = this.publishQueue.inspectBuilds();
-    if (!upload && !builds.runnable && !builds.renderNeeded)
+    if (!cpuUpload && !resources && !builds.runnable && !builds.renderNeeded)
       return;
-    // Prepared resources are immutable; changed paint inputs only gate CPU work.
-    const cpuAllowed = this.style.isSettled()
-      && this.vector.pixelRatio === pixelRatioCompensation(frameState);
-    if (!cpuAllowed) {
-      this.wake.request();
-    }
+    const cpuAllowed = this._cpuAllowed(frameState);
+    const upload = (cpuAllowed && cpuUpload) || resources;
     const frameWork = this.bind(frameState.camera._scene).frame(frameState.frameNumber, frameState.newFrame === false);
-    const runnable = {
-      upload: (cpuAllowed && cpuUpload) || resources,
-      build: cpuAllowed && builds.runnable,
-      paint: this.vector.needsPaintUpdate,
-      placement: this.symbol.hasRunnableWork,
-    };
-    if (runnable.upload) {
-      const budget = frameWork.continuation('upload', runnable, this.continuationMs) ?? frameWork.tileBudget;
+    const stages = this._stages(frameWork, upload, cpuAllowed && builds.runnable);
+    if (upload) {
+      const budget = stages.continuation('upload') ?? frameWork.tileBudget;
       const minimum = budget !== frameWork.tileBudget;
       const cpuProgress = cpuAllowed
         ? this.collections.advancePreparations(frameState, budget, operation => frameWork.measure(operation), minimum)
@@ -174,7 +177,7 @@ export class FramePreparation {
         this.wake.request();
     }
     if (cpuAllowed && builds.runnable && !this.wake.requested) {
-      const budget = frameWork.continuation('build', runnable, this.continuationMs) ?? frameWork.tileBudget;
+      const budget = stages.continuation('build') ?? frameWork.tileBudget;
       const progress = frameWork.measure(() => this.publishQueue.advanceBuilds(budget));
       if (progress.renderNeeded)
         this.wake.request();
@@ -195,11 +198,7 @@ export class FramePreparation {
     const frameWork = this.bind(scene).frame(frameState.frameNumber);
     if (tileWork.budget !== frameWork.tileBudget)
       return;
-    const cpuAllowed = this.style.isSettled()
-      && this.vector.pixelRatio === pixelRatioCompensation(frameState);
-    if (!cpuAllowed) {
-      this.wake.request();
-    }
+    const cpuAllowed = this._cpuAllowed(frameState);
     const prepared = frameWork.prepareAfterPasses((budget) => {
       const upload = (cpuAllowed && this.collections.hasRunnablePreparations) || this.collections.hasRunnableResourceUploads;
       const builds = this.publishQueue.inspectBuilds();
@@ -219,19 +218,44 @@ export class FramePreparation {
     });
     if (!prepared && this.collections.hasRunnableResourceUploads) {
       // Reuse the physical tick's single overload token after all Native draws.
-      const runnable = {
-        upload: true,
-        build: cpuAllowed && this.publishQueue.size > 0,
-        paint: this.vector.needsPaintUpdate,
-        placement: this.symbol.hasRunnableWork,
-      };
-      const budget = frameWork.continuation('upload', runnable, this.continuationMs);
+      const budget = this._stages(frameWork, true, cpuAllowed && this.publishQueue.size > 0).continuation('upload');
       if (budget && budget !== frameWork.tileBudget) {
         const progress = this.collections.advanceResourceUploads(frameState, budget, frameWork.tileBudget, operation => frameWork.measure(operation), true);
         if (progress.renderNeeded)
           this.wake.request();
       }
     }
+  }
+
+  /**
+   * The stages a primitive update may continue: committed uploads and any
+   * queued publication. The caller supplies its single first-update scan.
+   */
+  updateStages(frameWork: SceneFrameWork, firstUpdates: boolean): FrameStages {
+    return this._stages(frameWork, firstUpdates || this.collections.hasRunnableResourceUploads, this.publishQueue.size > 0);
+  }
+
+  /** Paint and placement are eligible alike in every entry; upload and build depend on the entry's admission. */
+  private _stages(frameWork: SceneFrameWork, upload: boolean, build: boolean): FrameStages {
+    const runnable = {
+      upload,
+      build,
+      paint: this.vector.needsPaintUpdate,
+      placement: this.symbol.hasRunnableWork,
+    } satisfies RunnableStages;
+    return {
+      continuation: stage => frameWork.continuation(stage, runnable, this.continuationMs),
+      run: (stage, operation) => frameWork.run(stage, runnable, operation, this.continuationMs),
+    };
+  }
+
+  /** Prepared resources are immutable; changed paint inputs only gate CPU work, and wait for the next render. */
+  private _cpuAllowed(frameState: RenderFrameState): boolean {
+    const allowed = this.style.isSettled()
+      && this.vector.pixelRatio === pixelRatioCompensation(frameState);
+    if (!allowed)
+      this.wake.request();
+    return allowed;
   }
 
   bind(scene: RenderFrameState['camera']['_scene']): SceneFrameBudgetLease {

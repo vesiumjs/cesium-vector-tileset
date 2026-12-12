@@ -796,20 +796,15 @@ export class TilesetRenderer {
     // Native first-update queue. New commits request the following frame.
     this._memoryBudgetDirty ||= this.collections.pendingFirstUpdateCount > 0;
     const renderUpload = this.collections.hasRunnableFirstUpdates;
-    const runnable = {
-      upload: renderUpload || this.collections.hasRunnableResourceUploads,
-      build: this.publishQueue.size > 0,
-      paint: this.vector.needsPaintUpdate,
-      placement: this.symbol.hasRunnableWork,
-    };
+    const stages = this.preparation.updateStages(frameWork, renderUpload);
     const uploadBudget = renderUpload
-      ? frameWork.continuation('upload', runnable, this.preparation.continuationMs) ?? frameBudget
+      ? stages.continuation('upload') ?? frameBudget
       : frameBudget;
     const pumped = this.collections.pumpFirstUpdates(frameState, uploadBudget, operation => frameWork.measure(operation), uploadBudget !== frameBudget, frameWork.tileBudget);
     // Select the current camera's tiles before spending the publish budget.
     // A quick pan can invalidate jobs queued by the preceding frame; drain()
     // must see the updated TilePyramid renderable set before building them.
-    const buildBudget = frameWork.continuation('build', runnable, this.preparation.continuationMs) ?? frameBudget;
+    const buildBudget = stages.continuation('build') ?? frameBudget;
     if (this.publishQueue.size > 0 && frameWork.measure(() => this.publishQueue.drain(
       buildBudget,
       MAX_TILE_COMMITS,
@@ -836,8 +831,8 @@ export class TilesetRenderer {
       lightRevision: evaluatedStyle.lightRevision,
       budget: frameBudget,
     };
-    const collectionReplacements = frameWork.run('paint', runnable, budget =>
-      this.vector.updatePaint({ ...paintFrame, budget }), this.preparation.continuationMs);
+    const collectionReplacements = stages.run('paint', budget =>
+      this.vector.updatePaint({ ...paintFrame, budget }));
     if (this.vector.needsPaintUpdate) {
       // Resume the records left by the frame paint budget.
       this.wake.request();
@@ -877,7 +872,7 @@ export class TilesetRenderer {
       this.style.getLayer(this.style.getLayerOrder()[0])?.getCrossfadeParameters(),
     );
     this._memoryBudgetDirty = this.placement.tickFades() || this._memoryBudgetDirty;
-    this.placement.update(frameState, frameWork, runnable, this.evaluation.zoom, this.preparation.continuationMs);
+    this.placement.update(frameState, stages, this.evaluation.zoom);
     // Publishing can add several renderer records after the renderable IDs
     // have already stabilized. Sync after all tracks' mutations, while a
     // settled frame still pays only the O(1) dirty check.
