@@ -194,7 +194,7 @@ function unsupportedPaintProperty(name: string, value: unknown, key: string): Va
  * @param errors - what validation turned up, if anything
  * @returns whether validation failed, i.e. whether the caller should give up on the value
  */
-export function emitValidationErrors(emitter: Evented, errors: readonly ValidationError[]): boolean {
+function emitValidationErrors(emitter: Evented, errors: readonly ValidationError[]): boolean {
   let hasErrors = false;
   for (const error of errors) {
     if (error.severity === 'warning') {

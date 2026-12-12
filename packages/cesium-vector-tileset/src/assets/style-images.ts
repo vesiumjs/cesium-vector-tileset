@@ -115,9 +115,6 @@ export class StyleImages extends Evented {
     }
   }
 
-  /**
-   * @internal
-   */
   private _validate(id: string, image: StyleImage): boolean {
     let valid = true;
     const data = hasImageData(image)
@@ -142,9 +139,6 @@ export class StyleImages extends Evented {
     return valid;
   }
 
-  /**
-   * @internal
-   */
   private _validateStretch(stretch?: Array<[number, number]>, size?: number): boolean {
     if (!stretch)
       return true;
@@ -159,9 +153,6 @@ export class StyleImages extends Evented {
     return true;
   }
 
-  /**
-   * @internal
-   */
   private _validateContent(image: StyleImage, content?: [number, number, number, number]): boolean {
     if (!content)
       return true;
@@ -249,9 +240,6 @@ export class StyleImages extends Evented {
     });
   }
 
-  /**
-   * @internal
-   */
   private async _getImagesForIds(ids: string[]): Promise<GetImagesResponse> {
     const unresolvedIds = new Set(ids.filter(id => !this.getImage(id)));
     const resolver = this.missingImageResolver;

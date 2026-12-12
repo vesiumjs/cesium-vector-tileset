@@ -19,7 +19,7 @@ import { ResourceType, transformRequest } from '../util/request';
 import { MessageType } from '../worker/messages';
 import { loadTileJson } from './load-tilejson';
 
-export type VectorTileSourceOptions = VectorSourceSpecification & {
+type VectorTileSourceOptions = VectorSourceSpecification & {
   collectResourceTiming?: boolean;
   tileSize?: number;
 };
@@ -197,9 +197,6 @@ export class VectorTileSource extends Evented<SourceEventType> implements Source
     return request.promise;
   }
 
-  /**
-   * @internal
-   */
   private async _loadTile(tile: Tile, request: VectorTileLoadRequest): Promise<LoadTileResult | void> {
     while (!this._removed && !tile.aborted && !request.controller.signal.aborted) {
       const version = request.version;
@@ -285,7 +282,6 @@ export class VectorTileSource extends Evented<SourceEventType> implements Source
   /**
    * When the requested tile has a higher canonical Z than source maxzoom, pass overzoom parameters so worker can load the
    * deepest tile at source max zoom to generate sub tiles using geojsonvt for highest performance on vector overscaling
-   * @internal
    */
   private async _getOverzoomParameters(tile: Tile): Promise<OverzoomParameters | undefined> {
     if (tile.tileID.canonical.z <= this.maxzoom) {
@@ -303,9 +299,6 @@ export class VectorTileSource extends Evented<SourceEventType> implements Source
     };
   }
 
-  /**
-   * @internal
-   */
   private _afterTileLoadWorkerResponse(tile: Tile, data: WorkerTileResult) {
     if (data?.resourceTiming) {
       tile.resourceTiming = data.resourceTiming;

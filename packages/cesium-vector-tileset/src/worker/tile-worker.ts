@@ -11,13 +11,11 @@ import type { RemoveSourceParams, UpdateLayersParameters } from './messages';
 import type { TileWorkerScope } from './scope';
 import type { WorkerEndpoint, WorkerMessageSender } from './worker-channel';
 import { GeoJSONWorkerSource } from '../source/geojson-worker-source';
-import { addProtocol, removeProtocol } from '../source/protocol-crud';
 import { VectorTileWorkerSource } from '../source/vector-tile-worker-source';
 
 import { StyleLayerIndex } from '../style/style-layer-index';
 import { CanonicalTileID, OverscaledTileID } from '../tile/tile-id';
 import { throwIfAborted } from '../util/abort-error';
-import { makeRequest } from '../util/ajax';
 import {
   MessageType,
 
@@ -26,7 +24,7 @@ import { WorkerChannel } from './worker-channel';
 import { workerWorld } from './worker-world';
 
 /**
- * Handles tile sources, style updates and protocol requests inside the worker.
+ * Handles tile sources and style updates inside the worker.
  */
 export class TileWorker {
   self: TileWorkerScope & WorkerEndpoint;
@@ -66,11 +64,6 @@ export class TileWorker {
     this.workerSources = Object.create(null);
 
     this.globalStates = new Map<string | number, Record<string, any>>();
-
-    this.self.addProtocol = addProtocol;
-    this.self.removeProtocol = removeProtocol;
-
-    this.self.makeRequest = makeRequest;
 
     this.channel.registerMessageHandler(MessageType.loadData, (mapId, params: LoadGeoJSONParameters) => {
       return (this._getWorkerSource(mapId, params.type, params.source) as GeoJSONWorkerSource).loadData(params);
@@ -151,9 +144,6 @@ export class TileWorker {
     });
   }
 
-  /**
-   * @internal
-   */
   private _getGlobalState(mapId: string | number): Record<string, any> {
     let state = this.globalStates.get(mapId);
     if (!state) {
@@ -163,9 +153,6 @@ export class TileWorker {
     return state;
   }
 
-  /**
-   * @internal
-   */
   private async _setImages(mapId: string | number, images: string[]): Promise<void> {
     this.availableImages[mapId] = images;
     for (const workerSource in this.workerSources[mapId]) {
@@ -180,9 +167,6 @@ export class TileWorker {
    * @internal
    */
 
-  /**
-   * @internal
-   */
   private _getAvailableImages(mapId: string | number) {
     let availableImages = this.availableImages[mapId];
 
@@ -191,9 +175,6 @@ export class TileWorker {
     return availableImages;
   }
 
-  /**
-   * @internal
-   */
   private async _loadSourceTile(
     mapId: string | number,
     params: WorkerTileParameters,
@@ -217,9 +198,6 @@ export class TileWorker {
     return result;
   }
 
-  /**
-   * @internal
-   */
   private _getLayerIndex(mapId: string | number) {
     let layerIndexes = this.layerIndexes[mapId];
     layerIndexes ||= this.layerIndexes[mapId] = new StyleLayerIndex();
@@ -232,7 +210,6 @@ export class TileWorker {
    * @param sourceType - the source type - 'vector' for example
    * @param sourceName - the source name - 'osm' for example
    * @returns a new instance or a cached one
-   * @internal
    */
   private _getWorkerSource(mapId: string | number, sourceType: string, sourceName: string): WorkerSource {
     this.workerSources[mapId] ||= Object.create(null);

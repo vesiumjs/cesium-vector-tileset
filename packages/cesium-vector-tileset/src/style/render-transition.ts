@@ -1,6 +1,6 @@
 import type { StyleLayer } from './style-layer';
 
-export interface TransitionSource {
+interface TransitionSource {
   hasTransition: () => boolean;
 }
 

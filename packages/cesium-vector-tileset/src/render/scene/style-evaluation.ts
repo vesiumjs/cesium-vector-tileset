@@ -8,12 +8,12 @@ import { samePaintZoom } from '../../style/render-transition';
 
 let nextEvaluationId = 0;
 
-export interface VisibilityChange {
+interface VisibilityChange {
   flipped: Set<string>;
   newlyVisible: Set<string>;
 }
 
-export interface EvaluatedStyle {
+interface EvaluatedStyle {
   evaluationId: number;
   transitions: RenderTransitionFlags;
   visibility?: VisibilityChange;

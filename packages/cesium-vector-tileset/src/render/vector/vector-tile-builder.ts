@@ -104,7 +104,7 @@ export interface StandardRenderEntries {
   polygons: StandardPolygonEntry[];
 }
 
-export interface StandardPolygonEntry {
+interface StandardPolygonEntry {
   primitive: GeometryPrimitive;
   /** Geometry instance id; see {@link FeaturePicking.instanceId}. */
   id: object;
@@ -114,7 +114,7 @@ export interface StandardPolygonEntry {
   show: boolean;
 }
 
-export interface VectorBuildContext {
+interface VectorBuildContext {
   pixelRatio: number;
   heightReference: HeightReference;
   lighting?: ExtrusionLighting;
@@ -466,7 +466,7 @@ function* appendExtrusions(
     const instances: GeometryInstance[] = [];
     // Cesium owns projection and morphing. Retain globe topology even when
     // the first upload happens in a planar mode.
-    for (const primitive of iterateExtrusionBucketPrimitives(bucket, tileID, layerId, SceneMode.SCENE3D, zoom, lighting, 'solid')) {
+    for (const primitive of iterateExtrusionBucketPrimitives(bucket, tileID, layerId, SceneMode.SCENE3D, zoom, 'solid')) {
       if (!primitive) {
         yield;
         continue;

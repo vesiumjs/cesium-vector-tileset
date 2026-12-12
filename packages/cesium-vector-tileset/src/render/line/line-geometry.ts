@@ -116,7 +116,7 @@ export function createLineGeometry(
 }
 
 /** One compiler shared by synchronous callers and budgeted publication. */
-export function* compileLineGeometry(
+function* compileLineGeometry(
   positions: Float64Array,
   options: LineGeometryOptions,
   planar = false,

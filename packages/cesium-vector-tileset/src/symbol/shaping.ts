@@ -30,7 +30,7 @@ export type WritingModeValue = (typeof WritingMode)[keyof typeof WritingMode];
 const SHAPING_DEFAULT_OFFSET = -17;
 
 // The position of a glyph relative to the text's anchor point.
-export interface PositionedGlyph {
+interface PositionedGlyph {
   glyph: string;
   imageName: string | null;
   x: number;
@@ -43,7 +43,7 @@ export interface PositionedGlyph {
   rect: Rect | null;
 }
 
-export interface PositionedLine {
+interface PositionedLine {
   positionedGlyphs: PositionedGlyph[];
   lineOffset: number;
 }
@@ -82,7 +82,7 @@ function isEmpty(positionedLines: PositionedLine[]) {
   return true;
 }
 
-export type SymbolAnchor = 'center' | 'left' | 'right' | 'top' | 'bottom' | 'top-left' | 'top-right' | 'bottom-left' | 'bottom-right';
+type SymbolAnchor = 'center' | 'left' | 'right' | 'top' | 'bottom' | 'top-left' | 'top-right' | 'bottom-left' | 'bottom-right';
 export type TextJustify = 'left' | 'center' | 'right';
 
 function shapeText(

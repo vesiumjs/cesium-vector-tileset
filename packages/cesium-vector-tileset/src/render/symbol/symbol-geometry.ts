@@ -113,7 +113,7 @@ export interface SymbolInstance {
 }
 
 /** Worker line and glyph offsets retained for the per-frame projection pass. */
-export interface LineLabelView {
+interface LineLabelView {
   anchorECEF: { x: number; y: number; z: number };
   /** ECEF points of the worker line, three doubles per point. */
   pathECEF: Float64Array;
@@ -237,7 +237,7 @@ interface LineGlyphPlacement {
  * A caller supplies label-plane projection only when its vertices must be
  * projected lazily; a map-plane walk reads the cached worker coordinates.
  */
-export interface LineGlyphOptions {
+interface LineGlyphOptions {
   flip: boolean;
   lineOffsetY: number;
   rotateToLine: boolean;
@@ -928,7 +928,7 @@ function emitLinePlacement(
 }
 
 /** Retain the worker path and glyph offsets for camera-space placement. */
-export function lineLabelView(
+function lineLabelView(
   tileID: TileID,
   range: LinePlacedRange,
   line: LineDataView,

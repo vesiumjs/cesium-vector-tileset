@@ -79,7 +79,7 @@ export interface StructArrayLayout {
 /**
  * An array that can be deserialized
  */
-export interface SerializedStructArray {
+interface SerializedStructArray {
   length: number;
   arrayBuffer: ArrayBuffer;
 }

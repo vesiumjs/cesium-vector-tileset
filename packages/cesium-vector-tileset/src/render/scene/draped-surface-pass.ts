@@ -171,7 +171,7 @@ interface Run {
   frame?: RenderFrameState;
   sourceOrder: BufferPolygonCollection[];
 }
-export interface DrapedSurfacePaint {
+interface DrapedSurfacePaint {
   layerOrder: ReadonlyMap<string, number>;
   retainedStyle?: RetainedSourceStyle;
   tileRanks: ReadonlyMap<string, number>;

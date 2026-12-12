@@ -18,7 +18,7 @@ import { restoreProjectedGeometry, serializeProjectedGeometry } from './projecte
 import { SegmentVector } from './segment';
 
 /** Geometry span owned by a source feature; independent of its dense paint slot. */
-export interface FeatureGeometryRange {
+interface FeatureGeometryRange {
   featureIndex: number;
   start: number;
   end: number;
@@ -130,7 +130,7 @@ export class FillExtrusionBucket implements Bucket {
   }
 }
 
-export interface LineJoinCap {
+interface LineJoinCap {
   join: string;
   cap: string;
   miterLimit: number;

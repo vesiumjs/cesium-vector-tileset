@@ -342,9 +342,6 @@ export class LineFamilyChunk {
     this._featureInstances?.clear();
   }
 
-  /**
-   * @internal
-   */
   private _initialize(frame: LineFrame): void {
     const base = this.primitive._batchTable;
     if (!base || !frame.context) {
@@ -415,9 +412,6 @@ export class LineFamilyChunk {
     return attributes;
   }
 
-  /**
-   * @internal
-   */
   private _instancePaint(paint: LayerPaint): ReadonlyMap<number, LineFeatureStyle> {
     if (paint.heldInstances) {
       return new Map([...paint.heldInstances].map(([index, evaluate]) => [
@@ -433,9 +427,6 @@ export class LineFamilyChunk {
     return styles;
   }
 
-  /**
-   * @internal
-   */
   private _writePaint(paint: LayerPaint, committed?: ReadonlyMap<number, LineFeatureStyle>): void {
     const table = paint.table!;
     const layer = paint.layer;
@@ -480,9 +471,6 @@ export class LineFamilyChunk {
       paint.committedPaint = freezeLineFeaturePaint(layer.bucket, layer.layerId, this._featureIndices);
   }
 
-  /**
-   * @internal
-   */
   private _writeUniform(paint: LayerPaint): void {
     paint.uniforms.metersPerPixel = lineGroundScale(this._zoom);
     if (paint.layer.paintMode !== 'uniform')

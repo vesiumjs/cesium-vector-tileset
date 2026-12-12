@@ -98,7 +98,7 @@ export function copyPlacementView(view: PlacementView): PlacementView {
 const evaluatedSizes = new WeakMap<SymbolPrimitiveGeometry, { zoom: number; value: EvaluatedZoomSize }>();
 
 /** One zoom evaluation per geometry/view, shared by line projection and collision. */
-export function evaluateSymbolSize(geometry: SymbolPrimitiveGeometry, vertex: number, zoom: number): number {
+function evaluateSymbolSize(geometry: SymbolPrimitiveGeometry, vertex: number, zoom: number): number {
   let evaluated = evaluatedSizes.get(geometry);
   if (!evaluated || evaluated.zoom !== zoom) {
     evaluated = {
@@ -272,7 +272,7 @@ function boxCells(box: Box): Box | undefined {
  * step, so glyph-east lands on the line direction without mirroring.
  * Exported for unit tests.
  */
-export function rotateOffsetYDown(ox: number, oy: number, angle: number): { x: number; y: number } {
+function rotateOffsetYDown(ox: number, oy: number, angle: number): { x: number; y: number } {
   const cos = Math.cos(angle);
   const sin = Math.sin(angle);
   return { x: ox * cos - oy * sin, y: ox * sin + oy * cos };
@@ -550,9 +550,6 @@ export class SymbolTilePlacement {
     return this._cursor - start;
   }
 
-  /**
-   * @internal
-   */
   private _placePair(pair: SymbolTileGeometry['pairs'][number], projections: SymbolProjectionContext): void {
     const text = pair.text === -1
       ? undefined

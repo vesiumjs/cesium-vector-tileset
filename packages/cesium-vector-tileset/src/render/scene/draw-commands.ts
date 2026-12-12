@@ -215,9 +215,6 @@ export class DrawCommands {
   private readonly _lineVisibility = new LineVisibility();
 
   private _lineMercatorProjection = 0;
-  /**
-   * @internal
-   */
   private readonly _lineProjectionUniform = () => this._lineMercatorProjection;
 
   private readonly _records = new WeakMap<object, DrawCommandEntry>();

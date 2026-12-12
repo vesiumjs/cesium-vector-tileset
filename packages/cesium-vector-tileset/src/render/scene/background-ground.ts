@@ -3,7 +3,7 @@ import type { RenderFrameState } from './render-frame';
 import { BlendingState, Cartesian2, Cartesian3, Cartographic, Color, DepthFunction, SceneMode, WebMercatorProjection } from 'cesium';
 import { EncodedCartesian3, Pass, RenderState, ShaderSource, Texture } from '../../cesium-internals';
 
-export interface BackgroundPattern {
+interface BackgroundPattern {
   from: StyleImage;
   to: StyleImage;
   fade: number;
@@ -175,7 +175,7 @@ function positiveModulo(value: number, period: number): number {
 }
 
 /** MapLibre's integer-zoom world-pixel phase and crossfade-scaled sprite period. */
-export function backgroundPatternCoordinates(
+function backgroundPatternCoordinates(
   image: Pick<StyleImage, 'data' | 'pixelRatio'>,
   scale: number,
   zoom: number,
@@ -382,9 +382,6 @@ export class BackgroundGround {
     this._destroyImages();
   }
 
-  /**
-   * @internal
-   */
   private _texture(image: StyleImage, context: BackgroundContext): BackgroundTexture {
     let cached = this._images.get(image);
     if (!cached || cached.version !== image.version) {
@@ -402,9 +399,6 @@ export class BackgroundGround {
     return cached.texture;
   }
 
-  /**
-   * @internal
-   */
   private _destroyImages(): void {
     for (const cached of this._images.values()) {
       cached.texture.destroy();

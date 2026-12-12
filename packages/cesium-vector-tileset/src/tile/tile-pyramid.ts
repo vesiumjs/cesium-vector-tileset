@@ -10,7 +10,6 @@ import { GEOJSON_TILE_LAYER_NAME } from '../data/feature-index';
 
 import { createSource } from '../source/source';
 import { SourceFeatureState } from '../source/source-state';
-import { config } from '../util/config';
 import { ensureError, hasHttpStatus } from '../util/errors';
 import { ErrorEvent, Evented } from '../util/evented';
 import { SourceDataEvent } from '../util/events';
@@ -79,8 +78,6 @@ export class TilePyramid extends Evented<SourceEventType> {
   _timers: Record<string, ReturnType<typeof setTimeout>>;
   _rasterFadeDuration = 0;
   _maxFadingAncestorLevels = 5;
-  _maxTileCacheSize?: number;
-  _maxTileCacheZoomLevels?: number;
   _paused = false;
   _shouldReloadOnResume = false;
   _covering?: TileCovering;
@@ -175,8 +172,6 @@ export class TilePyramid extends Evented<SourceEventType> {
   onAdd(): void {
     this._removed = false;
     this._lastUpdate = undefined;
-    this._maxTileCacheSize = this.style.maxTileCacheSize;
-    this._maxTileCacheZoomLevels = this.style.maxTileCacheZoomLevels;
     this._source.onAdd?.();
   }
 
@@ -252,9 +247,6 @@ export class TilePyramid extends Evented<SourceEventType> {
       this.update(this._covering);
   }
 
-  /**
-   * @internal
-   */
   private async _loadTile(tile: Tile, _id: string, state: TileState): Promise<void> {
     const dispatchKey = tile.tileID.key;
     this._dispatchedLoads.add(dispatchKey);
@@ -308,9 +300,6 @@ export class TilePyramid extends Evented<SourceEventType> {
     }
   }
 
-  /**
-   * @internal
-   */
   private _unloadTile(tile: Tile): void {
     this._loadedTileRevision++;
     if (this._source.unloadTile) {
@@ -320,9 +309,6 @@ export class TilePyramid extends Evented<SourceEventType> {
     }
   }
 
-  /**
-   * @internal
-   */
   private _abortTile(tile: Tile): void {
     if (this._source.abortTile) {
       void this._source.abortTile(tile).catch(() => {});
@@ -411,9 +397,6 @@ export class TilePyramid extends Evented<SourceEventType> {
     await this._loadTile(tile, id, state);
   }
 
-  /**
-   * @internal
-   */
   private _tileLoaded(tile: Tile, id: string, previousState: TileState, result: LoadTileResult | void): void {
     if (!this._isTileActive(tile)) {
       return;
@@ -576,7 +559,6 @@ export class TilePyramid extends Evented<SourceEventType> {
 
   /**
    * Return dictionary of qualified loaded descendents for each provided target tile id
-   * @internal
    */
   private _getLoadedDescendents(targetTileIDs: Set<OverscaledTileID>): Record<string, Tile[]> {
     const loadedDescendents: Record<string, Tile[]> = {};
@@ -599,7 +581,6 @@ export class TilePyramid extends Evented<SourceEventType> {
    * Test the non-overlapping descendant footprints selected above. Mixed
    * levels contribute their actual canonical area; an overscaled tile keeps
    * the same footprint. Canonical zooms 0..25 make these dyadic areas exact.
-   * @internal
    */
   private _areDescendentsComplete(generationIDs: OverscaledTileID[], ancestor: OverscaledTileID): boolean {
     let coverage = 0;
@@ -609,8 +590,8 @@ export class TilePyramid extends Evented<SourceEventType> {
   }
 
   /**
-   * Resizes the tile cache based on the current viewport's size
-   * or the maxTileCacheSize option passed during map creation
+   * Resizes the tile cache from the viewport size in CSS pixels, capped by
+   * `Style.maxTileCacheSize`.
    *
    * Larger viewports use more tiles and need larger caches. Larger viewports
    * are more likely to be found on devices with more memory and on pages where
@@ -620,13 +601,9 @@ export class TilePyramid extends Evented<SourceEventType> {
     const widthInTiles = Math.ceil(width / this._source.tileSize) + 1;
     const heightInTiles = Math.ceil(height / this._source.tileSize) + 1;
     const approxTilesInView = widthInTiles * heightInTiles;
-    const commonZoomRange = this._maxTileCacheZoomLevels ?? config.MAX_TILE_CACHE_ZOOM_LEVELS;
+    const commonZoomRange = this.style.maxTileCacheZoomLevels;
     const viewDependentMaxSize = Math.floor(approxTilesInView * commonZoomRange);
-    const maxSize = typeof this._maxTileCacheSize === 'number'
-      ? Math.min(this._maxTileCacheSize, viewDependentMaxSize)
-      : viewDependentMaxSize;
-
-    this._tileCache.setMaxSize(maxSize);
+    this._tileCache.setMaxSize(Math.min(this.style.maxTileCacheSize, viewDependentMaxSize));
   }
 
   handleWrapJump(lng: number): void {
@@ -761,9 +738,6 @@ export class TilePyramid extends Evented<SourceEventType> {
     };
   }
 
-  /**
-   * @internal
-   */
   private _sameUpdate(covering: TileCovering): boolean {
     const previous = this._lastUpdate;
     if (!previous
@@ -828,7 +802,6 @@ export class TilePyramid extends Evented<SourceEventType> {
 
   /**
    * Remove vector tiles that are no longer retained and also not needed for symbol fading
-   * @internal
    */
   private _cleanUpVectorTiles(retain: Record<string, OverscaledTileID>): void {
     for (const id of this._activeTiles.getAllIds()) {
@@ -863,7 +836,6 @@ export class TilePyramid extends Evented<SourceEventType> {
    * Set tiles to be retained on update of the source. For ideal tiles that do not have data, retain their loaded
    * children so they can be displayed as substitutes pending load of each ideal tile (to reduce flickering).
    * If no loaded children are available, fallback to seeking loaded parents as an alternative substitute.
-   * @internal
    */
   private _updateRetainedTiles(idealTileIDs: OverscaledTileID[]): Record<string, OverscaledTileID> {
     this._deferProbe = { idealTileIDs };
@@ -931,7 +903,6 @@ export class TilePyramid extends Evented<SourceEventType> {
    * to). Uncovered ideals always dispatch - no holes, ever. Consulted only
    * inside the ideal loop (see _deferProbe); parent-ascent requests are the
    * rendering fallback and never defer.
-   * @internal
    */
   private _shouldDeferIdealLoad(idealID: OverscaledTileID): boolean {
     const probe = this._deferProbe;
@@ -959,7 +930,6 @@ export class TilePyramid extends Evented<SourceEventType> {
    * Dispatch deferred ideals while slots are free. Deferred tiles sit in
    * view with state 'loading' but no dispatched promise; completions bump
    * the revision so the next walk reaches here with a free slot.
-   * @internal
    */
   private _drainDeferredLoads(): void {
     if (this._dispatchedLoads.size >= TilePyramid.MAX_CONCURRENT_LOADS) {
@@ -1024,7 +994,6 @@ export class TilePyramid extends Evented<SourceEventType> {
 
   /**
    * Set a timeout to reload the tile after it expires
-   * @internal
    */
   private _setTileReloadTimer(id: string, tile: Tile): void {
     this._clearTileReloadTimer(id);
@@ -1039,9 +1008,6 @@ export class TilePyramid extends Evented<SourceEventType> {
     }
   }
 
-  /**
-   * @internal
-   */
   private _clearTileReloadTimer(id: string): void {
     const timeout = this._timers[id];
     if (timeout) {
@@ -1050,9 +1016,6 @@ export class TilePyramid extends Evented<SourceEventType> {
     }
   }
 
-  /**
-   * @internal
-   */
   private _resetTileReloadTimers(): void {
     for (const id in this._timers) {
       clearTimeout(this._timers[id]);
@@ -1093,9 +1056,6 @@ export class TilePyramid extends Evented<SourceEventType> {
     }
   }
 
-  /**
-   * @internal
-   */
   private _isTileActive(tile: Tile): boolean {
     return !this._removed && !tile.aborted && this._activeTiles.getTileById(tile.tileID.key) === tile;
   }
@@ -1106,7 +1066,6 @@ export class TilePyramid extends Evented<SourceEventType> {
    * +179° to -179° keeps the same world copy. If a caller supplies an
    * explicitly unwrapped longitude, preserve it and let handleWrapJump apply
    * the corresponding world-copy key change.
-   * @internal
    */
   private _continuousCenterLng(lng: number): number {
     if (!Number.isFinite(lng)) {
@@ -1133,7 +1092,6 @@ export class TilePyramid extends Evented<SourceEventType> {
    * The Cesium covering uses canonical coordinates, while TileIDs also carry
    * the world copy in `wrap`. Assign the copy whose tile centre is closest to
    * the camera so dateline tiles are not rendered in the opposite world.
-   * @internal
    */
   private _assignWorldCopies(tiles: OverscaledTileID[], centerLng: number): OverscaledTileID[] {
     // A CRS world is a bounded square without copies.
@@ -1154,7 +1112,6 @@ export class TilePyramid extends Evented<SourceEventType> {
    * Handles incoming source data messages (i.e. after the source has been updated via a worker that has fired
    * to map.ts data event). For sources with mutable data, the 'content' event fires when the underlying data
    * to a source has changed. (i.e. GeoJSONSource.setData and ImageSource.setCoordinates)
-   * @internal
    */
   private _dataHandler(e: SourceDataEvent): void {
     if (this._removed || e.dataType !== 'source')

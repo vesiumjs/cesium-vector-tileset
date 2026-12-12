@@ -64,7 +64,7 @@ const cursiveScriptCodes = [
 
 const cursiveScriptRegExp = sanitizedRegExpFromScriptCodes(cursiveScriptCodes);
 
-export function charAllowsLetterSpacing(char: number): boolean {
+function charAllowsLetterSpacing(char: number): boolean {
   return !cursiveScriptRegExp.test(String.fromCodePoint(char));
 }
 
@@ -86,7 +86,7 @@ export function charInComplexShapingScript(char: number): boolean {
   return /\p{sc=Arab}/u.test(String.fromCodePoint(char));
 }
 
-export function charInSupportedScript(char: number): boolean {
+function charInSupportedScript(char: number): boolean {
   // This is a rough heuristic: whether we "can render" a script
   // actually depends on the properties of the font being used
   // and whether differences from the ideal rendering are considered

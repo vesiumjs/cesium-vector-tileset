@@ -3,7 +3,7 @@ import type { Style } from '../style/style';
 import type { ActiveTiles } from '../tile/active-tiles';
 import type { Tile } from '../tile/tile';
 
-export interface FeatureStateEntry { id: string; state: FeatureState }
+interface FeatureStateEntry { id: string; state: FeatureState }
 export type FeatureStates = FeatureStateEntry[];
 export type LayerFeatureStates = Record<string, FeatureStates>;
 

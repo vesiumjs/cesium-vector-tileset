@@ -1,4 +1,3 @@
-import { getProtocol } from '../source/protocol-crud';
 import { MessageType } from '../worker/messages';
 import { isWorker } from '../worker/scope';
 import { AbortError, isAbortError, throwIfAborted } from './abort-error';
@@ -9,7 +8,7 @@ import { ensureError } from './errors';
  */
 export const GLOBAL_DISPATCHER_ID = 'global-dispatcher';
 
-export type RequestHeaders = Record<string, string>;
+type RequestHeaders = Record<string, string>;
 
 type RequestAdmission = <T>(url: string, controller: AbortController, perform: (controller: AbortController) => Promise<T>) => Promise<T>;
 
@@ -100,7 +99,7 @@ export type GetResourceResponse<T> = ExpiryData & {
 };
 
 /** A conditional response carries cache metadata, without replacement bytes. */
-export type NotModifiedResponse = ExpiryData & {
+type NotModifiedResponse = ExpiryData & {
   notModified: true;
   data?: never;
   url?: string;
@@ -319,30 +318,12 @@ function makeXMLHttpRequest(requestParameters: RequestParameters, abortControlle
 /**
  * We're trying to use the Fetch API if possible. However, requests for resources with the file:// URI scheme don't work with the Fetch API.
  * In this case we unconditionally use XHR on the current thread since referrers don't matter.
- * This method can also use the registered method if `addProtocol` was called.
  * @param requestParameters - The request parameters
  * @param abortController - The abort controller allowing to cancel the request
  * @returns a promise resolving to the response, including cache control and expiry data
  */
 export async function makeRequest(requestParameters: RequestParameters, abortController: AbortController): Promise<ResourceResponse<unknown>> {
   throwIfAborted(abortController.signal);
-  if (requestParameters.url.includes('://') && !(/^https?:|^file:/.test(requestParameters.url))) {
-    const protocolLoadFn = getProtocol(requestParameters.url);
-    if (protocolLoadFn) {
-      const response = await protocolLoadFn(requestParameters, abortController);
-      if (!response.data && requestParameters.type === 'arrayBuffer') {
-        // A successful array buffer request should always return data even if empty
-        return Object.assign(response, {
-          data: new ArrayBuffer(0),
-        });
-      }
-      return response;
-    }
-    const scope = globalThis;
-    if (isWorker(scope) && scope.worker.channel) {
-      return scope.worker.channel.sendAsync({ type: MessageType.getResource, data: requestParameters, targetMapId: GLOBAL_DISPATCHER_ID }, abortController);
-    }
-  }
   if (!isFileURL(requestParameters.url)) {
     const scope = globalThis;
     // Worker-local schedulers cannot share the scene's terrain/imagery slots.

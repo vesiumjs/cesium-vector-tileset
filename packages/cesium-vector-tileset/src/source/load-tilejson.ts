@@ -13,7 +13,7 @@ interface TileMetadata extends Partial<TileJSON> {
   };
 }
 
-export interface LoadTileJsonResponse {
+interface LoadTileJsonResponse {
   tiles: string[];
   minzoom: number;
   maxzoom: number;

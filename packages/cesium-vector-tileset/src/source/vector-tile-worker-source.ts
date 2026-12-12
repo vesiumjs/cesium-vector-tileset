@@ -198,7 +198,6 @@ export class VectorTileWorkerSource implements WorkerSource {
    * decoded-parent LRU for children that arrive after the first one. Each child
    * keeps its own abort signal; the network request ends only after the last
    * interested child aborts.
-   * @internal
    */
   private async _loadParentTile(params: WorkerTileParameters, request: RequestParameters, overzoomParameters: OverzoomParameters, childAbort: AbortController): Promise<ParentTile> {
     // getArrayBuffer may set request.type while preparing fetch. Content
@@ -294,18 +293,12 @@ export class VectorTileWorkerSource implements WorkerSource {
     }
   }
 
-  /**
-   * @internal
-   */
   private _getEtagUnmodifiedResult(response: ExpiryData, timing: RequestPerformance | undefined): WorkerTileWithoutData {
     const cacheControl = this._getExpiryData(response);
     const resourceTiming = this._finishRequestTiming(timing);
     return Object.assign({ etagUnmodified: true as const }, cacheControl, resourceTiming);
   }
 
-  /**
-   * @internal
-   */
   private async _parseWorkerTile(workerTile: WorkerTile, parseState?: ParsingState, controller = new AbortController()): Promise<WorkerTileResult> {
     const data = workerTile.vectorTile;
     if (!data)
@@ -326,9 +319,6 @@ export class VectorTileWorkerSource implements WorkerSource {
     return result;
   }
 
-  /**
-   * @internal
-   */
   private _getExpiryData({ expires, cacheControl, etag }: ExpiryData): ExpiryData {
     const data: ExpiryData = {};
     if (expires)
@@ -340,9 +330,6 @@ export class VectorTileWorkerSource implements WorkerSource {
     return data;
   }
 
-  /**
-   * @internal
-   */
   private _finishRequestTiming(timing: RequestPerformance | undefined): { resourceTiming?: PerformanceEntryList } {
     const timingData = timing?.finish();
     if (!timingData)
@@ -360,7 +347,6 @@ export class VectorTileWorkerSource implements WorkerSource {
    * @param params - the worker tile parameters
    * @param maxZoomVectorTile - the original vector tile at the source's max available canonical zoom
    * @returns the overzoomed tile
-   * @internal
    */
   private _getOverzoomTile(params: WorkerTileParameters, maxZoomVectorTile: VectorTileData, maxZoomTileID: CanonicalTileID): LoadVectorTileResult {
     const { tileID, source } = params;

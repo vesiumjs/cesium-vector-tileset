@@ -9,13 +9,13 @@ import { getImage } from '../util/image-request';
 import { ResourceType, transformRequest } from '../util/request';
 import { normalizeSprite } from './sprite';
 
-export interface LoadSpriteResult {
+interface LoadSpriteResult {
   [spriteName: string]: {
     [id: string]: StyleImage;
   };
 }
 
-export function normalizeSpriteURL(url: string, format: string, extension: string): string {
+function normalizeSpriteURL(url: string, format: string, extension: string): string {
   try {
     const parsed = new URL(url);
     parsed.pathname += `${format}${extension}`;

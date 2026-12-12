@@ -10,7 +10,7 @@ export interface SpriteJSON { [id: string]: StyleImageMetadata & {
 /**
  * The sprite data
  */
-export interface SpriteOnDemandStyleImage {
+interface SpriteOnDemandStyleImage {
   width: number;
   height: number;
   x: number;
@@ -21,7 +21,7 @@ export interface SpriteOnDemandStyleImage {
 /**
  * The style's image metadata
  */
-export interface StyleImageData {
+interface StyleImageData {
   /** Pixel data is materialized lazily for sprite images. */
   data?: RGBAImage;
   version?: number;
@@ -56,7 +56,7 @@ export type TextFitValue = (typeof TextFit)[keyof typeof TextFit];
 /**
  * The style's image metadata
  */
-export interface StyleImageMetadata {
+interface StyleImageMetadata {
   /**
    * The ratio of pixels in the image to physical pixels on the screen
    */
@@ -149,7 +149,7 @@ export type MaterializedStyleImage = StyleImage & { data: RGBAImage };
  * ```
  */
 
-export interface StyleImageInterface {
+interface StyleImageInterface {
   width: number;
   height: number;
   data: Uint8Array | Uint8ClampedArray;

@@ -142,9 +142,7 @@ test('published MLT UINT64 ID survives decoding, picking and feature-state paint
   });
   const requestsBeforeState = tileRequests.length;
   await page.evaluate(() => {
-    const validation = window.renderValidation;
-    validation.tileset._renderer.style.setFeatureState({ source: 'points', sourceLayer: 'layer1', id: '9007199254740993' }, { selected: true });
-    validation.viewer.scene.requestRender();
+    window.renderValidation.tileset.setFeatureState({ source: 'points', sourceLayer: 'layer1', id: '9007199254740993' }, { selected: true });
   });
   await expect.poll(async () => (await pixel()).slice(0, 3)).toEqual([0, 255, 0]);
   assert.equal(tileRequests.length, requestsBeforeState, 'feature-state refetched MLT data');

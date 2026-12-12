@@ -283,9 +283,6 @@ export class WorkerChannel implements WorkerMessageSender {
     void this.handleMessage(id, data).catch(rethrowUnhandled);
   }
 
-  /**
-   * @internal
-   */
   private scheduleNextMessage(): void {
     if (this.removed || this.taskScheduled)
       return;
@@ -321,9 +318,6 @@ export class WorkerChannel implements WorkerMessageSender {
     void this.handleMessage(id, task).catch(rethrowUnhandled);
   }
 
-  /**
-   * @internal
-   */
   private async handleMessage(id: string, task: WireMessage): Promise<void> {
     if (task.type === '<response>') {
       // The `sendResponse` function in the counterpart channel has been called, and we are now
@@ -381,9 +375,6 @@ export class WorkerChannel implements WorkerMessageSender {
     }
   }
 
-  /**
-   * @internal
-   */
   private sendResponse(id: string, err?: Error, data?: RequestResponseMessageMap[MessageTypeValue][1] | null): void {
     if (this.removed) {
       delete this.abortControllers[id];

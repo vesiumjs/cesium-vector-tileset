@@ -21,9 +21,6 @@ export class ActiveTiles {
     }>;
   };
 
-  /**
-   * @internal
-   */
   private _invalidateCaches(): void {
     this._allTilesCache = undefined;
     this._renderableCache = undefined;

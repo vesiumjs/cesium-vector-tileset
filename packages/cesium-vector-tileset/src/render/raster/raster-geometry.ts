@@ -33,11 +33,11 @@ export interface RasterTileCoordinate {
   y: number;
 }
 
-/** Grid resolution per tile edge; tiles below zSubdivide are subdivided. */
-export const Z_SUBDIVIDE = 6;
-export const CELLS_PER_EDGE = 4;
-export const GLOBE_CELLS_PER_EDGE = 128;
-export const GLOBE_MIN_CELLS_PER_EDGE = 32;
+/** Grid resolution per tile edge; tiles below Z_SUBDIVIDE are subdivided. */
+const Z_SUBDIVIDE = 6;
+const CELLS_PER_EDGE = 4;
+const GLOBE_CELLS_PER_EDGE = 128;
+const GLOBE_MIN_CELLS_PER_EDGE = 32;
 
 function cellCountForZoom(z: number, mode?: SceneMode): number {
   // Keep the direct helper's historical contract when no frame mode is

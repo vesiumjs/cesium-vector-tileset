@@ -10,7 +10,7 @@ import { tileBoundingSphere, tileRectangle } from '../geometry/tile-bounding-sph
 import { globeVisibleTileIDs } from './globe-covering';
 import { cameraPoseForFrame, captureCameraForFrame, planarCoveringForFrame, sourceTileLodForFrame, zoomForFrame } from './render-frame';
 
-export interface CoveringScene {
+interface CoveringScene {
   globe?: GlobeLike;
   mode?: SceneMode;
   _frameState?: RenderFrameState;
@@ -353,9 +353,6 @@ export class SceneTileCovering {
     return covering;
   }
 
-  /**
-   * @internal
-   */
   private _isVisible(id: OverscaledTileID, frameState: RenderFrameState): boolean {
     let sphere: BoundingSphere;
     if (frameState.mode === SceneMode.COLUMBUS_VIEW) {
@@ -416,9 +413,6 @@ export class SceneTileCovering {
     this._projectedTileBounds = new WeakMap();
   }
 
-  /**
-   * @internal
-   */
   private _captureGlobe(): boolean {
     const globe = this._scene?.globe;
     const tiles = globe && globe.show !== false

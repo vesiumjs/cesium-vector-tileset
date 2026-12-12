@@ -119,9 +119,6 @@ export class GeoJSONWorkerSource implements WorkerSource {
     }
   }
 
-  /**
-   * @internal
-   */
   private async _reloadLoadedTile(params: WorkerTileParameters, controller: AbortController): Promise<WorkerTileResult> {
     const uid = params.uid;
 
@@ -195,9 +192,6 @@ export class GeoJSONWorkerSource implements WorkerSource {
     }
   }
 
-  /**
-   * @internal
-   */
   private _finishRequestTiming(timing: RequestPerformance | undefined, params: LoadGeoJSONParameters, result: GeoJSONWorkerSourceLoadDataResult): void {
     const timingData = timing?.finish();
     if (!timingData)
@@ -254,7 +248,6 @@ export class GeoJSONWorkerSource implements WorkerSource {
 
   /**
    * Applies a filter to a GeoJSON object.
-   * @internal
    */
   private _filterGeoJSON(data: GeoJSON.GeoJSON, filter: FilterSpecification | undefined, source: string): GeoJSON.GeoJSON {
     if (data.type !== 'FeatureCollection')
@@ -272,7 +265,6 @@ export class GeoJSONWorkerSource implements WorkerSource {
 
   /**
    * Gets a predicate function that can be used to filter GeoJSON features.
-   * @internal
    */
   private _getFilterPredicate(filter: FilterSpecification | undefined, source: string): ((feature: GeoJSON.Feature) => boolean) | undefined {
     if (typeof filter !== 'boolean' && !filter?.length)

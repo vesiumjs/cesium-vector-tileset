@@ -73,7 +73,7 @@ export interface LinePrimitiveSource {
   prepared?: PreparedLineGeometry;
 }
 
-export type LinePrimitiveSourceList = LinePrimitiveSource[];
+type LinePrimitiveSourceList = LinePrimitiveSource[];
 
 export type { LineFeatureStyle } from '../vector/feature-attributes';
 
@@ -94,7 +94,7 @@ function lineFeatureStyle(bucket: Bucket, featureIndex: number, layerId: string,
   throw new TypeError(`linePrimitives reference a non-line bucket for layer ${layerId}`);
 }
 
-export interface LineDashResources {
+interface LineDashResources {
   material: DashMaterial;
   rows?: Record<string, DashRow>;
 }

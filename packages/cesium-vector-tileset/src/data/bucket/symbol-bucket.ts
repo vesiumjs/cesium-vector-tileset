@@ -44,7 +44,7 @@ export interface SymbolFeature {
   id?: number | string;
 }
 
-export interface SortKeyRange {
+interface SortKeyRange {
   sortKey: number;
   symbolInstanceStart: number;
   symbolInstanceEnd: number;

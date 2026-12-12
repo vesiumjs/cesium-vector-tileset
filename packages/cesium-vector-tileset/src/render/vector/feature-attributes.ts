@@ -15,7 +15,7 @@ import { PossiblyEvaluatedPropertyValue } from '../../style/properties';
  * values are interpolated here with the same factor as MapLibre's shader.
  */
 
-export interface FillFeatureStyle {
+interface FillFeatureStyle {
   color: Color;
   outlineColor: Color;
   outlineWidthPx: number;
@@ -176,23 +176,6 @@ function readColor(config: FeaturePaintConfiguration, property: string, range: F
     fromBlue + (toBlue - fromBlue) * factor,
     fromAlpha + (toAlpha - fromAlpha) * factor,
   );
-}
-
-/**
- * The straight-alpha data-driven color at one layout vertex, or null when the
- * property is constant (no per-vertex array). Symbol buckets write their
- * paint arrays parallel to the layout vertex array (`populatePaintArrays` is
- * called with the array length after every feature), so the vertex index is
- * the feature's paint slot — the same contract MapLibre's symbol
- * `a_fill_color`/`a_halo_color` attributes rely on.
- */
-export function vertexColor(
-  config: FeaturePaintConfiguration,
-  property: string,
-  vertexStart: number,
-  zoom: number,
-): Color | null {
-  return readColor(config, property, { index: 0, start: vertexStart, end: vertexStart + 1 }, zoom);
 }
 
 function readNumber(config: FeaturePaintConfiguration, property: string, range: FeaturePaintRange, zoom: number): number | null {

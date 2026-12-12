@@ -132,9 +132,6 @@ export class FillExtrusionBucket extends FillExtrusionBucketRuntime {
     this.programConfigurations.populatePaintArrays(paintSlotCount, feature, index, { imagePositions, canonical, availableImages: this.availableImages });
   }
 
-  /**
-   * @internal
-   */
   private processPolygon(
     feature: BucketFeature,
     polygon: Point[][],
@@ -151,8 +148,7 @@ export class FillExtrusionBucket extends FillExtrusionBucketRuntime {
     const isPolygon = VectorTileFeature.types[feature.type] === 'Polygon';
     // Surface subdivision is projection-dependent. It belongs to the Cesium
     // renderer, which knows whether the scene is in 2D, Columbus View, or
-    // 3D. Doing a fixed 4x4 split here used to duplicate that work on the
-    // main thread and made 2D tiles unnecessarily large.
+    // 3D. A fixed split here would duplicate that work and enlarge 2D tiles.
     const renderPolygon = polygon;
 
     const segmentReference = {
@@ -247,7 +243,6 @@ export class FillExtrusionBucket extends FillExtrusionBucketRuntime {
   /**
    * Generates side faces for the supplied geometry. Assumes `geometry` to be a line string, like the output of {@link subdivideVertexLine}.
    * For rings, it is assumed that the first and last vertex of `geometry` are equal.
-   * @internal
    */
   private _generateSideFaces(geometry: Point[], segmentReference: { segment: Segment }): void {
     let edgeDistance = 0;

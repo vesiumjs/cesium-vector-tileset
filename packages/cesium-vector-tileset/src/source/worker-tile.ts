@@ -99,9 +99,6 @@ export class WorkerTile {
     }
   }
 
-  /**
-   * @internal
-   */
   private async _parse(data: VectorTileData, layerIndex: StyleLayerIndex, availableImages: string[], channel: WorkerMessageSender, controller: AbortController, dependencies: AbortController[]): Promise<WorkerTileWithData> {
     // WorkerTile instances are reused for reloads. Collision boxes belong to
     // one parse result; retaining the previous array duplicates collision

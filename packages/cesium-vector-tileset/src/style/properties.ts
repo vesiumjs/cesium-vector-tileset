@@ -60,7 +60,7 @@ export interface Property<T, R> {
   interpolate: (a: R, b: R, t: number) => R;
 }
 
-export interface PropertyOverrides {
+interface PropertyOverrides {
   runtimeType: Type;
   getOverride: (section: FormattedSection) => unknown;
   hasOverride: (section: FormattedSection) => boolean;
@@ -421,7 +421,6 @@ export class Layout<Props> {
 
   /**
    * rootKey of a property, e.g. `layers[3].layout.line-cap`.
-   * @internal
    */
   private _propertyRootKey(name: keyof Props): string {
     return `${this._rootKey}.${String(name)}`;

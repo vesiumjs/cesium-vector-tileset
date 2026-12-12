@@ -86,74 +86,9 @@ export interface ExtrusionPrimitiveGeometry extends ExtrusionGeometry {
   tilePositions: Float64Array;
   /** Source layout edge distance, continuously interpolated within each face. */
   edgeDistances: Float32Array;
-  /** Rounded source lighting, with subdivision interpolation baked into bytes. */
-  vertexColors?: Uint8Array;
 }
 
 type SolidExtrusionPrimitiveGeometry = ExtrusionGeometry;
-
-const FACTOR = 2 ** 13;
-
-/**
- * The MapLibre fill-extrusion lighting formula (fill_extrusion.vertex.glsl)
- * baked per vertex. `color` is the pre-opacity style color; opacity is baked
- * into the alpha channel the same way the shader's trailing `v_color *=
- * u_opacity` does.
- */
-function createVertexColorWriter(style: ExtrusionFeatureStyle, lighting: ExtrusionLighting): (colors: Uint8Array, offset: number, a0: number, a1: number, a2: number) => void {
-  const { color, base, height, verticalGradient } = style;
-  const rotation = lighting.viewportRotation;
-  const [x, y, z] = lighting.position;
-  const lightX = rotation
-    ? rotation.x * x - rotation.y * y
-    : x;
-  const lightY = rotation
-    ? rotation.y * x + rotation.x * y
-    : y;
-  const alpha = Math.round(color.alpha * 255);
-  // Relative luminance of the (pre-ambient) surface color.
-  const colorvalue = color.red * 0.2126 + color.green * 0.7152 + color.blue * 0.0722;
-  // Ambient light is added to the surface color before the diffuse term.
-  const ambientRed = color.red + 0.03;
-  const ambientGreen = color.green + 0.03;
-  const ambientBlue = color.blue + 0.03;
-
-  return (colors, offset, a0, a1, a2) => {
-    const nx = Math.floor(a0 / 2) / FACTOR;
-    const ny = a1 / (2 * FACTOR);
-    const nz = a2 / (2 * FACTOR);
-    let directional = Math.max(0, Math.min(1, nx * lightX
-      + ny * lightY
-      + nz * z));
-    // Intensity compression: mix(1 - intensity, max(1 - colorvalue +
-    // intensity, 1), directional) - the range of highlight/shade values
-    // narrows with lower light intensity and brighter surface colors.
-    directional = (1.0 - lighting.intensity)
-      + (Math.max(1.0 - colorvalue + lighting.intensity, 1.0) - (1.0 - lighting.intensity)) * directional;
-
-    // Vertical gradient along side faces. MapLibre branches on the raw normal
-    // y component, so north-south walls skip the gradient exactly like the
-    // reference implementation (fill_extrusion.vertex.glsl).
-    if (verticalGradient && ny !== 0) {
-      const t = (a0 & 1) === 1
-        ? 1
-        : 0;
-      const value = (t + base) * (height / 150.0) ** 0.5;
-      // clamp(value, mix(0.7, 0.98, 1 - intensity), 1)
-      const lower = 0.7 + (0.98 - 0.7) * (1.0 - lighting.intensity);
-      directional *= Math.max(lower, Math.min(1.0, value));
-    }
-
-    // clamp(color.rgb * directional * lightColor, mix(0, 0.3, 1 - lightColor), 1)
-    const r = Math.max(0.3 * (1.0 - lighting.color.red), Math.min(1, ambientRed * directional * lighting.color.red));
-    const g = Math.max(0.3 * (1.0 - lighting.color.green), Math.min(1, ambientGreen * directional * lighting.color.green));
-    const b = Math.max(0.3 * (1.0 - lighting.color.blue), Math.min(1, ambientBlue * directional * lighting.color.blue));
-    colors[offset] = Math.round(r * 255);
-    colors[offset + 1] = Math.round(g * 255);
-    colors[offset + 2] = Math.round(b * 255);
-    colors[offset + 3] = alpha;
-  };
-}
 
 /**
  * Per-call memoized tile-local → ECEF converter. Subdivided grids revisit
@@ -221,10 +156,9 @@ export function extrusionBucketPrimitives(
   layerId?: string,
   mode?: SceneMode,
   zoom?: number,
-  lighting?: ExtrusionLighting,
 ): ExtrusionPrimitiveGeometry[] {
   const primitives: ExtrusionPrimitiveGeometry[] = [];
-  for (const primitive of iterateExtrusionBucketPrimitives(bucket, tileID, layerId, mode, zoom, lighting)) {
+  for (const primitive of iterateExtrusionBucketPrimitives(bucket, tileID, layerId, mode, zoom)) {
     if (primitive) {
       primitives.push(primitive);
     }
@@ -239,7 +173,6 @@ export function iterateExtrusionBucketPrimitives(
   layerId?: string,
   mode?: SceneMode,
   zoom?: number,
-  lighting?: ExtrusionLighting,
 ): Generator<ExtrusionPrimitiveGeometry | undefined>;
 export function iterateExtrusionBucketPrimitives(
   bucket: FillExtrusionBucket,
@@ -247,7 +180,6 @@ export function iterateExtrusionBucketPrimitives(
   layerId: string | undefined,
   mode: SceneMode | undefined,
   zoom: number | undefined,
-  lighting: ExtrusionLighting | undefined,
   output: 'solid',
 ): Generator<SolidExtrusionPrimitiveGeometry | undefined>;
 export function* iterateExtrusionBucketPrimitives(
@@ -256,7 +188,6 @@ export function* iterateExtrusionBucketPrimitives(
   layerId?: string,
   mode?: SceneMode,
   zoom?: number,
-  lighting?: ExtrusionLighting,
   output: 'surface' | 'solid' = 'surface',
 ): Generator<ExtrusionPrimitiveGeometry | SolidExtrusionPrimitiveGeometry | undefined> {
   const int16 = bucket.layoutVertexArray.int16;
@@ -264,9 +195,8 @@ export function* iterateExtrusionBucketPrimitives(
 
   // Segment indices are local to each segment, while geometry ranges are absolute
   // layout-vertex ranges. Build the ownership table once and classify every
-  // triangle once. The previous implementation repeated the full index scan
-  // for every feature, making a bucket with F features and T triangles cost
-  // O(F*T) before any ECEF conversion was performed.
+  // triangle once, so a bucket with F features and T triangles costs O(F+T)
+  // rather than one index scan per feature.
   const maxVertex = ranges.reduce((max, range) => Math.max(max, range.end), 0);
   const rangeByVertex = new Int32Array(maxVertex);
   rangeByVertex.fill(-1);
@@ -315,27 +245,17 @@ export function* iterateExtrusionBucketPrimitives(
     const style = extrusionStyleForFeature(bucket, range.featureIndex, layerId, zoom);
     const heightValue = style.height;
     const baseValue = style.base;
-    const writeColor = lighting && output === 'surface'
-      ? createVertexColorWriter(style, lighting)
-      : undefined;
     let primitivePositions: Float64Array;
     let primitiveTilePositions: Float64Array | undefined;
     let primitiveTriangles: Uint32Array;
-    let primitiveColors: Uint8Array | undefined;
     let primitiveNormals: Float32Array | undefined;
     let primitiveTopWeights: Float32Array | undefined;
     let primitiveEdgeDistances: Float32Array | undefined;
     if (subdivision > 1) {
       const localPoints: Array<[number, number]> = [];
-      const sourceColors = writeColor
-        ? new Uint8Array(vertexCount * 4)
-        : undefined;
       for (let i = 0; i < vertexCount; i++) {
         const sourceOffset = (range.start + i) * 6;
         localPoints.push([int16[sourceOffset], int16[sourceOffset + 1]]);
-        if (sourceColors) {
-          writeColor!(sourceColors, i * 4, int16[sourceOffset + 2], int16[sourceOffset + 3], int16[sourceOffset + 4]);
-        }
         if ((i & 4095) === 4095) {
           yield;
         }
@@ -352,9 +272,6 @@ export function* iterateExtrusionBucketPrimitives(
       primitivePositions = new Float64Array(subdividedVertexCount * 3);
       primitiveTilePositions = output === 'surface'
         ? new Float64Array(subdividedVertexCount * 2)
-        : undefined;
-      primitiveColors = writeColor
-        ? new Uint8Array(subdividedVertexCount * 4)
         : undefined;
       primitiveNormals = new Float32Array(subdividedVertexCount * 3);
       primitiveTopWeights = new Float32Array(subdividedVertexCount);
@@ -400,17 +317,6 @@ export function* iterateExtrusionBucketPrimitives(
           primitiveTilePositions[i * 2] = vertex.x;
           primitiveTilePositions[i * 2 + 1] = vertex.y;
         }
-        if (sourceColors && primitiveColors) {
-          for (let channel = 0; channel < 4; channel++) {
-            let value = 0;
-            for (let source = 0; source < 3; source++) {
-              value += sourceColors[vertex.sourceIndices[source] * 4 + channel] * vertex.weights[source];
-            }
-            // Preserve the original final Uint8Array conversion: interpolated
-            // source bytes truncate rather than round a second time.
-            primitiveColors[i * 4 + channel] = value;
-          }
-        }
         if ((i & 4095) === 4095) {
           yield;
         }
@@ -420,9 +326,6 @@ export function* iterateExtrusionBucketPrimitives(
       primitivePositions = new Float64Array(vertexCount * 3);
       primitiveTilePositions = output === 'surface'
         ? new Float64Array(vertexCount * 2)
-        : undefined;
-      primitiveColors = writeColor
-        ? new Uint8Array(vertexCount * 4)
         : undefined;
       primitiveNormals = new Float32Array(vertexCount * 3);
       primitiveTopWeights = new Float32Array(vertexCount);
@@ -450,9 +353,6 @@ export function* iterateExtrusionBucketPrimitives(
           primitiveTilePositions[i * 2] = x;
           primitiveTilePositions[i * 2 + 1] = y;
         }
-        if (primitiveColors) {
-          writeColor!(primitiveColors, i * 4, a0, int16[sourceOffset + 3], int16[sourceOffset + 4]);
-        }
         if ((i & 4095) === 4095) {
           yield;
         }
@@ -479,7 +379,6 @@ export function* iterateExtrusionBucketPrimitives(
         edgeDistances: primitiveEdgeDistances!,
         style,
         triangles: primitiveTriangles,
-        vertexColors: primitiveColors,
         vertexCount: primitivePositions.length / 3,
         featureIndex: range.featureIndex,
       };

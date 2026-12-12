@@ -3,7 +3,7 @@ import { MORPHING, SCENE3D } from '../scene/scene-mode';
 
 export type TilePoint = [number, number];
 
-export interface SubdividedVertex {
+interface SubdividedVertex {
   x: number;
   y: number;
   /** Barycentric coordinates in the source triangle. */
@@ -12,13 +12,13 @@ export interface SubdividedVertex {
   sourceIndices: [number, number, number];
 }
 
-export interface SubdividedTriangles {
+interface SubdividedTriangles {
   vertices: SubdividedVertex[];
   indices: number[];
 }
 
-export const NORTH_POLE_Y = -32768;
-export const SOUTH_POLE_Y = 32767;
+const NORTH_POLE_Y = -32768;
+const SOUTH_POLE_Y = 32767;
 
 /**
  * MapLibre's globe projection uses a 128-cell fill mesh and a 512-cell line
@@ -288,9 +288,9 @@ function subdivideDegenerateTriangle(
 
 /**
  * Cut each source triangle by the same axis-aligned grid used by MapLibre's
- * scanline subdivider. Clipping each triangle to grid cells avoids the
- * unordered vertex reconstruction that was previously used for lines and
- * shares all fill vertices on a grid boundary.
+ * scanline subdivider. Clipping each triangle to grid cells needs no
+ * unordered vertex reconstruction and shares all fill vertices on a grid
+ * boundary.
  */
 export function subdivideTriangles(
   points: TilePoint[],

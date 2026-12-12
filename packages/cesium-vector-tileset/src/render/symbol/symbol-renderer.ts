@@ -23,10 +23,6 @@ import {
   Material,
   PixelFormat,
 } from 'cesium';
-import {
-  atlasLayoutKey,
-  SharedAtlasTextures,
-} from '../../assets/shared-atlas-textures';
 import { SymbolBucket } from '../../data/bucket-runtime';
 import { GEOJSON_TILE_LAYER_NAME } from '../../data/feature-index';
 import { samePaintZoom } from '../../style/render-transition';
@@ -34,6 +30,10 @@ import { geometryBytes } from '../geometry/geometry-bytes';
 import { FeaturePicking } from '../scene/feature-picking';
 import { RetiredPool } from '../scene/retired-pool';
 import { MinimumProgressBudget } from '../scene/scene-frame-budget';
+import {
+  atlasLayoutKey,
+  SharedAtlasTextures,
+} from '../shared-atlas-textures';
 import { constantValue, straightAlphaColor } from '../vector/feature-attributes';
 import { freezeSymbolCameraPaint } from './frozen-symbol-paint';
 import { SymbolCameraFilter } from './symbol-camera-filter';
@@ -49,7 +49,7 @@ export { mergeSymbolHalves, SYMBOL_FADE_ATTRIBUTE, SYMBOL_VERTEX_SHADER, SymbolA
 type TileID = CanonicalTileID | OverscaledTileID;
 
 /** Run deferred collision work after the renderer's mandatory camera and Native work. */
-export type SymbolPlacementWork = (operation: (budget: Budget) => void) => void;
+type SymbolPlacementWork = (operation: (budget: Budget) => void) => void;
 
 /** The evaluated value of a constant symbol paint colour. */
 function symbolColor(layer: Pick<SymbolStyleLayer, 'paint'>, property: string): Color {
@@ -89,7 +89,7 @@ function symbolHalo(layer: Pick<SymbolStyleLayer, 'paint'>, part: 'text' | 'icon
  * atlas and turns the signed distance field into fill and halo coverage the
  * same way MapLibre's symbol_sdf fragment shader does.
  */
-export const SYMBOL_MATERIAL_SOURCE = `
+const SYMBOL_MATERIAL_SOURCE = `
 in vec2 v_tex;
 in vec3 v_data;
 in float v_is_sdf;
@@ -218,7 +218,7 @@ type IconAtlasSource = AtlasSource & { image: HTMLCanvasElement };
 const iconAtlasCache = new WeakMap<Uint8Array | Uint8ClampedArray, IconAtlasSource>();
 
 /** Upload an RGBA sprite atlas into a canvas. */
-export function iconAtlasSource(data: Uint8Array | Uint8ClampedArray, width: number, height: number, shareKey: string): IconAtlasSource {
+function iconAtlasSource(data: Uint8Array | Uint8ClampedArray, width: number, height: number, shareKey: string): IconAtlasSource {
   const cached = iconAtlasCache.get(data);
   if (cached && cached.shareKey === shareKey) {
     return cached;
@@ -233,7 +233,7 @@ export function iconAtlasSource(data: Uint8Array | Uint8ClampedArray, width: num
  * pixel coordinates, so canvas padding outside those icon rectangles does
  * not affect sampling. Image updates must advance the sprite revision.
  */
-export function iconAtlasShareKey(positions: Record<string, ImagePosition>): string {
+function iconAtlasShareKey(positions: Record<string, ImagePosition>): string {
   return `icon/${atlasLayoutKey(positions)}`;
 }
 
@@ -332,7 +332,7 @@ function symbolMaterial(
   return material;
 }
 
-export interface SymbolCollectionOptions {
+interface SymbolCollectionOptions {
   tileId: string;
   layerId: string;
   geometry: SymbolTileGeometry;
@@ -434,7 +434,7 @@ function symbolOpacity(layer: Pick<SymbolStyleLayer, 'paint'>, property: string)
  * Uniform colors stay separate from opacity so image quads ignore fill alpha.
  * Data-driven colors leave uniforms at identity and contribute glyph paint.
  */
-export function symbolLayerColors(layer: SymbolStyleLayer): { textColor: Color; iconColor: Color } {
+function symbolLayerColors(layer: SymbolStyleLayer): { textColor: Color; iconColor: Color } {
   const textColor = symbolColor(layer, 'text-color');
   const iconColor = symbolColor(layer, 'icon-color');
   return { textColor, iconColor };
@@ -643,14 +643,14 @@ function liveCollectionsOf(entry: SymbolTileEntry): PrimitiveCollection[] {
 }
 
 /** What retiring a tile produced: pooled, still-fading, or evicted collections. */
-export interface SymbolTileRetire {
+interface SymbolTileRetire {
   retired: PrimitiveCollection[];
   fading: PrimitiveCollection[];
   evicted: PrimitiveCollection[];
 }
 
 /** A cancelled fade: live entries stay attached, stale ones go out for destruction. */
-export interface SymbolFadeCancel {
+interface SymbolFadeCancel {
   collections: PrimitiveCollection[];
   live: boolean;
 }
@@ -660,7 +660,7 @@ export interface SymbolFadeCancel {
  * their opacity channels can be updated in place. Shared materials and
  * atlas textures are owned once and excluded.
  */
-export function symbolEntryBytes(entry: Pick<SymbolTileEntry, 'halves'>): number {
+function symbolEntryBytes(entry: Pick<SymbolTileEntry, 'halves'>): number {
   let bytes = 0;
   for (const half of entry.halves) {
     bytes += geometryBytes(half.geometry);
@@ -985,9 +985,6 @@ export class SymbolTileRenderer {
     return true;
   }
 
-  /**
-   * @internal
-   */
   private _preparedForOwners(batches: readonly OrderedSymbolBatch[]): SymbolPlacementGeneration<OrderedSymbolBatch> | undefined {
     for (const scope of [this._targetPlacement, this._handoffPlacement, this._visiblePlacement]) {
       const prepared = scope.complete;
@@ -1000,9 +997,6 @@ export class SymbolTileRenderer {
     return undefined;
   }
 
-  /**
-   * @internal
-   */
   private _canActivatePlacement(prepared: SymbolPlacementGeneration<OrderedSymbolBatch>): boolean {
     if (!this._lineView || samePlacementView(prepared.view, this._lineView)) {
       return true;
@@ -1165,7 +1159,6 @@ export class SymbolTileRenderer {
   /**
    * Bake one layer's halves during tile publication. Halves merge by shared
    * material at commit; collision changes only update their opacity VBOs.
-   * @internal
    */
   private _buildLayer(
     input: SymbolTileInput,
@@ -1240,9 +1233,6 @@ export class SymbolTileRenderer {
     return halves;
   }
 
-  /**
-   * @internal
-   */
   private _payloadId(data: object): number {
     let id = this._payloadIds.get(data);
     if (id === undefined) {
@@ -1284,9 +1274,6 @@ export class SymbolTileRenderer {
     };
   }
 
-  /**
-   * @internal
-   */
   private _materialKey(
     isText: boolean,
     pixelRatio: number,
@@ -1309,7 +1296,6 @@ export class SymbolTileRenderer {
    * Tiles of one layer revision share materials and atlas textures. Separate
    * layer revisions preserve held paint during replacement. Entry references
    * release the material when the last generation leaves.
-   * @internal
    */
   private readonly _materialPaintOwners = new WeakMap<Material, string>();
   private readonly _materialPaint = new WeakMap<Material, CommittedSymbolPaint>();
@@ -1344,9 +1330,6 @@ export class SymbolTileRenderer {
     return material;
   }
 
-  /**
-   * @internal
-   */
   private _retainMaterial(material: Material): void {
     // Tile extraction can finish after this frame's camera update. A new
     // atlas material must already use the current units on its first paint.
@@ -1359,9 +1342,6 @@ export class SymbolTileRenderer {
     this._materialRefs.set(material, (this._materialRefs.get(material) ?? 0) + 1);
   }
 
-  /**
-   * @internal
-   */
   private _retainBuildMaterials(state: SymbolBuildState, materials: Iterable<Material>): void {
     for (const material of materials) {
       if (!state.retainedMaterials.has(material)) {
@@ -1371,9 +1351,6 @@ export class SymbolTileRenderer {
     }
   }
 
-  /**
-   * @internal
-   */
   private _releaseMaterial(material: Material): void {
     const held = this._materialRefs.get(material);
     if (held === undefined)
@@ -1396,7 +1373,6 @@ export class SymbolTileRenderer {
 
   /**
    * Retain an entry's materials (call before releasing the entry it replaces).
-   * @internal
    */
   private _retainEntryMaterials(entry: SymbolTileEntry): void {
     for (const material of entry.materials) {
@@ -1409,7 +1385,6 @@ export class SymbolTileRenderer {
    * zeros. Atlas holds arrive with the build (beginBuild retains) and
    * transfer to the committed entry, so addTile/commitBuild must retain
    * materials only - never re-retain the holds.
-   * @internal
    */
   private _releaseEntry(entry: SymbolTileEntry): void {
     const tileId = entry.input.tileId;
@@ -1434,7 +1409,6 @@ export class SymbolTileRenderer {
 
   /**
    * Destroy every material and atlas texture (style swap / destroy).
-   * @internal
    */
   private _destroyAllMaterials(): void {
     for (const material of new Set([
@@ -1452,7 +1426,6 @@ export class SymbolTileRenderer {
 
   /**
    * Every Material referenced by an entry's live collections.
-   * @internal
    */
   private static _entryMaterials(entry: SymbolTileEntry): Set<Material> {
     const materials = new Set<Material>();
@@ -1592,9 +1565,6 @@ export class SymbolTileRenderer {
     else this._pendingPaintHalves.delete(half);
   }
 
-  /**
-   * @internal
-   */
   private _syncOpacity(half: SymbolHalf): void {
     half.opacity?.target?.primitive.syncOpacity(half);
     if (half.opacity?.geometry.opacityDirty) {
@@ -1605,9 +1575,6 @@ export class SymbolTileRenderer {
     }
   }
 
-  /**
-   * @internal
-   */
   private _syncDynamic(half: SymbolHalf): void {
     half.dynamic?.target?.primitive.syncDynamic(half);
     if (half.dynamic?.dirty) {
@@ -1618,9 +1585,6 @@ export class SymbolTileRenderer {
     }
   }
 
-  /**
-   * @internal
-   */
   private _drainPendingAttributes(): void {
     for (const half of [...this._pendingOpacityHalves]) {
       this._syncOpacity(half);
@@ -1635,7 +1599,6 @@ export class SymbolTileRenderer {
 
   /**
    * Reproject recoverable candidates, preserving each held/fading generation.
-   * @internal
    */
   private _updateLineLabels(view: PlacementView, entries: Iterable<SymbolTileEntry>, projections: SymbolProjectionContext): void {
     for (const entry of entries) {
@@ -1650,7 +1613,6 @@ export class SymbolTileRenderer {
 
   /**
    * Camera movement and new selections publish through the same current view.
-   * @internal
    */
   private _updateSelectedLineBatch(view: PlacementView, geometry: SymbolTileGeometry, halves: readonly SymbolHalf[], selection: SymbolTileSelection | undefined, projections: SymbolProjectionContext): void {
     const variableChanged = selection && geometry.text?.variablePlacements && updateVariableSymbolGeometry(geometry, view, projections, halves.find(half => half.part === 'text')?.translation, halves.find(half => half.part === 'icon')?.translation);
@@ -1666,9 +1628,6 @@ export class SymbolTileRenderer {
     }
   }
 
-  /**
-   * @internal
-   */
   private* _drawableLineEntries(): IterableIterator<SymbolTileEntry> {
     yield* this._tiles.values();
     yield* this._held.values();
@@ -1695,9 +1654,6 @@ export class SymbolTileRenderer {
     return changed;
   }
 
-  /**
-   * @internal
-   */
   private _refreshEntryImages(entry: SymbolTileEntry, images: StyleImages): boolean {
     const atlas = entry.input.iconAtlas;
     if (!atlas) {
@@ -1798,17 +1754,11 @@ export class SymbolTileRenderer {
     return !!replacements;
   }
 
-  /**
-   * @internal
-   */
   private _invalidatePlacementInputs(): void {
     this._placementPlanRevision++;
     this._fullReplaceNeeded = true;
   }
 
-  /**
-   * @internal
-   */
   private _placementEntryIndexFor(entry: SymbolTileEntry): SymbolPlacementEntryIndex {
     let metadata = this._placementEntryIndexes.get(entry);
     if (!metadata) {
@@ -1830,9 +1780,6 @@ export class SymbolTileRenderer {
     return metadata;
   }
 
-  /**
-   * @internal
-   */
   private _cameraFilterFor(entry: SymbolTileEntry, index: number, layer: SymbolStyleLayer): SymbolCameraFilter | undefined {
     const filter = layer._featureFilter;
     if (!filter.needCamera)
@@ -1858,7 +1805,6 @@ export class SymbolTileRenderer {
 
   /**
    * Cache ordering and metadata independently from the moving collision view.
-   * @internal
    */
   private _placementPlanFor(kind: SymbolPlacementPlanKind, cameraZoom: number, owners: ReadonlySet<string>, entries: ReadonlyMap<string, SymbolTileEntry> = this._tiles): readonly OrderedSymbolBatch[] {
     const cached = this._placementPlans.get(kind);
@@ -1912,9 +1858,6 @@ export class SymbolTileRenderer {
     return ordered;
   }
 
-  /**
-   * @internal
-   */
   private _commitPlacement(pass: SymbolPlacementPass, batches: readonly OrderedSymbolBatch[], include: (batchIndex: number) => boolean, projections: SymbolProjectionContext, view: PlacementView | undefined): void {
     const origin = {};
     pass.commit((batchIndex, selection) => {
@@ -1951,7 +1894,6 @@ export class SymbolTileRenderer {
 
   /**
    * Keep the completed candidates collision-safe in the current visible view.
-   * @internal
    */
   private _filterVisibleSelection(view: PlacementView, projections: SymbolProjectionContext): void {
     if (this._appliedLiveSelectionRevision === this._liveSelectionRevision
@@ -2271,9 +2213,6 @@ export class SymbolTileRenderer {
       || this.hasRunnableWork;
   }
 
-  /**
-   * @internal
-   */
   private get _hasSeparateHandoffScope(): boolean {
     return this._prospectiveVisibleTiles !== undefined
       && !this._targetPlacement.matches(this._handoffPlacement.batches)
@@ -2376,9 +2315,6 @@ export class SymbolTileRenderer {
    */
   private _fading = new Map<string, FadingSymbolEntry>();
 
-  /**
-   * @internal
-   */
   private _takeFading(tileId: string): FadingSymbolEntry | undefined {
     const fading = this._fading.get(tileId);
     if (fading) {
@@ -2391,7 +2327,6 @@ export class SymbolTileRenderer {
    * Resolve the fade write targets of an entry, or undefined when the entry
    * never rendered (no batch table yet, so nothing visible to fade and
    * `getGeometryInstanceAttributes` would throw).
-   * @internal
    */
   private _fadeTargets(entry: SymbolTileEntry): Array<{ set: (value: number) => void }> | undefined {
     const targets: Array<{ set: (value: number) => void }> = [];
@@ -2406,7 +2341,6 @@ export class SymbolTileRenderer {
 
   /**
    * Insert an entry into the retired pool, evicting the oldest past the cap.
-   * @internal
    */
   private _poolEntry(tileId: string, entry: SymbolTileEntry): PrimitiveCollection[] {
     this._pendingImageEntries.delete(entry);
@@ -2414,8 +2348,8 @@ export class SymbolTileRenderer {
   }
 
   /**
-   * Rescale the retired pool from the renderable footprint (see
-   * retiredPoolCapacity); shrinking past the new capacity evicts
+   * Rescale the retired pool to the data caches' capacity (see
+   * TileResidency.syncRetiredCapacity); shrinking past the new capacity evicts
    * oldest-first for destruction.
    */
   setRetiredCapacity(capacity: number): PrimitiveCollection[] {
@@ -2598,7 +2532,6 @@ export class SymbolTileRenderer {
 
   /**
    * Release a retired entry and return its collections for destruction.
-   * @internal
    */
   private _evictRetired(entry: SymbolTileEntry): PrimitiveCollection[] {
     this._releaseEntry(entry);

@@ -1,7 +1,7 @@
 import type { CRS } from './geo/world-coordinate-helper';
 import type { RenderFrameState } from './render/scene/render-frame';
 import type { CesiumVectorTilesetFromUrlOptions, CesiumVectorTilesetOptions, TilesetStyleSpecification as StyleSpecification } from './tileset-options';
-import type { TilesetImage, TilesetImageOptions, TilesetStats } from './tileset-types';
+import type { TilesetFeatureIdentifier, TilesetImage, TilesetImageOptions, TilesetStats } from './tileset-types';
 import { Event, PrimitiveCollection } from 'cesium';
 import { addProjection, removeProjection } from './geo/projection-registry';
 import { TilesetRenderer } from './render/scene/tileset-renderer';
@@ -133,6 +133,36 @@ export class CesiumVectorTileset extends PrimitiveCollection {
   /** Removes a named image. An unknown name is reported on {@link CesiumVectorTileset.errorEvent}. */
   removeImage(id: string): void {
     this._renderer.removeImage(id);
+  }
+
+  /**
+   * Merges `state` into a feature's state, which `feature-state` expressions
+   * read, and requests a frame. Tiles keep their data; only paint is updated.
+   * An unknown source or a missing `sourceLayer` or `id` is reported on
+   * {@link CesiumVectorTileset.errorEvent}.
+   * @throws Error if the style has not loaded
+   */
+  setFeatureState(feature: TilesetFeatureIdentifier, state: Record<string, unknown>): void {
+    this._renderer.setFeatureState(feature, state);
+  }
+
+  /**
+   * Removes one `key` from a feature's state, the whole state of a feature, or,
+   * without `id`, the state of every feature in the source (or its `sourceLayer`).
+   * Invalid targets are reported on {@link CesiumVectorTileset.errorEvent}.
+   * @throws Error if the style has not loaded
+   */
+  removeFeatureState(feature: TilesetFeatureIdentifier, key?: string): void {
+    this._renderer.removeFeatureState(feature, key);
+  }
+
+  /**
+   * Returns a feature's current state. Invalid targets are reported on
+   * {@link CesiumVectorTileset.errorEvent} and return `undefined`.
+   * @throws Error if the style has not loaded
+   */
+  getFeatureState(feature: TilesetFeatureIdentifier): Record<string, unknown> | undefined {
+    return this._renderer.getFeatureState(feature);
   }
 
   /** Updates the resident tile GPU cache budget and requests a frame. */

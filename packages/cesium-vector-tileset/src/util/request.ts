@@ -14,7 +14,7 @@ export const ResourceType = {
   Unknown: 'Unknown',
 } as const;
 
-export type ResourceTypeValue = typeof ResourceType[keyof typeof ResourceType];
+type ResourceTypeValue = typeof ResourceType[keyof typeof ResourceType];
 
 /**
  * Rewrites a request before it is sent: called with the URL and resource

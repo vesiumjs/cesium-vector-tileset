@@ -24,7 +24,7 @@ const EXTENT = 8192;
 type PatternBucket = FillBucket | LineBucket | FillExtrusionBucket;
 type TileID = CanonicalTileID | OverscaledTileID;
 
-export interface PatternTileCoordinates {
+interface PatternTileCoordinates {
   scale: number;
   offset: [number, number];
 }

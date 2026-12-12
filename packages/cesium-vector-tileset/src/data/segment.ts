@@ -103,7 +103,7 @@ SegmentVector.MAX_VERTEX_ARRAY_LENGTH = 2 ** 16 - 1;
  * single segment.
  * @internal
  */
-export interface TriangleMeshChunk {
+interface TriangleMeshChunk {
   vertexLength: number;
   primitiveLength: number;
 }

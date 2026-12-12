@@ -1,7 +1,7 @@
 /**
  * A listener method used as a callback to events
  */
-export type Listener = (event: Event) => void;
+type Listener = (event: Event) => void;
 
 type Listeners = Partial<Record<string, Listener[]>>;
 
@@ -211,7 +211,7 @@ export interface Subscription {
   unsubscribe: () => void;
 }
 
-export interface Subscriber {
+interface Subscriber {
   addEventListener: typeof window.addEventListener;
   removeEventListener: typeof window.removeEventListener;
 }

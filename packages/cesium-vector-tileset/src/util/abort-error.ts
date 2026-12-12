@@ -1,7 +1,7 @@
 /**
  * An error message to use when an operation is aborted
  */
-export const ABORT_ERROR = 'AbortError';
+const ABORT_ERROR = 'AbortError';
 
 export class AbortError extends Error {
   name: string = ABORT_ERROR;

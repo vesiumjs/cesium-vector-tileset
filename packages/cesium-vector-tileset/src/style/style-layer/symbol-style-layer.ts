@@ -102,9 +102,6 @@ export class SymbolStyleLayer extends StyleLayer<
     return value;
   }
 
-  /**
-   * @internal
-   */
   private _setPaintOverrides(): void {
     for (const overridable of properties.paint.overridableProperties) {
       if (!SymbolStyleLayer.hasPaintOverride(this.layout, overridable)) {

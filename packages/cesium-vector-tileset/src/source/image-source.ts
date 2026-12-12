@@ -33,7 +33,7 @@ export type Coordinates = [[number, number], [number, number], [number, number],
  * An already-decoded image that can be handed to an {@link ImageSource} directly,
  * without a network request.
  */
-export type ImageSourceImage = HTMLImageElement | HTMLCanvasElement | ImageBitmap | ImageData;
+type ImageSourceImage = HTMLImageElement | HTMLCanvasElement | ImageBitmap | ImageData;
 
 type ImageSourceOptions = ImageSourceSpecification | VideoSourceSpecification | CanvasSourceSpecification;
 
@@ -43,7 +43,7 @@ type ImageSourceOptions = ImageSourceSpecification | VideoSourceSpecification | 
  * Provide exactly one of `url` (to load an image over the network) or `image`
  * (an already-decoded image to display directly, without a network request).
  */
-export type UpdateImageOptions = {
+type UpdateImageOptions = {
   /**
    * The image coordinates
    */
@@ -61,7 +61,7 @@ export type UpdateImageOptions = {
   image: ImageSourceImage;
 });
 
-export interface CanonicalTileRange {
+interface CanonicalTileRange {
   minTileY: number;
   maxTileY: number;
 
@@ -349,7 +349,6 @@ export class ImageSource extends Evented<SourceEventType> implements Source {
   /**
    * Given a list of coordinates, determine overlapping tile ranges for all zoom levels.
    * @returns Overlapping tile ranges for all zoom levels.
-   * @internal
    */
   private _getOverlappingTileRanges(
     coords: Array<{ x: number; y: number }>,

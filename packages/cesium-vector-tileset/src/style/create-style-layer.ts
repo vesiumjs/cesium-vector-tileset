@@ -8,7 +8,7 @@ import { RasterStyleLayer } from './style-layer/raster-style-layer';
 
 import { SymbolStyleLayer } from './style-layer/symbol-style-layer';
 
-export type AnyStyleLayer
+type AnyStyleLayer
   = | CircleStyleLayer
     | FillExtrusionStyleLayer
     | FillStyleLayer

@@ -208,7 +208,7 @@ export class OverscaledTileID {
   }
 }
 
-export function calculateTileKey(wrap: number, overscaledZ: number, z: number, x: number, y: number): string {
+function calculateTileKey(wrap: number, overscaledZ: number, z: number, x: number, y: number): string {
   wrap *= 2;
   if (wrap < 0)
     wrap = wrap * -1 - 1;

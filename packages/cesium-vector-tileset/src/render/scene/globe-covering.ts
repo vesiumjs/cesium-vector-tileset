@@ -8,7 +8,7 @@ export const MAX_LATITUDE = 85.051129;
 const TILE_EDGE_EPSILON = 1e-8;
 
 /** Cesium's rendered terrain tile already carries its tiling-scheme rectangle. */
-export interface GlobeQuadtreeTileLike {
+interface GlobeQuadtreeTileLike {
   level: number;
   x: number;
   y: number;

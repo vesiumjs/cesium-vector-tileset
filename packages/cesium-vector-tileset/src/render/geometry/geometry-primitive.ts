@@ -89,7 +89,7 @@ export type NativePrimitiveRuntime = Omit<_NativePrimitive, 'geometryInstances'>
 
 const RuntimePrimitive = Primitive as typeof _NativePrimitive;
 
-export type GeometryAppearanceForMode = (appearance: Appearance, mode: SceneMode) => Appearance;
+type GeometryAppearanceForMode = (appearance: Appearance, mode: SceneMode) => Appearance;
 
 const geometryFrameBudgets = new WeakMap<object, Budget>();
 const geometryResourceAdmissions = new WeakMap<object, { turn?: object; deferred: boolean }>();
@@ -247,9 +247,6 @@ export class GeometryPrimitive extends RuntimePrimitive {
       && (state === PrimitiveState.COMBINED || this._lineUploadPending);
   }
 
-  /**
-   * @internal
-   */
   private get _linePresentationNeeded(): boolean {
     return this._lineResourcesComplete || (!!this._lineUpload
       && (this._lineUploadAdopted || this._lineUpload.vertexArrays.length === this._geometries?.length)
@@ -270,9 +267,6 @@ export class GeometryPrimitive extends RuntimePrimitive {
     return this._advanceLineResources(frameState, budget, true);
   }
 
-  /**
-   * @internal
-   */
   private _advanceLineResources(frameState: GeometryFrame, budget: Budget, detached: boolean): boolean {
     try {
       this._lineUploadPending = true;
@@ -549,9 +543,6 @@ export class GeometryPrimitive extends RuntimePrimitive {
     }
   }
 
-  /**
-   * @internal
-   */
   private* _uploadLine(frameState: GeometryFrame): Generator<void> {
     const geometries = this._geometries;
     const prepared = this._preparedLinePositions;
@@ -581,9 +572,6 @@ export class GeometryPrimitive extends RuntimePrimitive {
     }
   }
 
-  /**
-   * @internal
-   */
   private _adoptLineUpload(frameState: GeometryFrame): void {
     const upload = this._lineUpload;
     const geometries = this._geometries;
@@ -629,9 +617,6 @@ export class GeometryPrimitive extends RuntimePrimitive {
     this._lineUploadAdopted = true;
   }
 
-  /**
-   * @internal
-   */
   private* _prepare(frameState: GeometryFrame): Generator<void> {
     const projection = frameState.mapProjection;
     if (!(projection instanceof GeographicProjection) && !(projection instanceof WebMercatorProjection)) {
@@ -756,9 +741,6 @@ export class GeometryPrimitive extends RuntimePrimitive {
     }
   }
 
-  /**
-   * @internal
-   */
   private* _prepareCombined(frameState: GeometryFrame): Generator<void> {
     const result = this._combinedResult;
     if (!result)
@@ -827,9 +809,6 @@ export class GeometryPrimitive extends RuntimePrimitive {
       owner.release();
   }
 
-  /**
-   * @internal
-   */
   private _fail(frameState: GeometryFrame, error: unknown, detached = false): void {
     this._started = true;
     this._preparation = undefined;

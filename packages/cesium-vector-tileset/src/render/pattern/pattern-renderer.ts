@@ -37,10 +37,6 @@ import {
   TextureMagnificationFilter,
   TextureMinificationFilter,
 } from 'cesium';
-import {
-  atlasLayoutKey,
-  SharedAtlasTextures,
-} from '../../assets/shared-atlas-textures';
 import { FillBucket, FillExtrusionBucket, LineBucket } from '../../data/bucket-runtime';
 import { FILL_TRANSLATION_SHADER, FillGeometryPrimitive } from '../geometry/fill-geometry-primitive';
 import { geometryBytes } from '../geometry/geometry-bytes';
@@ -58,6 +54,10 @@ import { FeaturePicking, instanceFeatureIndex } from '../scene/feature-picking';
 import { LayerCollections } from '../scene/layer-collections';
 import { destroyPrimitiveResources } from '../scene/primitive-tile-update';
 import { RetiredPool } from '../scene/retired-pool';
+import {
+  atlasLayoutKey,
+  SharedAtlasTextures,
+} from '../shared-atlas-textures';
 import { fillBucketPrimitives, lineBucketPrimitives } from '../vector/bucket-geometry';
 import { extrusionBucketPrimitives, freezeExtrusionTranslation } from '../vector/extrusion-geometry';
 import {
@@ -115,7 +115,7 @@ interface PatternPrimitiveEntry {
   bytes: number;
 }
 
-export type PatternImageSource = HTMLCanvasElement | OffscreenCanvas;
+type PatternImageSource = HTMLCanvasElement | OffscreenCanvas;
 
 interface PatternAtlasEntry {
   /** Content key in _atlases and the shared texture registry (see patternAtlasKey). */
@@ -133,7 +133,7 @@ interface PatternAtlasEntry {
  * differ - pattern materials never sample outside the pattern rects, where
  * identical names + versions guarantee identical pixels.
  */
-export function patternAtlasKey(atlas: ImageAtlas): string {
+function patternAtlasKey(atlas: ImageAtlas): string {
   return `pattern/${atlasLayoutKey(atlas.patternPositions)}`;
 }
 
@@ -179,7 +179,7 @@ type PatternPaintSnapshot = {
   translation: ReturnType<FillGeometryPrimitive['captureCameraPaint']>;
 };
 
-export type PatternLightingSnapshot = ReadonlyMap<Primitive, PatternPaintSnapshot>;
+type PatternLightingSnapshot = ReadonlyMap<Primitive, PatternPaintSnapshot>;
 
 interface PatternLinePaint {
   instances: GeometryInstance[];
@@ -201,7 +201,7 @@ interface PatternStagedLayer {
 }
 
 /** Resume cursor for a suspended fill-branch extraction. */
-export interface PatternFillResume {
+interface PatternFillResume {
   fillIndex: number;
   groups: Map<string, PatternGeometryGroup>;
 }
@@ -213,7 +213,7 @@ export type PatternBuildBegun
   = | { status: 'complete'; update: PrimitiveTileUpdate }
     | { status: 'resumable'; state: PatternBuildState };
 
-export interface PatternBuildInput {
+interface PatternBuildInput {
   tileId: string;
   tileID: TileID;
   tileFeatureIndex: FeatureIndex | undefined;
@@ -280,7 +280,7 @@ function samePatternGeometry(previous: Map<string, string>, current: Map<string,
  * Line repeat counts live in vertex coordinates, so lines of different
  * lengths can share a material and one draw command.
  */
-export const PATTERN_MATERIAL_SOURCE = `
+const PATTERN_MATERIAL_SOURCE = `
 vec2 patternCoordinate(vec2 coordinate)
 {
     return mod(coordinate, vec2(1.0));
@@ -597,7 +597,7 @@ export class PatternTileRenderer {
    * Device-pixel scale applied to line widths, refreshed by the tileset before
    * every frame. Cesium's polyline shader multiplies by scene.pixelRatio, so
    * this only compensates for the tileset's devicePixelRatio (see
-   * CesiumVectorTileset._pixelRatioCompensation).
+   * pixelRatioCompensation in frame-preparation.ts).
    */
   pixelRatio = 1;
 
@@ -783,7 +783,6 @@ export class PatternTileRenderer {
 
   /**
    * Transfer replaced entries to the scene handoff without detaching them.
-   * @internal
    */
   private _retainEntries(entries: PatternPrimitiveEntry[]): PrimitiveTileUpdate['retained'] {
     if (entries.length === 0)
@@ -853,9 +852,6 @@ export class PatternTileRenderer {
     return false;
   }
 
-  /**
-   * @internal
-   */
   private _createTileState(
     tileFeatureIndex: FeatureIndex | undefined,
     buckets: { [layerId: string]: Bucket },
@@ -900,9 +896,6 @@ export class PatternTileRenderer {
     };
   }
 
-  /**
-   * @internal
-   */
   private _patternGeometryInputs(buckets: { [layerId: string]: Bucket }, layers: readonly PatternStyleLayer[], zoom: number | undefined): Map<string, string> {
     const inputs = new Map<string, string>();
     for (const layer of layers) {
@@ -942,9 +935,6 @@ export class PatternTileRenderer {
     return inputs;
   }
 
-  /**
-   * @internal
-   */
   private _sameTileInputs(
     state: PatternTileState,
     tileFeatureIndex: FeatureIndex | undefined,
@@ -982,9 +972,6 @@ export class PatternTileRenderer {
       && zoomDependentPaint === state.zoomDependentPaint;
   }
 
-  /**
-   * @internal
-   */
   private _updateTileState(
     state: PatternTileState | undefined,
     styleRevision: number,
@@ -1328,9 +1315,6 @@ export class PatternTileRenderer {
     this._builds.delete(state);
   }
 
-  /**
-   * @internal
-   */
   private _renderLayer(
     tileId: string,
     tileID: TileID,
@@ -1727,7 +1711,6 @@ export class PatternTileRenderer {
 
   /**
    * Take a retired entry, releasing and destroying it like an eviction.
-   * @internal
    */
   private _evictRetiredEntry(tileId: string): Material[] {
     const retired = this._retired.take(tileId);
@@ -1736,9 +1719,6 @@ export class PatternTileRenderer {
       : [];
   }
 
-  /**
-   * @internal
-   */
   private _evictRetiredEntries(tileId: string, entries: PatternPrimitiveEntry[]): Material[] {
     // A completed state is owned by its live or pooled entries, including
     // legitimate empty tiles. Replacing a pooled owner must preserve the
@@ -1821,8 +1801,8 @@ export class PatternTileRenderer {
   }
 
   /**
-   * Rescale the retired pool from the renderable footprint (see
-   * retiredPoolCapacity); shrinking past the new capacity evicts
+   * Rescale the retired pool to the data caches' capacity (see
+   * TileResidency.syncRetiredCapacity); shrinking past the new capacity evicts
    * oldest-first for destruction.
    */
   setRetiredCapacity(capacity: number): PrimitiveTileUpdate {
@@ -1837,7 +1817,6 @@ export class PatternTileRenderer {
    * Release a retired entry for good: detach (no-op when already detached),
    * release shared refs, destroy the orphaned primitives, and return
    * orphaned materials for tileset destruction.
-   * @internal
    */
   private _evictEntries(entries: PatternPrimitiveEntry[]): Material[] {
     const released = this._retireEntries(entries);
@@ -1856,7 +1835,6 @@ export class PatternTileRenderer {
    * tile maps). Atlas refs are released only for committed tiles: an
    * abandoned build never converted its build hold into per-primitive refs,
    * so releasing per entry would drive the shared count negative.
-   * @internal
    */
   private _retireEntries(entries: PatternPrimitiveEntry[], releaseAtlasRefs = true): { removed: Primitive[]; removedMaterials: Material[] } {
     const removed: Primitive[] = [];

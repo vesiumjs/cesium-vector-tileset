@@ -46,9 +46,6 @@ export class LineGeometryUpload {
       : this.counts[index];
   }
 
-  /**
-   * @internal
-   */
   private* _upload(geometries: Geometry[], locations: Record<string, number>, ranges: readonly LineIndexRange[], context: object): Generator<void> {
     for (const [geometryIndex, geometry] of geometries.entries()) {
       const attributes: object[] = [];
