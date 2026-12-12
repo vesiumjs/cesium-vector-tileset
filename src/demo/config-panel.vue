@@ -1,11 +1,24 @@
 <script setup lang="ts">
 import type { DemoSelection } from './demo-selection';
-import { ref, watch } from 'vue';
+import type { StyleId } from './preset-catalog';
+import { computed, ref, watch } from 'vue';
 import { demoPresets, modeOptions, stylePresets } from './preset-catalog';
 
+defineProps<{ urlIssues: string[] }>();
 const selection = defineModel<DemoSelection>({ required: true });
 const customStyleInput = ref(selection.value.style);
-const controlsOpen = ref(false);
+// Phones start with the map visible; wider screens start with the settings.
+const controlsOpen = ref(!matchMedia('(max-width: 720px)').matches);
+// A custom style URL takes the place of the preset in the style menu.
+const styleChoice = computed({
+  get: () => selection.value.style
+    ? 'custom'
+    : selection.value.source,
+  set: (source: StyleId) => {
+    selection.value.source = source;
+    selection.value.style = '';
+  },
+});
 
 watch(() => selection.value.style, style => customStyleInput.value = style);
 </script>
@@ -19,9 +32,12 @@ watch(() => selection.value.style, style => customStyleInput.value = style);
       aria-controls="controls-content"
       @click="controlsOpen = !controlsOpen"
     >
-      地图设置 <span>{{ controlsOpen ? '收起 −' : '展开 +' }}</span>
+      地图设置 <span>{{ controlsOpen ? '收起' : '展开' }}</span>
     </button>
-    <div id="controls-content" class="controls-content">
+    <div v-show="controlsOpen" id="controls-content" class="controls-content">
+      <p v-for="issue in urlIssues" :key="issue" class="notice" data-testid="url-issue">
+        链接参数 {{ issue }}
+      </p>
       <label class="field">
         场景
         <select v-model="selection.preset" data-testid="preset-select">
@@ -30,22 +46,23 @@ watch(() => selection.value.style, style => customStyleInput.value = style);
       </label>
       <label class="field">
         样式
-        <select v-model="selection.source" data-testid="source-select" @change="selection.style = ''">
+        <select v-model="styleChoice" data-testid="source-select">
+          <option v-if="selection.style" value="custom" disabled>自定义样式</option>
           <option v-for="item in stylePresets" :key="item.id" :value="item.id">{{ item.name }}</option>
         </select>
       </label>
       <label class="field">
         视图
         <select v-model="selection.mode" data-testid="scene-select">
-          <option v-for="item in modeOptions" :key="item.id" :value="item.id">{{ item.id === '3d' ? '三维地球' : item.id === '2d' ? '二维地图' : '哥伦布视图' }}</option>
+          <option v-for="item in modeOptions" :key="item.id" :value="item.id">{{ item.name }}</option>
         </select>
       </label>
       <label class="high-dpi">
         <input v-model="selection.highDpi" type="checkbox" data-testid="high-dpi-switch">
-        高清显示
+        高清渲染（按设备像素比）
       </label>
       <form class="custom-style" @submit.prevent="selection.style = customStyleInput.trim()">
-        <label for="style-url">自定义 Style JSON 地址</label>
+        <label for="style-url">自定义样式 JSON 地址</label>
         <div>
           <input
             id="style-url"
@@ -82,10 +99,26 @@ watch(() => selection.value.style, style => customStyleInput.value = style);
   font-size: 12px;
 }
 .controls-toggle {
-  display: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  min-height: 36px;
+  padding: 8px 10px;
+  border: 0;
+  font-weight: 600;
+}
+.controls-toggle span {
+  color: var(--demo-muted);
+  font-weight: normal;
 }
 .controls-content {
-  padding: 10px;
+  padding: 0 10px 10px;
+}
+.notice {
+  margin: 0 0 6px;
+  color: #ffd38a;
+  overflow-wrap: anywhere;
 }
 .field {
   display: grid;
@@ -147,31 +180,18 @@ a:focus-visible {
   color: var(--demo-accent);
 }
 @media (max-width: 720px) {
+  /* Leave the lower half of the screen and the FPS readout to the map. */
   .controls {
     right: calc(12px + env(safe-area-inset-right));
     width: auto;
+    max-height: 55dvh;
   }
-  .controls-toggle {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    width: 100%;
-    min-height: 44px;
-    padding: 8px 10px;
-    border: 0;
-  }
-  .controls-content {
-    display: none;
-    padding-top: 0;
-  }
-  .controls[data-expanded='true'] .controls-content {
-    display: block;
-  }
+  .controls-toggle,
   select,
   button,
   input[type='url'],
   .high-dpi {
-    min-height: 40px;
+    min-height: 44px;
   }
 }
 </style>
