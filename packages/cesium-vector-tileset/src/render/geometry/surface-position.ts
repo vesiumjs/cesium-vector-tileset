@@ -3,7 +3,27 @@ import { Cartesian4, ComponentDatatype, GeometryAttribute } from 'cesium';
 
 type Appearance = NonNullable<NonNullable<ConstructorParameters<typeof Primitive>[0]>['appearance']> & { uniforms?: Record<string, unknown> };
 
+/**
+ * Rewritten vertex shaders keyed by morph, lane count and source text. Each
+ * primitive gets its own appearance, but the variants come from a few shared
+ * shaders; keep one copy of each rewrite instead of one per primitive.
+ */
+const positionShaders = new Map<string, Map<string, string>>();
+
 function positionShader(source: string, morph: boolean, lanes: number): string {
+  let variants = positionShaders.get(source);
+  if (!variants)
+    positionShaders.set(source, variants = new Map());
+  const key = `${morph}:${lanes}`;
+  let shader = variants.get(key);
+  if (shader === undefined) {
+    shader = rewritePositionShader(source, morph, lanes);
+    variants.set(key, shader);
+  }
+  return shader;
+}
+
+function rewritePositionShader(source: string, morph: boolean, lanes: number): string {
   const names = [
     'position2DHigh',
     'position2DLow',
