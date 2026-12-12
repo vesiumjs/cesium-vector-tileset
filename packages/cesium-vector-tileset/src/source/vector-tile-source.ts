@@ -6,9 +6,9 @@ import type { OverscaledTileID } from '../tile/tile-id';
 import type { SourceEventType } from '../util/events';
 import type { WorkerChannel } from '../worker/worker-channel';
 import type { Source } from './source';
+import type { TileLoadAttempt } from './tile-loads';
 import type { OverzoomParameters, TileEncoding, WorkerTileParameters, WorkerTileResult } from './worker-source';
 
-import { TileLoadRequest } from '../tile/tile';
 import { TileBounds } from '../tile/tile-bounds';
 import { isAbortError } from '../util/abort-error';
 import { ensureError, hasHttpStatus } from '../util/errors';
@@ -18,6 +18,7 @@ import { pick } from '../util/objects';
 import { ResourceType, transformRequest } from '../util/request';
 import { MessageType } from '../worker/messages';
 import { loadTileJson } from './load-tilejson';
+import { TileLoads } from './tile-loads';
 
 type VectorTileSourceOptions = VectorSourceSpecification & {
   collectResourceTiming?: boolean;
@@ -29,11 +30,6 @@ export interface LoadTileResult {
    * Indicates that the tile requested was not modified.
    */
   unmodified?: boolean;
-}
-
-interface VectorTileLoadRequest extends TileLoadRequest<LoadTileResult | void> {
-  /** The active request may use a different worker from the retained bytes. */
-  channel?: WorkerChannel;
 }
 
 /**
@@ -65,7 +61,7 @@ export class VectorTileSource extends Evented<SourceEventType> implements Source
 
   private _removed = false;
 
-  private readonly _tileLoads = new Map<Tile, VectorTileLoadRequest>();
+  private readonly _tileLoads: TileLoads<LoadTileResult>;
 
   constructor(id: string, options: VectorTileSourceOptions, style: Style, eventedParent: Evented) {
     super();
@@ -97,6 +93,13 @@ export class VectorTileSource extends Evented<SourceEventType> implements Source
       throw new Error('vector tile sources must have a tileSize of 512');
     }
 
+    this._tileLoads = new TileLoads({
+      source: this.id,
+      style,
+      removed: () => this._removed,
+      attempt: (tile, attempt) => this._loadTile(tile, attempt),
+      fail: (tile, err) => this._failTileLoad(tile, err),
+    });
     this.setEventedParent(eventedParent);
   }
 
@@ -159,8 +162,7 @@ export class VectorTileSource extends Evented<SourceEventType> implements Source
 
   async onRemove(): Promise<void> {
     this._removed = true;
-    for (const request of this._tileLoads.values())
-      request.controller.abort();
+    this._tileLoads.abortAll();
     if (this._tileJSONRequest) {
       this._tileJSONRequest.abort();
       this._tileJSONRequest = undefined;
@@ -172,111 +174,65 @@ export class VectorTileSource extends Evented<SourceEventType> implements Source
     return Object.assign({}, this._options);
   }
 
-  loadTile(tile: Tile): Promise<LoadTileResult | void> {
-    if (this._removed || tile.aborted) {
-      return Promise.resolve();
-    }
-    const active = this._tileLoads.get(tile);
-    if (active) {
-      active.version++;
-      return active.promise;
-    }
-    const request = new TileLoadRequest<LoadTileResult | void>(current => this._loadTile(tile, current));
-    this._tileLoads.set(tile, request);
-    tile.abortController = request.controller;
-    tile.loadPromise = request.promise;
-    const finish = () => {
-      if (this._tileLoads.get(tile) === request)
-        this._tileLoads.delete(tile);
-      if (tile.loadPromise === request.promise)
-        tile.loadPromise = undefined;
-      if (tile.abortController === request.controller)
-        delete tile.abortController;
-    };
-    void request.promise.then(finish, finish);
-    return request.promise;
+  loadTile(tile: Tile): Promise<LoadTileResult | undefined> {
+    return this._tileLoads.load(tile);
   }
 
-  private async _loadTile(tile: Tile, request: VectorTileLoadRequest): Promise<LoadTileResult | void> {
-    while (!this._removed && !tile.aborted && !request.controller.signal.aborted) {
-      const version = request.version;
-      const style = this.style;
-      const parseState = style.getSourceParseState(this.id);
-      const superseded = () => version !== request.version || parseState !== style.getSourceParseState(this.id);
-      try {
-        await request.wait(parseState.ready);
-        if (superseded())
-          continue;
-        const url = tile.tileID.canonical.url(this.tiles, this.style.pixelRatio, this.scheme);
-        const params: WorkerTileParameters = {
-          request: await request.wait(transformRequest(url, ResourceType.Tile, this.style.transformRequest)),
-          uid: tile.uid,
-          tileID: tile.tileID,
-          world: tile.tileID.canonical.world.descriptor,
-          zoom: tile.tileID.overscaledZ,
-          type: this.type,
-          source: this.id,
-          pixelRatio: this.style.pixelRatio,
-          promoteId: this.promoteId,
-          encoding: this.encoding,
-          overzoomParameters: await request.wait(this._getOverzoomParameters(tile)),
-          etag: tile.etag,
-          hasData: tile.hasData(),
-        };
-        if (params.request) {
-          params.request.collectResourceTiming = this._collectResourceTiming;
-        }
-        await request.wait(this.style.dispatcher.waitForInitComplete());
-        if (this._removed || tile.aborted || request.controller.signal.aborted) {
-          return;
-        }
-        if (superseded())
-          continue;
-        let messageType: typeof MessageType.loadTile | typeof MessageType.reloadTile = MessageType.reloadTile;
-        let channel = tile.channel;
-        if (!tile.channel || tile.state === 'expired') {
-          channel = this.style.dispatcher.getReadyChannel();
-          messageType = MessageType.loadTile;
-        }
-        if (!channel) {
-          throw new Error(`No channel is available for tile ${tile.uid}.`);
-        }
-        request.channel = channel;
-        // A pending refresh owns its cancellation channel, while tile.channel
-        // continues to identify the worker that can reparse retained data.
-        tile.channel ??= channel;
-        const data = await request.wait(channel.sendAsync({ type: messageType, data: params }, request.controller));
-        if (this._removed || tile.aborted || request.controller.signal.aborted) {
-          return;
-        }
-        if (superseded())
-          continue;
-        if (!data?.etagUnmodified)
-          tile.channel = channel;
-        this._afterTileLoadWorkerResponse(tile, data);
-
-        const result: LoadTileResult = {};
-        if (data?.etagUnmodified)
-          result.unmodified = true;
-        return result;
-      }
-      catch (err) {
-        if (this._removed || tile.aborted || request.controller.signal.aborted || isAbortError(err)) {
-          return;
-        }
-        if (superseded())
-          continue;
-        // A first 304 published nothing and left no decoded worker result.
-        // Its next attempt must download, rather than reparse an empty cache.
-        if (hasHttpStatus(err) && err.status === 304 && !tile.hasData())
-          tile.channel = undefined;
-        if (err && (!hasHttpStatus(err) || err.status !== 404)) {
-          throw err;
-        }
-        this._afterTileLoadWorkerResponse(tile, undefined);
-        return;
-      }
+  private async _loadTile(tile: Tile, attempt: TileLoadAttempt): Promise<LoadTileResult> {
+    const url = tile.tileID.canonical.url(this.tiles, this.style.pixelRatio, this.scheme);
+    const params: WorkerTileParameters = {
+      request: await attempt.step(transformRequest(url, ResourceType.Tile, this.style.transformRequest)),
+      uid: tile.uid,
+      tileID: tile.tileID,
+      world: tile.tileID.canonical.world.descriptor,
+      zoom: tile.tileID.overscaledZ,
+      type: this.type,
+      source: this.id,
+      pixelRatio: this.style.pixelRatio,
+      promoteId: this.promoteId,
+      encoding: this.encoding,
+      overzoomParameters: await attempt.step(this._getOverzoomParameters(tile)),
+      etag: tile.etag,
+      hasData: tile.hasData(),
+    };
+    if (params.request) {
+      params.request.collectResourceTiming = this._collectResourceTiming;
     }
+    await attempt.step(this.style.dispatcher.waitForInitComplete());
+    let messageType: typeof MessageType.loadTile | typeof MessageType.reloadTile = MessageType.reloadTile;
+    let channel = tile.channel;
+    if (!tile.channel || tile.state === 'expired') {
+      channel = this.style.dispatcher.getReadyChannel();
+      messageType = MessageType.loadTile;
+    }
+    if (!channel) {
+      throw new Error(`No channel is available for tile ${tile.uid}.`);
+    }
+    attempt.channel = channel;
+    // A pending refresh owns its cancellation channel, while tile.channel
+    // continues to identify the worker that can reparse retained data.
+    tile.channel ??= channel;
+    const data = await attempt.step(channel.sendAsync({ type: messageType, data: params }, attempt.controller));
+    if (!data?.etagUnmodified)
+      tile.channel = channel;
+    this._afterTileLoadWorkerResponse(tile, data);
+
+    const result: LoadTileResult = {};
+    if (data?.etagUnmodified)
+      result.unmodified = true;
+    return result;
+  }
+
+  private _failTileLoad(tile: Tile, err: unknown): undefined {
+    // A first 304 published nothing and left no decoded worker result.
+    // Its next attempt must download, rather than reparse an empty cache.
+    if (hasHttpStatus(err) && err.status === 304 && !tile.hasData())
+      tile.channel = undefined;
+    if (err && (!hasHttpStatus(err) || err.status !== 404)) {
+      throw err;
+    }
+    this._afterTileLoadWorkerResponse(tile, undefined);
+    return undefined;
   }
 
   /**
@@ -313,12 +269,9 @@ export class VectorTileSource extends Evented<SourceEventType> implements Source
   }
 
   async abortTile(tile: Tile): Promise<void> {
-    const channel = this._tileLoads.get(tile)?.channel ?? tile.channel;
+    const channel = this._tileLoads.activeChannel(tile) ?? tile.channel;
     tile.aborted = true;
-    if (tile.abortController) {
-      tile.abortController.abort();
-      delete tile.abortController;
-    }
+    this._tileLoads.abort(tile);
     if (channel) {
       await channel.sendAsync({
         type: MessageType.abortTile,
@@ -328,9 +281,11 @@ export class VectorTileSource extends Evented<SourceEventType> implements Source
   }
 
   async unloadTile(tile: Tile): Promise<void> {
-    const request = this._tileLoads.get(tile);
-    const channels = new Set([tile.channel, request?.channel]);
-    request?.controller.abort();
+    const channels = new Set([
+      tile.channel,
+      this._tileLoads.activeChannel(tile),
+    ]);
+    this._tileLoads.abort(tile);
     tile.unloadVectorData();
     await Promise.all([...channels].filter((channel): channel is WorkerChannel => channel !== undefined).map(channel => channel.sendAsync({
       type: MessageType.removeTile,
