@@ -101,6 +101,15 @@ map.updateImage('marker', nextImageData); // 尺寸须与原图相同。
 map.removeImage('marker');
 ```
 
+**要素状态。** 为单个要素设置状态值，供绘制属性中的 `["feature-state", ...]` 表达式读取，例如高亮拾取到的要素。修改后重新绘制，不重新加载瓦片。矢量数据源须给出 `sourceLayer`，GeoJSON 数据源不能给出。须在样式加载后调用；目标无效时通过 `errorEvent` 报告。
+
+```ts
+map.setFeatureState({ source: 'buildings', sourceLayer: 'building', id: 42 }, { selected: true });
+map.getFeatureState({ source: 'buildings', sourceLayer: 'building', id: 42 }); // { selected: true }
+map.removeFeatureState({ source: 'buildings', sourceLayer: 'building', id: 42 }, 'selected');
+map.removeFeatureState({ source: 'buildings', sourceLayer: 'building' }); // 清除该图层所有要素的状态。
+```
+
 **移除地图。** `viewer.scene.primitives.remove(map)` 会同时销毁地图；如果集合创建时设置了 `destroyPrimitives: false`，需要自行调用 `map.destroy()`。
 
 全部配置项和方法见包内的 TypeScript 类型声明。

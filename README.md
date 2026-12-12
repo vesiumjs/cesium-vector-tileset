@@ -101,6 +101,15 @@ map.updateImage('marker', nextImageData); // Same size as before.
 map.removeImage('marker');
 ```
 
+**Feature state.** Set per-feature values that `["feature-state", ...]` expressions in paint properties read, for example to highlight a picked feature. The map repaints without reloading tiles. Vector sources need `sourceLayer`; GeoJSON sources must not set it. Call these after the style has loaded; invalid targets are reported on `errorEvent`.
+
+```ts
+map.setFeatureState({ source: 'buildings', sourceLayer: 'building', id: 42 }, { selected: true });
+map.getFeatureState({ source: 'buildings', sourceLayer: 'building', id: 42 }); // { selected: true }
+map.removeFeatureState({ source: 'buildings', sourceLayer: 'building', id: 42 }, 'selected');
+map.removeFeatureState({ source: 'buildings', sourceLayer: 'building' }); // Every feature in the layer.
+```
+
 **Removing the map.** `viewer.scene.primitives.remove(map)` destroys the map as well, unless the collection was created with `destroyPrimitives: false`. In that case, call `map.destroy()` yourself.
 
 The TypeScript declarations document every option and method.

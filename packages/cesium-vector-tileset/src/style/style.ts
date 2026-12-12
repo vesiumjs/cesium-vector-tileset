@@ -15,6 +15,7 @@ import type { MissingImageRequestHandler } from '../assets/style-images';
 import type { WorldCoordinateHelper } from '../geo/world-coordinate-helper';
 import type { AnySourceSpecification, Source } from '../source/source';
 import type { TilesetStyleSpecification as StyleSpecification } from '../tileset-options';
+import type { TilesetFeatureIdentifier } from '../tileset-types';
 import type { StyleEventType } from '../util/events';
 import type { RequestTransformFunction } from '../util/request';
 import type { GetDashesParameters, GetDashesResponse, GetGlyphsParameters, GetGlyphsResponse, GetImagesParameters, GetImagesResponse } from '../worker/messages';
@@ -72,24 +73,6 @@ interface PendingSourceParseState extends SourceParseState {
   workerReady: boolean;
   resolve: () => void;
   reject: (error: unknown) => void;
-}
-
-/**
- * A feature identifier that is bound to a source
- */
-interface FeatureIdentifier {
-  /**
-   * Unique id of the feature.
-   */
-  id?: string | number | undefined;
-  /**
-   * The id of the vector or GeoJSON source for the feature.
-   */
-  source: string;
-  /**
-   * For vector tile sources, `sourceLayer` is required.*
-   */
-  sourceLayer?: string | undefined;
 }
 
 /**
@@ -1491,7 +1474,7 @@ export class Style extends Evented<StyleEventType> {
     this._serializedLayers = null;
   }
 
-  setFeatureState(target: FeatureIdentifier, state: FeatureState): void {
+  setFeatureState(target: TilesetFeatureIdentifier, state: FeatureState): void {
     this._checkLoaded();
     const sourceId = target.source;
     const sourceLayer = target.sourceLayer;
@@ -1523,7 +1506,7 @@ export class Style extends Evented<StyleEventType> {
     tilePyramid.setFeatureState(sourceLayer ?? '', target.id, state);
   }
 
-  removeFeatureState(target: FeatureIdentifier, key?: string): void {
+  removeFeatureState(target: TilesetFeatureIdentifier, key?: string): void {
     this._checkLoaded();
     const sourceId = target.source;
     const tilePyramid = this.tilePyramids[sourceId];
@@ -1551,7 +1534,7 @@ export class Style extends Evented<StyleEventType> {
     tilePyramid.removeFeatureState(sourceLayer, target.id, key);
   }
 
-  getFeatureState(target: FeatureIdentifier): FeatureState | undefined {
+  getFeatureState(target: TilesetFeatureIdentifier): FeatureState | undefined {
     this._checkLoaded();
     const sourceId = target.source;
     const sourceLayer = target.sourceLayer;
@@ -1568,10 +1551,7 @@ export class Style extends Evented<StyleEventType> {
     }
     if (target.id === undefined) {
       this.fire(new ErrorEvent(new Error('The feature id parameter must be provided.')));
-    }
-
-    if (target.id === undefined) {
-      return {};
+      return;
     }
     return tilePyramid.getFeatureState(sourceLayer ?? '', target.id);
   }

@@ -5,7 +5,7 @@ import type {
 } from 'cesium';
 import type { Style } from '../../style/style';
 import type { CesiumVectorTilesetOptions, TilesetStyleSpecification as StyleSpecification } from '../../tileset-options';
-import type { TilesetImage, TilesetImageOptions, TilesetStats } from '../../tileset-types';
+import type { TilesetFeatureIdentifier, TilesetImage, TilesetImageOptions, TilesetStats } from '../../tileset-types';
 import type { SourceDataEvent, StyleDataEvent } from '../../util/events';
 import type { RequestTransformFunction } from '../../util/request';
 import type { VectorPaintFrame } from '../vector/vector-paint-updater';
@@ -352,6 +352,24 @@ export class TilesetRenderer {
   removeImage(id: string): void {
     this._assertNotDestroyed();
     this.style.removeImage(id);
+  }
+
+  // Feature state takes effect when the next frame coalesces it into tiles.
+  setFeatureState(target: TilesetFeatureIdentifier, state: Record<string, unknown>): void {
+    this._assertNotDestroyed();
+    this.style.setFeatureState(target, state);
+    this.wake.request();
+  }
+
+  removeFeatureState(target: TilesetFeatureIdentifier, key?: string): void {
+    this._assertNotDestroyed();
+    this.style.removeFeatureState(target, key);
+    this.wake.request();
+  }
+
+  getFeatureState(target: TilesetFeatureIdentifier): Record<string, unknown> | undefined {
+    this._assertNotDestroyed();
+    return this.style.getFeatureState(target);
   }
 
   /**

@@ -22,6 +22,20 @@ export interface TilesetPickObject {
 /** Picked raster tile. Raster layers have no features, so `properties` is always `{}`. */
 export type RasterPickObject = TilesetPickObject & { type: 'raster' };
 
+/** Identifies one feature of a source for feature state, as in MapLibre's `setFeatureState`. */
+export interface TilesetFeatureIdentifier {
+  /** Style source ID. */
+  source: string;
+  /** Layer name inside the vector tile; required for vector sources and not allowed for GeoJSON sources. */
+  sourceLayer?: string;
+  /**
+   * Feature ID from the tile data or the source's `promoteId`. Required except
+   * for {@link CesiumVectorTileset.removeFeatureState}, where omitting it
+   * clears the state of every feature in the source (layer).
+   */
+  id?: number | string;
+}
+
 /** Unpremultiplied RGBA pixels for a named style image. */
 export interface TilesetImage {
   width: number;
