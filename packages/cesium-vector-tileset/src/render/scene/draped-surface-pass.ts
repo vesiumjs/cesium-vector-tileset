@@ -1,4 +1,5 @@
 import type { BufferPolygonCollection, HeightReference as HeightReferenceType, Rectangle, SceneMode as SceneModeType } from 'cesium';
+import type { NativeRenderState } from '../../cesium-internals';
 import type { VectorDrapingProvider } from '../vector/vector-tile-renderer';
 import type { DrawBatch } from './draw-batch';
 import type { DrawCommands } from './draw-commands';
@@ -126,6 +127,30 @@ const textureUniforms = [
   'u_vectorWidthTexture',
 ] as const;
 const sceneHubs = new WeakMap<object, SceneHub>();
+
+/**
+ * `RenderState.fromCache` serializes its argument to look up the cache and
+ * adds a reference that is never released, so derived states are resolved
+ * once: the slot state once, and the per-terrain-command state once per
+ * terrain source state (itself a cached, immutable RenderState).
+ */
+const surfaceDepthTest = { enabled: true, func: DepthFunction.LESS_OR_EQUAL };
+let slotRenderState: NativeRenderState | undefined;
+const drapedRenderStates = new WeakMap<SurfaceState, NativeRenderState>();
+
+function drapedRenderState(source: SurfaceState): NativeRenderState {
+  let state = drapedRenderStates.get(source);
+  if (!state) {
+    state = RenderState.fromCache({
+      ...source,
+      depthTest: surfaceDepthTest,
+      depthMask: false,
+      blending: BlendingState.PRE_MULTIPLIED_ALPHA_BLEND,
+    });
+    drapedRenderStates.set(source, state);
+  }
+  return state;
+}
 
 interface CollectionEntry { frameNumber: number; heightReference: HeightReferenceType }
 interface SurfaceEntry {
@@ -428,8 +453,8 @@ export class DrapedSurfacePass {
         ...drawBatchForOwner(group[0])!,
         kind: 'fill',
       } as DrawBatch);
-      run.slot.renderState = RenderState.fromCache({
-        depthTest: { enabled: true, func: DepthFunction.LESS_OR_EQUAL },
+      run.slot.renderState = slotRenderState ??= RenderState.fromCache({
+        depthTest: surfaceDepthTest,
         depthMask: false,
         blending: BlendingState.PRE_MULTIPLIED_ALPHA_BLEND,
       });
@@ -508,12 +533,7 @@ export class DrapedSurfacePass {
         command.castShadows = false;
         command.receiveShadows = false;
         command.pickId = 'vectorPickColorOver(vec4(0.0))';
-        command.renderState = RenderState.fromCache({
-          ...source.renderState,
-          depthTest: run.slot.renderState!.depthTest,
-          depthMask: false,
-          blending: BlendingState.PRE_MULTIPLIED_ALPHA_BLEND,
-        });
+        command.renderState = drapedRenderState(source.renderState);
         if (entry.uniformSource !== source.uniformMap) {
           entry.uniformSource = source.uniformMap;
           entry.uniformMap = { ...source.uniformMap };
