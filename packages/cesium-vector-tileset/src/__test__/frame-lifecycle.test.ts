@@ -200,13 +200,6 @@ async function uploadedWaterLifecycle(tileID = new OverscaledTileID(13, 0, 13, 4
     generation: new TileGeneration(data, internals.style.styleRevision, state.mode!, internals.vector.tileBuildLayers(tileId)!.generationId, { vector: 'complete', pattern: true, symbol: true }),
     featureIndex: data.latestFeatureIndex,
     retainPreviousGeneration: false,
-    previousVector: [],
-    retiredVector: [],
-    addedVector: [],
-    raster: { added: [], removed: [], removedMaterials: [] },
-    addedSymbols: [],
-    removedSymbols: [],
-    firstUpdateSymbols: [],
   });
   let previousView: Matrix4 | undefined;
   const tick = (viewports = 1) => {

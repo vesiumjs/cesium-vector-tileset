@@ -7,8 +7,8 @@ import type { FeatureIndex } from '../../data/feature-index';
 import type { FillExtrusionStyleLayer } from '../../style/style-layer/fill-extrusion-style-layer';
 import type { FillStyleLayer } from '../../style/style-layer/fill-style-layer';
 import type { CanonicalTileID, OverscaledTileID } from '../../tile/tile-id';
+import type { PatternPickObject } from '../../tileset-types';
 import type { FrozenLineCameraPaint } from '../line/frozen-line-paint';
-import type { TilesetPickObject } from '../scene/feature-picking';
 
 import type { Budget } from '../scene/frame-budget';
 import type { MemoryBudgetVisitor } from '../scene/gpu-memory-budget';
@@ -47,10 +47,11 @@ import { geometryBytes } from '../geometry/geometry-bytes';
 import { ExtrusionGeometryPrimitive, GeometryPrimitive } from '../geometry/geometry-primitive';
 import { freezeLineFeaturePaint } from '../line/frozen-line-paint';
 import { lineAppearanceForMode } from '../line/line-appearance-mode';
+import { PatternLineAppearance } from '../line/line-appearances';
 import { linePaintUniforms } from '../line/line-family';
 import { createLineGeometry } from '../line/line-geometry';
 import { lineGroundScale } from '../line/line-ground-scale';
-import { linePages, PatternLineAppearance } from '../line/line-renderer';
+import { linePages } from '../line/line-renderer';
 import { LineTileClip, SURFACE_TILE_CLIP_FRAGMENT } from '../line/line-tile-clip';
 import { linePaintForOwner, registerDrawBatch, registerLinePaint, registerTileClip } from '../scene/draw-batch';
 import { FeaturePicking } from '../scene/feature-picking';
@@ -78,11 +79,6 @@ import {
 } from './pattern-geometry';
 
 type TileID = CanonicalTileID | OverscaledTileID;
-
-export interface PatternPrimitiveID extends TilesetPickObject {
-  type: 'fill' | 'line' | 'fill-extrusion';
-  featureIndex: number;
-}
 
 /** Required by paint refresh and Native instance attributes without picking. */
 interface PatternFeatureID {
@@ -1418,7 +1414,7 @@ export class PatternTileRenderer {
       group.geometryInstances.push(entry.geometryInstance);
       group.entries.push(entry);
     };
-    const allowPicking = this._picking.enabled(layer.type as PatternPrimitiveID['type']);
+    const allowPicking = this._picking.enabled(layer.type as PatternPickObject['type']);
     const makeId = (featureIndex: number): PatternFeatureID => allowPicking
       ? {
           ...this._picking.feature(layer, tileFeatureIndex, featureIndex),

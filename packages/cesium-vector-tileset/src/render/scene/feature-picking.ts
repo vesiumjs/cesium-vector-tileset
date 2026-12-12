@@ -1,17 +1,8 @@
 import type { FeatureIndex } from '../../data/feature-index';
 import type { StyleLayer } from '../../style/style-layer';
 import type { PickableLayerType, TilesetPickingOptions } from '../../tileset-options';
+import type { TilesetPickObject } from '../../tileset-types';
 import { GEOJSON_TILE_LAYER_NAME } from '../../data/feature-index';
-
-/** Metadata returned directly by Cesium's geometry id or collection pickObject. */
-export interface TilesetPickObject {
-  type: PickableLayerType;
-  layerId: string;
-  source: string;
-  sourceLayer?: string;
-  featureId?: number | string;
-  properties: Record<string, unknown>;
-}
 
 /** Construction-time policy and feature metadata shared by all render tracks. */
 export class FeaturePicking {

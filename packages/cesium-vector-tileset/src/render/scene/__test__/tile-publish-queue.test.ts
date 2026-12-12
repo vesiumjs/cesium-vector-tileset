@@ -450,7 +450,7 @@ function advanceToLines(state: ReturnType<typeof vectorFixture>) {
   expect(build.phase).toBe('extrusions');
   const publication = state.published.find(result => result.stage === 'lines')!;
   expect(publication).toBeDefined();
-  const lines = publication.addedVector.find(collection => collection instanceof PrimitiveCollection
+  const lines = publication.vector!.added.find(collection => collection instanceof PrimitiveCollection
     && collection.length > 0 && collection.get(0) instanceof GeometryPrimitive) as PrimitiveCollection;
   expect(lines).toBeInstanceOf(PrimitiveCollection);
   return {
@@ -532,7 +532,7 @@ describe('detached vector preparation on idle ticks', () => {
 
       // The old implementation has a real, finished line owner here, but
       // leaves it detached until every extrusion and point has been built.
-      const publication = state.published.find(result => result.addedVector.includes(lines));
+      const publication = state.published.find(result => result.vector?.added.includes(lines));
       expect.soft(publication, 'finished lines must publish before extrusion completion').toBeDefined();
       expect.soft(state.vector.getTileCollections(tileId)).toContain(lines);
       expect.soft(root.contains(lines), 'the published line must reach the actual Scene first-update queue').toBe(true);
@@ -650,7 +650,7 @@ describe('detached vector preparation on idle ticks', () => {
       state.published.length = 0;
       const nextIndex = state.tile.latestFeatureIndex = new FeatureIndex();
       const { build, publication, lines } = advanceToLines(state);
-      expect(publication.previousVector).toEqual(oldOwners);
+      expect(publication!.vector!.previous).toEqual(oldOwners);
       expect(publication.retainPreviousGeneration).toBe(true);
       expect(scene.hasPendingReplacement(tileId)).toBe(true);
       expect(lines.show).toBe(false);
@@ -686,16 +686,16 @@ describe('visibility changes during tile publication', () => {
       state.queue.drain(budget, 100);
       const early = state.published.find(result => result.stage === 'symbol');
       expect(early, 'prepared symbols must not wait for vector conversion').toBeDefined();
-      expect(early!.firstUpdateSymbols).toHaveLength(1);
-      expect(early!.firstUpdateSymbols[0].get(0)).toBeInstanceOf(Primitive);
+      expect(early!.symbol!.added).toHaveLength(1);
+      expect(early!.symbol!.added[0].get(0)).toBeInstanceOf(Primitive);
       expect(state.published.some(result => result.stage === 'complete')).toBe(false);
       expect(state.queue.hasPendingSurfaces(`source/${state.tile.tileID.key}`)).toBe(true);
-      const material = early!.firstUpdateSymbols[0].get(0).appearance.material;
+      const material = early!.symbol!.added[0].get(0).appearance.material;
       const destroy = vi.spyOn(material, 'destroy');
       state.queue.clear();
       state.queue.clear();
       expect(state.symbol.releaseBuild, 'committed ownership belongs to the renderer').not.toHaveBeenCalled();
-      expect(renderer.getTileCollections(`source/${state.tile.tileID.key}`)).toEqual(early!.addedSymbols);
+      expect(renderer.getTileCollections(`source/${state.tile.tileID.key}`)).toEqual(early!.symbol!.added);
       expect(destroy).not.toHaveBeenCalled();
       renderer.removeTile(`source/${state.tile.tileID.key}`);
       expect(destroy).toHaveBeenCalledOnce();
@@ -703,7 +703,7 @@ describe('visibility changes during tile publication', () => {
       expect(destroy).toHaveBeenCalledOnce();
     }
     finally {
-      const collections = state.published.flatMap(result => result.addedSymbols);
+      const collections = state.published.flatMap(result => result.symbol?.added ?? []);
       renderer.removeAll();
       for (const collection of collections)
         collection.destroy();
@@ -733,7 +733,7 @@ describe('visibility changes during tile publication', () => {
     }
     finally {
       renderer.removeAll();
-      for (const collection of new Set(state.published.flatMap(result => result.addedSymbols)))
+      for (const collection of new Set(state.published.flatMap(result => result.symbol?.added ?? [])))
         collection.destroy();
       state.close();
     }

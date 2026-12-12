@@ -3,6 +3,7 @@ import type { Bucket } from '../../data/bucket';
 import type { FeatureIndex } from '../../data/feature-index';
 import type { CirclePrimitiveGeometry, FillPrimitiveGeometry, LinePrimitiveGeometry, ProjectedGeometryList } from '../../data/projected-geometry';
 import type { CanonicalTileID, OverscaledTileID } from '../../tile/tile-id';
+import type { TilePickObject } from '../../tileset-types';
 import type { Budget } from '../scene/frame-budget';
 import type { CircleFeatureStyle } from './feature-attributes';
 import { BufferPolygonMaterial, Cartesian3, Color } from 'cesium';
@@ -44,13 +45,6 @@ export interface PointRenderPrimitive {
   position: Cartesian3;
   style: CircleFeatureStyle;
   pickObject: TilePickObject;
-}
-
-export interface TilePickObject {
-  tileId: string;
-  layerId: string;
-  featureIndex: number;
-  generationId: number;
 }
 
 export interface TileRenderResult {

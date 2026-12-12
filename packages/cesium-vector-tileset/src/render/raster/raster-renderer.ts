@@ -6,7 +6,6 @@ import type {
 import type { RasterStyleLayer } from '../../style/style-layer/raster-style-layer';
 import type { CanonicalTileID, OverscaledTileID } from '../../tile/tile-id';
 import type { RasterFade } from '../../tile/tile-pyramid';
-import type { TilesetPickObject } from '../scene/feature-picking';
 import type { MemoryBudgetVisitor } from '../scene/gpu-memory-budget';
 import type { PrimitiveTileUpdate } from '../scene/primitive-tile-update';
 import type { RetainedSurface } from '../scene/scene-collections';
@@ -46,10 +45,6 @@ type TileID = CanonicalTileID | OverscaledTileID;
 export type RasterTextureData = HTMLImageElement | ImageBitmap | HTMLCanvasElement | HTMLVideoElement | ImageData;
 type RasterMaterialImage = RasterTextureData | OffscreenCanvas;
 type TextureSource = HTMLImageElement | ImageBitmap | HTMLCanvasElement | HTMLVideoElement | OffscreenCanvas;
-
-export type RasterPrimitiveID = TilesetPickObject & { type: 'raster' };
-
-export type RasterPrimitivePickObject = RasterPrimitiveID;
 
 interface RasterTileGeometry {
   tileId: string;

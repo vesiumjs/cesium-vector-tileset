@@ -94,14 +94,12 @@ function publishSurface(scene: SceneCollections, tileId: string, tileID: Oversca
     stage: complete ? 'complete' : 'surface',
     progress,
     retainPreviousGeneration: !complete,
-    previousVector: [],
-    retiredVector: [],
-    addedVector: [next],
-    raster: { removed: [], added: [], removedMaterials: [] },
-    removedSymbols: [],
-    addedSymbols: [],
-    firstUpdateSymbols: [],
-    retainedSurfaces: [retained],
+    vector: {
+      previous: [],
+      retired: [],
+      added: [next],
+      retainedSurfaces: [retained],
+    },
     featureIndex: undefined,
   };
   scene.applyPublication(result);

@@ -155,7 +155,20 @@ export interface DrapedSurfacePaint {
   visibility: ReadonlyMap<string, boolean>;
 }
 
-/** One hook per scene routes owned terrain colors out of Native's fused surface. */
+/**
+ * One hook per scene routes owned terrain colors out of Native's fused surface.
+ *
+ * Cesium bakes every terrain-clamped BufferPolygonCollection into the globe's
+ * own surface textures and draws them in the GLOBE pass, so style paint order
+ * against backgrounds, rasters and other layers is lost, and Cesium has no
+ * public hook to order those contributions. This hub therefore replaces two
+ * instance methods for the scene's lifetime: `VectorProvider.markForFrame`
+ * (keep owned collections out of the terrain bake) and `Globe.render` (re-emit
+ * the owned terrain draws in ordered runs). Every tileset in the scene shares
+ * the hub; the originals are restored when the last owner releases it or the
+ * scene swaps its provider or globe. These are Cesium internals, so each
+ * Cesium upgrade must re-verify draped rendering.
+ */
 class SceneHub {
   readonly scene: DrapedSurfaceScene;
   provider: DrapingProviderRuntime;

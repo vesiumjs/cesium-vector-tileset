@@ -5,7 +5,7 @@ import type { Budget } from './frame-budget';
 import type { PrimitiveTileUpdate } from './primitive-tile-update';
 import type { RenderFrameState } from './render-frame';
 import type { TileGeneration } from './tile-generation';
-import type { TilePublishResult } from './tile-publish-queue';
+import type { SymbolPublication, TilePublishResult, VectorPublication } from './tile-publish-queue';
 import { BufferPolygonCollection, PrimitiveCollection as CesiumPrimitiveCollection, Primitive } from 'cesium';
 import { collectionUpdate } from '../../cesium-internals';
 import { GeometryPrimitive, hasRunnableGeometryUpdate, updateGeometryWithBudget } from '../geometry/geometry-primitive';
@@ -371,15 +371,14 @@ export class SceneCollections {
   }
 
   applyPublication(result: TilePublishResult): void {
-    if (result.previousVector.length > 0 || result.retiredVector.length > 0 || result.addedVector.length > 0 || result.retainedSurfaces) {
-      this._applyVectorPublication(result);
-    }
-    this.applyRasterUpdate(result.raster);
+    if (result.vector)
+      this._applyVectorPublication(result, result.vector);
+    if (result.raster)
+      this.applyRasterUpdate(result.raster);
     if (result.pattern)
       this.applyPrimitiveUpdate(result.pattern);
-    if (result.removedSymbols.length > 0 || result.addedSymbols.length > 0 || result.retainedSymbols) {
-      this._applySymbolPublication(result);
-    }
+    if (result.symbol)
+      this._applySymbolPublication(result.tileId, result.symbol);
     if (result.stage === 'complete') {
       for (const replacement of this._replacements) {
         if (replacement.kind === 'vector' && replacement.tileId === result.tileId) {
@@ -463,13 +462,13 @@ export class SceneCollections {
   /**
    * @internal
    */
-  private _applySymbolPublication(result: TilePublishResult): void {
-    const firstUpdates = result.firstUpdateSymbols.filter(collection => !readyPrimitives(collection));
+  private _applySymbolPublication(tileId: string, symbol: SymbolPublication): void {
+    const firstUpdates = symbol.added.filter(collection => !readyPrimitives(collection));
     const old = new Set<PrimitiveCollection>();
     const abandoned = new Set<PrimitiveCollection>();
     const release: Array<() => void> = [];
     for (const replacement of [...this._replacements]) {
-      if (replacement.kind !== 'symbol' || replacement.tileId !== result.tileId) {
+      if (replacement.kind !== 'symbol' || replacement.tileId !== tileId) {
         continue;
       }
       this._forgetReplacement(replacement);
@@ -482,25 +481,25 @@ export class SceneCollections {
       }
       release.push(...replacement.release);
     }
-    if (result.retainedSymbols) {
+    if (symbol.retained) {
       let held = false;
-      for (const collection of result.retainedSymbols.collections) {
+      for (const collection of symbol.retained.collections) {
         if (!abandoned.has(collection) && collection.show && this._root.contains(collection)) {
           old.add(collection);
           held = true;
         }
       }
-      (held ? release : this._pendingRelease).push(result.retainedSymbols.release);
+      (held ? release : this._pendingRelease).push(symbol.retained.release);
     }
-    this.queueSymbolRemoval(result.removedSymbols.filter(collection => !old.has(collection)));
-    if (old.size > 0 && result.addedSymbols.length > 0) {
-      this._beginReplacement('symbol', result.tileId, old, new Set(result.addedSymbols), new Set(firstUpdates), release);
+    this.queueSymbolRemoval(symbol.removed.filter(collection => !old.has(collection)));
+    if (old.size > 0 && symbol.added.length > 0) {
+      this._beginReplacement('symbol', tileId, old, new Set(symbol.added), new Set(firstUpdates), release);
     }
     else {
       this.queueSymbolRemoval([...old]);
       this._pendingRelease.push(...release);
     }
-    for (const collection of result.addedSymbols) {
+    for (const collection of symbol.added) {
       if (!this._replacementForCollection.has(collection)) {
         collection.show = true;
       }
@@ -512,22 +511,22 @@ export class SceneCollections {
   /**
    * @internal
    */
-  private _applyVectorPublication(result: TilePublishResult): void {
+  private _applyVectorPublication(result: TilePublishResult, vector: VectorPublication): void {
     // Detail stages append to the committed generation. They must join its
     // pending handoff instead of retiring the surface the renderer still owns.
-    if (result.previousVector.length === 0 && result.retiredVector.length === 0) {
+    if (vector.previous.length === 0 && vector.retired.length === 0) {
       for (const replacement of this._replacements) {
         if (replacement.kind !== 'vector' || replacement.tileId !== result.tileId) {
           continue;
         }
-        for (const collection of result.addedVector) {
+        for (const collection of vector.added) {
           replacement.next.add(collection);
           replacement.waiting.add(collection);
           this._bindReplacement(collection, replacement);
           collection.show = false;
           this.add(collection);
         }
-        this.queueFirstUpdate(result.addedVector);
+        this.queueFirstUpdate(vector.added);
         return;
       }
     }
@@ -550,20 +549,20 @@ export class SceneCollections {
         this.detachForDestruction(collection);
       }
     }
-    for (const surface of result.retainedSurfaces ?? []) {
+    for (const surface of vector.retainedSurfaces ?? []) {
       retained.push(surface);
       for (const [primitive, parent] of surface.parents)
         this._parents.set(primitive, parent);
     }
-    for (const collection of result.previousVector) {
+    for (const collection of vector.previous) {
       if (!abandoned.has(collection) && this._root.contains(collection)) {
         old.add(collection);
       }
     }
-    const replacing = (old.size > 0 || retained.length > 0) && (result.addedVector.length > 0 || result.retainPreviousGeneration);
+    const replacing = (old.size > 0 || retained.length > 0) && (vector.added.length > 0 || result.retainPreviousGeneration);
     for (const collection of [
-      ...result.previousVector,
-      ...result.retiredVector,
+      ...vector.previous,
+      ...vector.retired,
     ]) {
       if (!replacing || !old.has(collection)) {
         collection.show = false;
@@ -572,7 +571,7 @@ export class SceneCollections {
     }
     if (replacing) {
       // A tile can hold an older pending handoff; tag the one just begun.
-      const replacement = this._beginReplacement('vector', result.tileId, old, new Set(result.addedVector), undefined, release, retained);
+      const replacement = this._beginReplacement('vector', result.tileId, old, new Set(vector.added), undefined, release, retained);
       replacement.generation = result.generation;
     }
     else {
@@ -586,10 +585,10 @@ export class SceneCollections {
       }
       this._pendingRelease.push(...release);
     }
-    for (const collection of result.addedVector) {
+    for (const collection of vector.added) {
       this.add(collection);
     }
-    this.queueFirstUpdate(result.addedVector);
+    this.queueFirstUpdate(vector.added);
   }
 
   /**

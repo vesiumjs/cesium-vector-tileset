@@ -348,13 +348,6 @@ describe('style replacement resource lifetime', () => {
         generation: new TileGeneration(child, internals.style.styleRevision, SceneMode.SCENE3D, internals.vector.tileBuildLayers(`land/${childID.key}`)!.generationId, { vector: 'complete', pattern: true, symbol: true }),
         featureIndex: child.latestFeatureIndex,
         retainPreviousGeneration: false,
-        previousVector: [],
-        retiredVector: [],
-        addedVector: [],
-        raster: { added: [], removed: [], removedMaterials: [] },
-        addedSymbols: [],
-        removedSymbols: [],
-        firstUpdateSymbols: [],
       });
       const [successor] = internals.vector.getTileCollections(`land/${childID.key}`);
       tileset.add(successor);

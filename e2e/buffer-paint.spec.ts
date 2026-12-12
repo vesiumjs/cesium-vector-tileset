@@ -1,7 +1,7 @@
 import type { CircleLayerSpecification, FillLayerSpecification, StyleSpecification } from '@maplibre/maplibre-gl-style-spec';
 import type { Color } from 'cesium';
+import type { TilePickObject } from '../packages/cesium-vector-tileset/index';
 import type { CircleCollection } from '../packages/cesium-vector-tileset/src/render/circle/circle-collection';
-import type { TilePickObject } from '../packages/cesium-vector-tileset/src/render/vector/tile-conversion';
 import type { NativeBufferCollection, NativeBufferMaterial, NativeCommand, NativeVertexArray } from './fixtures/browser-types';
 import assert from 'node:assert/strict';
 import { Buffer } from 'node:buffer';

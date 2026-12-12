@@ -83,19 +83,42 @@ export interface TilePublishResult {
   /** Immutable observation of this commit; continuing work uses generation instead. */
   progress: Readonly<TilePublicationProgress>;
   generation: TileGeneration;
-  pattern?: PrimitiveTileUpdate;
   /** Keep picks from the still-visible old symbols until the detail stage swaps them. */
   retainPreviousGeneration: boolean;
-  previousVector: readonly VectorCollection[];
-  retiredVector: readonly VectorCollection[];
-  addedVector: readonly VectorCollection[];
-  raster: RasterTileUpdate;
-  removedSymbols: readonly PrimitiveCollection[];
-  addedSymbols: readonly PrimitiveCollection[];
-  firstUpdateSymbols: readonly PrimitiveCollection[];
-  retainedSymbols?: { collections: readonly PrimitiveCollection[]; release: () => void };
-  retainedSurfaces?: RetainedSurface[];
   featureIndex: Tile['latestFeatureIndex'];
+  /** Track resources this commit attaches, detaches or hands off; absent tracks are untouched. */
+  vector?: VectorPublication;
+  raster?: RasterTileUpdate;
+  pattern?: PrimitiveTileUpdate;
+  symbol?: SymbolPublication;
+}
+
+/**
+ * Vector collections one commit swaps in. A first surface commit always
+ * carries this, even when empty, so Scene settles the tile's handoff; a detail
+ * stage carries it only when it appends collections to the committed generation.
+ */
+export interface VectorPublication {
+  previous: readonly VectorCollection[];
+  retired: readonly VectorCollection[];
+  added: readonly VectorCollection[];
+  /** Pattern and raster surfaces the new generation displaces. */
+  retainedSurfaces?: RetainedSurface[];
+}
+
+/** Symbol collections one commit swaps in; added collections still need their first GPU update. */
+export interface SymbolPublication {
+  removed: readonly PrimitiveCollection[];
+  added: readonly PrimitiveCollection[];
+  retained?: { collections: readonly PrimitiveCollection[]; release: () => void };
+}
+
+type TrackPublications = Pick<TilePublishResult, 'vector' | 'raster' | 'pattern' | 'symbol'>;
+
+function symbolPublication(removed: readonly PrimitiveCollection[], added: readonly PrimitiveCollection[] = [], retained?: SymbolPublication['retained']): SymbolPublication | undefined {
+  return removed.length > 0 || added.length > 0 || retained
+    ? { removed, added, retained }
+    : undefined;
 }
 
 /** Scene and style inputs that a publication needs, supplied by the tileset. */
@@ -173,7 +196,7 @@ export class TilePublishQueue {
         const job = jobs[(previous + 1 + index) % jobs.length];
         this._idleJob = job.tileId;
         this._begin(job);
-        this._buildVector(job, budget);
+        this._buildVector(job, this._vectorBuild(job), budget);
         steps++;
         if (job.surfaces === 'surface-ready' || job.surfaces === 'lines-ready' || job.surfaces === 'vector-ready') {
           ready++;
@@ -593,11 +616,12 @@ export class TilePublishQueue {
         return 0;
     }
     else if (job.surfaces !== 'done') {
+      const build = this._vectorBuild(job);
       if (job.surfaces === 'surface' || job.surfaces === 'vector')
-        this._buildVector(job, budget);
+        this._buildVector(job, build, budget);
       if (job.surfaces !== 'surface-ready' && job.surfaces !== 'lines-ready' && job.surfaces !== 'vector-ready')
         return 0;
-      this._commitVector(job, job.surfaces === 'surface-ready'
+      this._commitVector(job, build, job.surfaces === 'surface-ready'
         ? 'surface'
         : job.surfaces === 'lines-ready'
           ? 'lines'
@@ -714,14 +738,24 @@ export class TilePublishQueue {
   /**
    * @internal
    */
-  private _buildVector(job: PublishJob, budget: Budget): SurfacePhase {
-    if (!this._options.vector.advanceTileBuild(job.vectorBuild!, budget)) {
-      if (job.surfaces === 'surface' && job.vectorBuild!.phase === 'details') {
-        job.surfaces = job.vectorBuild!.entries.length > 0 && this._options.vector.getTileCollections(job.tileId).length === 0
+  private _vectorBuild(job: PublishJob): VectorTileBuildState {
+    // _begin starts the build for every surface phase before 'pattern'.
+    if (!job.vectorBuild)
+      throw new Error(`Tile ${job.tileId} reached surface phase "${job.surfaces}" without a vector build.`);
+    return job.vectorBuild;
+  }
+
+  /**
+   * @internal
+   */
+  private _buildVector(job: PublishJob, build: VectorTileBuildState, budget: Budget): SurfacePhase {
+    if (!this._options.vector.advanceTileBuild(build, budget)) {
+      if (job.surfaces === 'surface' && build.phase === 'details') {
+        job.surfaces = build.entries.length > 0 && this._options.vector.getTileCollections(job.tileId).length === 0
           ? 'surface-ready'
           : 'vector';
       }
-      else if (job.vectorBuild!.phase === 'extrusions' && job.vectorBuild!.entries.some(([kind]) => kind === 'lines')) {
+      else if (build.phase === 'extrusions' && build.entries.some(([kind]) => kind === 'lines')) {
         job.surfaces = 'lines-ready';
       }
       return job.surfaces;
@@ -733,7 +767,7 @@ export class TilePublishQueue {
   /**
    * @internal
    */
-  private _commitVector(job: PublishJob, stage: 'surface' | 'lines' | 'vector'): void {
+  private _commitVector(job: PublishJob, build: VectorTileBuildState, stage: 'surface' | 'lines' | 'vector'): void {
     const { vector } = this._options;
     const { sourceId, tileId } = job;
     const complete = stage === 'vector';
@@ -746,8 +780,8 @@ export class TilePublishQueue {
       ? []
       : vector.takeRetired(tileId);
     const addedVector = job.surfacePublished
-      ? vector.appendTileBuild(job.vectorBuild!)
-      : (vector.commitTileBuild(job.vectorBuild!, job.generation)
+      ? vector.appendTileBuild(build)
+      : (vector.commitTileBuild(build, job.generation)
           ? [
               ...vector.getTileCollections(tileId),
             ]
@@ -758,20 +792,24 @@ export class TilePublishQueue {
       job.surfaces = 'done';
       job.generation.publication.pattern = true;
     }
-    this._publish(job, stage, {
-      previousVector,
-      retiredVector,
-      addedVector,
-      raster: job.surfacePublished
-        ? { removed: [], added: [], removedMaterials: [] }
-        : this._addRaster(job),
-      retainedSurfaces: job.surfacePublished
-        ? undefined
-        : [
-            this._options.pattern.takeDisplacedTile(tileId, this._options.patternLayers(sourceId)),
-            this._options.raster.takeDisplacedTile(tileId, this._options.rasterLayers(sourceId)),
-          ].filter((retained): retained is NonNullable<typeof retained> => !!retained),
-    });
+    this._publish(job, stage, job.surfacePublished
+      ? {
+          vector: addedVector.length > 0
+            ? { previous: [], retired: [], added: addedVector }
+            : undefined,
+        }
+      : {
+          vector: {
+            previous: previousVector,
+            retired: retiredVector,
+            added: addedVector,
+            retainedSurfaces: [
+              this._options.pattern.takeDisplacedTile(tileId, this._options.patternLayers(sourceId)),
+              this._options.raster.takeDisplacedTile(tileId, this._options.rasterLayers(sourceId)),
+            ].filter((retained): retained is NonNullable<typeof retained> => !!retained),
+          },
+          raster: this._addRaster(job),
+        });
     job.surfacePublished = true;
     if (complete)
       job.vectorBuild = undefined;
@@ -881,17 +919,16 @@ export class TilePublishQueue {
     job.symbols = 'done';
     job.generation.publication.symbol = true;
     this._publish(job, 'symbol', {
-      removedSymbols: built?.removed ?? this._removeUnusedSymbols(job.sourceId, job.tileId),
-      addedSymbols: built?.added ?? [],
-      firstUpdateSymbols: built?.added ?? [],
-      retainedSymbols: built?.retained,
+      symbol: built
+        ? symbolPublication(built.removed, built.added, built.retained)
+        : symbolPublication(this._removeUnusedSymbols(job.sourceId, job.tileId)),
     });
   }
 
   /**
    * @internal
    */
-  private _publish(job: PublishJob, stage: TilePublishResult['stage'], resources: Partial<TilePublishResult> = {}): void {
+  private _publish(job: PublishJob, stage: TilePublishResult['stage'], tracks: TrackPublications = {}): void {
     if (job.surfaces === 'done' && job.symbols === 'done')
       stage = 'complete';
     this._options.publish({
@@ -903,20 +940,14 @@ export class TilePublishQueue {
       progress: { ...job.generation.publication },
       generation: job.generation,
       retainPreviousGeneration: stage !== 'complete',
-      previousVector: [],
-      retiredVector: [],
-      addedVector: [],
-      raster: { removed: [], added: [], removedMaterials: [] },
-      removedSymbols: [],
-      addedSymbols: [],
-      firstUpdateSymbols: [],
       featureIndex: job.generation.featureIndex,
-      ...(stage === 'complete' && this._options.symbolLayers(job.sourceId).length === 0
-        ? {
-            removedSymbols: this._removeUnusedSymbols(job.sourceId, job.tileId),
-          }
-        : {}),
-      ...resources,
+      ...tracks,
+      // A source whose last symbol layer was removed drops its cached symbols on completion.
+      symbol: 'symbol' in tracks
+        ? tracks.symbol
+        : stage === 'complete' && this._options.symbolLayers(job.sourceId).length === 0
+          ? symbolPublication(this._removeUnusedSymbols(job.sourceId, job.tileId))
+          : undefined,
     });
   }
 

@@ -1,7 +1,7 @@
 import type { GeometryInstance, PrimitiveCollection } from 'cesium';
 import type { FillExtrusionBucket } from '../../data/bucket-runtime';
+import type { TilePickObject } from '../../tileset-types';
 import type { ExtrusionLighting } from './extrusion-geometry';
-import type { TilePickObject } from './tile-conversion';
 import { Cartesian2, Cartesian3, CullFace } from 'cesium';
 import { ExtrusionAppearance } from '../geometry/extrusion-appearance';
 import { ExtrusionGeometryPrimitive } from '../geometry/geometry-primitive';
