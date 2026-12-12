@@ -12,11 +12,7 @@ import PickReadout from './demo/pick-readout.vue';
 import { demoCameraConfig, widgetOptions } from './demo/scene-config';
 
 const container = useTemplateRef<HTMLDivElement>('container');
-const initial = readDemoSelection(new URLSearchParams(location.search));
-const selection = ref(initial.selection);
-// Link problems describe the opened URL; drop them once the user changes it.
-const urlIssues = ref(initial.issues);
-watch(selection, () => urlIssues.value = [], { deep: true, once: true });
+const selection = ref(readDemoSelection(new URLSearchParams(location.search)));
 const widget = shallowRef<CesiumWidget>();
 const tileset = shallowRef<CesiumVectorTileset>();
 const picked = shallowRef<TilesetPickObject>();
@@ -171,26 +167,27 @@ onUnmounted(() => widget.value?.destroy());
 
 <template>
   <div ref="container" class="map" />
-  <ConfigPanel v-model="selection" :url-issues="urlIssues">
-    <template #camera>
-      <CameraReadout v-if="widget" :scene="widget.scene" />
-    </template>
-    <PickReadout :feature="picked" />
-    <PerformanceReadout v-if="widget" :scene="widget.scene" :tileset="tileset" />
+  <ConfigPanel v-model="selection">
     <p v-if="loading" class="loading" role="status">
       正在加载瓦片…
     </p>
     <p v-if="error" role="alert">
       {{ error }}
     </p>
+    <template v-if="widget">
+      <CameraReadout :scene="widget.scene" />
+      <PickReadout :feature="picked" />
+      <PerformanceReadout :scene="widget.scene" :tileset="tileset" />
+    </template>
   </ConfigPanel>
 </template>
 
 <style>
 :root {
   color-scheme: dark;
-  --demo-surface: #202830;
-  --demo-border: #56606a;
+  --demo-surface: rgb(24 31 38 / 96%);
+  --demo-field: #26303a;
+  --demo-border: #4a5560;
   --demo-text: #eef0f2;
   --demo-muted: #b7bec5;
   --demo-accent: #abd4fb;
@@ -226,6 +223,41 @@ input {
 * {
   box-sizing: border-box;
 }
+/* Shared by the panel sections: a small heading over a label/value grid. */
+.readout {
+  padding: 10px 0;
+  border-top: 1px solid var(--demo-border);
+}
+.readout:first-child {
+  padding-top: 0;
+  border-top: 0;
+}
+.readout h2 {
+  margin: 0 0 6px;
+  color: var(--demo-muted);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+}
+.readout dl,
+.readout p {
+  margin: 0;
+  font-size: 11px;
+}
+.readout dt,
+.readout .muted {
+  color: var(--demo-muted);
+}
+.readout dd {
+  margin: 0;
+}
+.readout .grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
 </style>
 
 <style scoped>
@@ -235,7 +267,7 @@ input {
 }
 .loading,
 [role='alert'] {
-  margin: 8px 0 0;
+  margin: 0 0 8px;
   font-size: 12px;
 }
 .loading {

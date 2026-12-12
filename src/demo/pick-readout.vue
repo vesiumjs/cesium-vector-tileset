@@ -3,7 +3,7 @@ import type { TilesetPickObject } from 'cesium-vector-tileset';
 
 defineProps<{ feature?: TilesetPickObject }>();
 
-function format(value: unknown): string {
+function text(value: unknown) {
   return typeof value === 'object' && value !== null
     ? JSON.stringify(value)
     : String(value);
@@ -11,56 +11,37 @@ function format(value: unknown): string {
 </script>
 
 <template>
-  <section class="pick" aria-label="拾取结果" data-testid="pick-readout">
-    <p v-if="!feature" class="hint">
-      点击地图要素查看所属图层和属性
+  <section class="readout" aria-label="拾取要素">
+    <h2>拾取要素</h2>
+    <p v-if="!feature" class="muted">
+      点击地图上的要素，查看它所属的图层和属性
     </p>
-    <dl v-else>
+    <dl v-else class="properties">
       <dt>图层</dt>
-      <dd>{{ feature.layerId }}<span class="muted"> · {{ feature.type }}</span></dd>
-      <dt>来源</dt>
-      <dd>
-        {{ feature.source }}<template v-if="feature.sourceLayer">
-          / {{ feature.sourceLayer }}
-        </template>
-      </dd>
+      <dd>{{ feature.layerId }} <span class="muted">{{ feature.type }}</span></dd>
+      <dt>数据源</dt>
+      <dd>{{ [feature.source, feature.sourceLayer].filter(Boolean).join(' / ') }}</dd>
       <template v-if="feature.featureId !== undefined">
         <dt>要素 ID</dt>
         <dd>{{ feature.featureId }}</dd>
       </template>
       <template v-for="(value, key) in feature.properties" :key="key">
         <dt>{{ key }}</dt>
-        <dd>{{ format(value) }}</dd>
+        <dd>{{ text(value) }}</dd>
       </template>
     </dl>
   </section>
 </template>
 
 <style scoped>
-.pick {
-  padding: 8px 0;
-  border-top: 1px solid var(--demo-border);
-  font-size: 11px;
-}
-.hint {
-  margin: 0;
-  color: var(--demo-muted);
-}
-dl {
+.properties {
   display: grid;
   grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
   gap: 2px 8px;
   max-height: 160px;
-  margin: 0;
   overflow-y: auto;
 }
-dt,
-.muted {
-  color: var(--demo-muted);
-}
-dt,
 dd {
-  margin: 0;
   overflow-wrap: anywhere;
 }
 </style>
