@@ -1,5 +1,4 @@
 import type { GetResourceResponse, RequestParameters } from './ajax';
-import { getProtocol } from '../source/protocol-crud';
 import { isWorker } from '../worker/scope';
 import { AbortError, throwIfAborted } from './abort-error';
 import { makeRequest, sameOrigin } from './ajax';
@@ -67,12 +66,10 @@ export async function getImage(requestParameters: RequestParameters, abortContro
   //      1. Style sprites need decoded pixel data through the fetch/XHR path.
   //      2. If refreshExpiredTiles is true (default), then in order to read the image cache header,
   //          fetch/XHR request will be required
-  // - For any special case handling like use of AddProtocol, worker initiated request or additional headers
-  //      let makeRequest handle it.
+  // - Worker initiated requests and requests with additional headers or options go through makeRequest.
   // - HtmlImageElement request automatically adds accept header for all the browser supported images
   const canUseHTMLImageElement = supportImageRefresh === false
     && !isWorker(globalThis)
-    && !getProtocol(requestParameters.url)
     && !hasExplicitHeaders
     && (!requestParameters.method || requestParameters.method === 'GET')
     && requestParameters.body === undefined
@@ -83,8 +80,8 @@ export async function getImage(requestParameters: RequestParameters, abortContro
     ? scheduleRequest(requestParameters.url, abortController, controller => getImageUsingHtmlImage(requestParameters, controller))
     : makeRequest(requestParameters, abortController);
   const response = await getImagePromise;
-  if (response.data instanceof HTMLImageElement || isImageBitmap(response.data)) {
-    // Custom protocols may return decoded images directly.
+  if (response.data instanceof HTMLImageElement) {
+    // Only the HTMLImageElement path resolves an already decoded image.
     return { ...response, data: response.data };
   }
   if (response.data instanceof ArrayBuffer) {

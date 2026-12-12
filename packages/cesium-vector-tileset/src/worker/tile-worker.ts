@@ -11,13 +11,11 @@ import type { RemoveSourceParams, UpdateLayersParameters } from './messages';
 import type { TileWorkerScope } from './scope';
 import type { WorkerEndpoint, WorkerMessageSender } from './worker-channel';
 import { GeoJSONWorkerSource } from '../source/geojson-worker-source';
-import { addProtocol, removeProtocol } from '../source/protocol-crud';
 import { VectorTileWorkerSource } from '../source/vector-tile-worker-source';
 
 import { StyleLayerIndex } from '../style/style-layer-index';
 import { CanonicalTileID, OverscaledTileID } from '../tile/tile-id';
 import { throwIfAborted } from '../util/abort-error';
-import { makeRequest } from '../util/ajax';
 import {
   MessageType,
 
@@ -26,7 +24,7 @@ import { WorkerChannel } from './worker-channel';
 import { workerWorld } from './worker-world';
 
 /**
- * Handles tile sources, style updates and protocol requests inside the worker.
+ * Handles tile sources and style updates inside the worker.
  */
 export class TileWorker {
   self: TileWorkerScope & WorkerEndpoint;
@@ -66,11 +64,6 @@ export class TileWorker {
     this.workerSources = Object.create(null);
 
     this.globalStates = new Map<string | number, Record<string, any>>();
-
-    this.self.addProtocol = addProtocol;
-    this.self.removeProtocol = removeProtocol;
-
-    this.self.makeRequest = makeRequest;
 
     this.channel.registerMessageHandler(MessageType.loadData, (mapId, params: LoadGeoJSONParameters) => {
       return (this._getWorkerSource(mapId, params.type, params.source) as GeoJSONWorkerSource).loadData(params);
