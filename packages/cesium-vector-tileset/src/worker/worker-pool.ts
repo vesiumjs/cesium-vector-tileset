@@ -1,7 +1,6 @@
 import type { Subscription } from '../util/evented';
 import type { WorkerEndpoint } from './worker-channel';
 import { browser } from '../util/browser';
-import { config } from '../util/config';
 import { ensureError } from '../util/errors';
 import { subscribe } from '../util/evented';
 
@@ -32,9 +31,7 @@ export class WorkerPool {
     if (!this.workersPromise) {
       const workers: WorkerEndpoint[] = [];
       while (workers.length < WorkerPool.workerCount) {
-        const worker = config.WORKER_URL
-          ? new Worker(config.WORKER_URL, { type: 'module' })
-          : new Worker(new URL('./tile.worker.ts', import.meta.url), { type: 'module' });
+        const worker = new Worker(new URL('./tile.worker.ts', import.meta.url), { type: 'module' });
         const state: WorkerState = {
           listeners: new Set(),
           subscriptions: [],

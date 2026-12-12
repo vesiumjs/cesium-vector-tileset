@@ -10,7 +10,6 @@ import { GEOJSON_TILE_LAYER_NAME } from '../data/feature-index';
 
 import { createSource } from '../source/source';
 import { SourceFeatureState } from '../source/source-state';
-import { config } from '../util/config';
 import { ensureError, hasHttpStatus } from '../util/errors';
 import { ErrorEvent, Evented } from '../util/evented';
 import { SourceDataEvent } from '../util/events';
@@ -79,8 +78,6 @@ export class TilePyramid extends Evented<SourceEventType> {
   _timers: Record<string, ReturnType<typeof setTimeout>>;
   _rasterFadeDuration = 0;
   _maxFadingAncestorLevels = 5;
-  _maxTileCacheSize?: number;
-  _maxTileCacheZoomLevels?: number;
   _paused = false;
   _shouldReloadOnResume = false;
   _covering?: TileCovering;
@@ -175,8 +172,6 @@ export class TilePyramid extends Evented<SourceEventType> {
   onAdd(): void {
     this._removed = false;
     this._lastUpdate = undefined;
-    this._maxTileCacheSize = this.style.maxTileCacheSize;
-    this._maxTileCacheZoomLevels = this.style.maxTileCacheZoomLevels;
     this._source.onAdd?.();
   }
 
@@ -609,8 +604,8 @@ export class TilePyramid extends Evented<SourceEventType> {
   }
 
   /**
-   * Resizes the tile cache based on the current viewport's size
-   * or the maxTileCacheSize option passed during map creation
+   * Resizes the tile cache from the viewport size in CSS pixels, capped by
+   * `Style.maxTileCacheSize`.
    *
    * Larger viewports use more tiles and need larger caches. Larger viewports
    * are more likely to be found on devices with more memory and on pages where
@@ -620,13 +615,9 @@ export class TilePyramid extends Evented<SourceEventType> {
     const widthInTiles = Math.ceil(width / this._source.tileSize) + 1;
     const heightInTiles = Math.ceil(height / this._source.tileSize) + 1;
     const approxTilesInView = widthInTiles * heightInTiles;
-    const commonZoomRange = this._maxTileCacheZoomLevels ?? config.MAX_TILE_CACHE_ZOOM_LEVELS;
+    const commonZoomRange = this.style.maxTileCacheZoomLevels;
     const viewDependentMaxSize = Math.floor(approxTilesInView * commonZoomRange);
-    const maxSize = typeof this._maxTileCacheSize === 'number'
-      ? Math.min(this._maxTileCacheSize, viewDependentMaxSize)
-      : viewDependentMaxSize;
-
-    this._tileCache.setMaxSize(maxSize);
+    this._tileCache.setMaxSize(Math.min(this.style.maxTileCacheSize, viewDependentMaxSize));
   }
 
   handleWrapJump(lng: number): void {

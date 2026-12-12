@@ -28,7 +28,6 @@ const transport = vi.hoisted(() => ({
 }));
 
 vi.mock('../../worker/dispatcher', () => ({
-  getGlobalDispatcher: () => undefined,
   WorkerDispatcher: class {
     channels = [transport.channel];
     channelsReady = Promise.resolve(this.channels);
