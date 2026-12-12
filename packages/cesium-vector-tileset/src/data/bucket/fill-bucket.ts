@@ -22,6 +22,7 @@ import { loadGeometry } from '../load-geometry';
 import { ProgramConfigurationSet } from '../program-configuration';
 import { fillSegmentsTriangles, fixWindingOrder, SegmentVector } from '../segment';
 import { addPatternDependencies, hasPattern } from './pattern-bucket-features';
+import { getTileUnitsForMeters, roundPolygonCornersIfNeeded } from './round-polygon-corners';
 
 const EARCUT_MAX_RINGS = 500;
 
@@ -63,6 +64,11 @@ export class FillBucket extends FillBucketRuntime {
     const sortFeaturesByKey = !fillSortKey.isConstant();
     const bucketFeatures: BucketFeature[] = [];
 
+    const roundedCornerDistanceInMeters = layer.paint.get('fill-rounded-corner-distance');
+    const roundedCornerDistance = roundedCornerDistanceInMeters > 0
+      ? getTileUnitsForMeters(roundedCornerDistanceInMeters, canonical)
+      : 0;
+
     const globalProperties = new EvaluationParameters(this.zoom);
     const needGeometry = layer._featureFilter.needGeometry;
     for (const { feature, id, index, sourceLayerIndex } of features) {
@@ -81,9 +87,9 @@ export class FillBucket extends FillBucketRuntime {
         type: feature.type,
         sourceLayerIndex,
         index,
-        geometry: needGeometry
+        geometry: roundPolygonCornersIfNeeded(needGeometry
           ? evaluationFeature.geometry
-          : loadGeometry(feature),
+          : loadGeometry(feature), roundedCornerDistance),
         patterns: {},
         sortKey,
       };

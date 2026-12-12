@@ -169,17 +169,17 @@ await map.whenReady();
 
 ### 渲染与样式
 
-| 能力                                                                          | 支持情况 | 说明                                                                                          |
-| ----------------------------------------------------------------------------- | -------- | --------------------------------------------------------------------------------------------- |
-| 场景模式                                                                      | 支持     | 三维地球、二维地图、Columbus View。                                                           |
-| 图层类型                                                                      | 支持     | `background`、`fill`、`line`、`circle`、`symbol`、`fill-extrusion`、`raster`。                |
-| 样式表达式与过滤器                                                            | 支持     | 包括数据驱动样式、图标和图片图案。                                                            |
-| 文字                                                                          | 支持     | 包括双向文字；字体需包含所显示的字形。                                                        |
-| 贴合地形或 3D Tiles                                                           | 部分支持 | 在兼容 Cesium 场景中，通过 `heightReference` 贴合普通面；其他图层（包括面图案）保持椭球高度。 |
-| 要素拾取                                                                      | 支持     | 通过 `allowPicking` 开启，使用 Cesium 原生 `scene.pick` / `scene.drillPick`，包括文字和图标。 |
-| `heatmap`、`hillshade`、`color-relief`                                        | 不支持   | 尚未实现这些图层类型。                                                                        |
-| `line-gradient`                                                               | 不支持   | 尚未实现该线图层绘制属性。                                                                    |
-| `*-layer-blend`、`fill-rounded-corner-distance`、过滤器中的 `pitch`/`bearing` | 不支持   | 样式校验时报错；`*-layer-blend: "normal"` 可以使用。                                          |
+| 能力                                   | 支持情况 | 说明                                                                                          |
+| -------------------------------------- | -------- | --------------------------------------------------------------------------------------------- |
+| 场景模式                               | 支持     | 三维地球、二维地图、Columbus View。                                                           |
+| 图层类型                               | 支持     | `background`、`fill`、`line`、`circle`、`symbol`、`fill-extrusion`、`raster`。                |
+| 样式表达式与过滤器                     | 支持     | 包括数据驱动样式、图标和图片图案。                                                            |
+| 文字                                   | 支持     | 包括双向文字；字体需包含所显示的字形。                                                        |
+| 贴合地形或 3D Tiles                    | 部分支持 | 在兼容 Cesium 场景中，通过 `heightReference` 贴合普通面；其他图层（包括面图案）保持椭球高度。 |
+| 要素拾取                               | 支持     | 通过 `allowPicking` 开启，使用 Cesium 原生 `scene.pick` / `scene.drillPick`，包括文字和图标。 |
+| `heatmap`、`hillshade`、`color-relief` | 不支持   | 尚未实现这些图层类型。                                                                        |
+| `line-gradient`                        | 不支持   | 尚未实现该线图层绘制属性。                                                                    |
+| `*-layer-blend`                        | 忽略     | `"normal"` 以外的值按 `"normal"` 绘制，并输出一次警告。                                       |
 
 ### DEM 与地形
 

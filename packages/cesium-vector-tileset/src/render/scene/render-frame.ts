@@ -9,7 +9,7 @@ import type { DrapedSurfaceScene } from './draped-surface-pass';
 import type { GlobeLike } from './globe-covering';
 import { Cartesian3, Math as CesiumMath, GeographicProjection, SceneMode, WebMercatorProjection } from 'cesium';
 import { MAX_TILE_ZOOM } from '../../geo/world-bounds';
-import { cameraBearing, columbusCameraFocus, globeCameraFocus } from './camera-focus';
+import { cameraOrientation, columbusCameraFocus, globeCameraFocus } from './camera-focus';
 import { cameraZoom, mapZoomToSourceZoom, planarCameraBounds, planarTileIDs } from './covering';
 import { sourceLodCamera, SourceTileLod } from './source-tile-lod';
 
@@ -77,7 +77,10 @@ export interface CameraFrameSnapshot {
   readonly mapProjection: MapProjection;
   readonly cameraToCenterDistance: number | undefined;
   readonly orthographic: boolean;
+  /** MapLibre bearing in radians, clockwise from north; see {@link cameraOrientation}. */
   readonly bearing: number | undefined;
+  /** MapLibre pitch in radians, 0 looking straight down; see {@link cameraOrientation}. */
+  readonly pitch: number | undefined;
 }
 
 interface CameraCache {
@@ -112,7 +115,7 @@ interface CameraCache {
   centerDistanceMeasured?: boolean;
   cameraToCenterDistance?: number;
   viewMatrix?: readonly number[];
-  bearing?: number;
+  orientation?: ReturnType<typeof cameraOrientation>;
 }
 
 // One camera measurement per cache/frame, shared by every source.
@@ -265,7 +268,7 @@ export function captureCameraForFrame(frame: RenderFrameState, cache: CoveringCa
   // ECEF translation and keeps stationary collision layouts perpetually dirty.
   if (!camera.viewMatrix) {
     camera.viewMatrix = Object.freeze(Array.from(viewMatrix));
-    camera.bearing = cameraBearing(frame.camera, mode, camera.projection, camera.focus?.center);
+    camera.orientation = cameraOrientation(frame.camera, mode, camera.projection, camera.focus?.center);
   }
   return Object.freeze({
     frameNumber: frame.frameNumber,
@@ -280,7 +283,8 @@ export function captureCameraForFrame(frame: RenderFrameState, cache: CoveringCa
     mapProjection: camera.projection,
     cameraToCenterDistance: camera.cameraToCenterDistance,
     orthographic,
-    bearing: camera.bearing,
+    bearing: camera.orientation?.bearing,
+    pitch: camera.orientation?.pitch,
   });
 }
 
@@ -296,7 +300,7 @@ export function cameraBearingForFrame(frame: RenderFrameState, snapshot?: Camera
   const width = canvas?.clientWidth ?? frame.context?.drawingBufferWidth ?? 0;
   const height = canvas?.clientHeight ?? frame.context?.drawingBufferHeight ?? 0;
   const focus = focusForCamera(frame.camera, mode, projection, width, height);
-  return cameraBearing(frame.camera, mode, projection, focus?.center);
+  return cameraOrientation(frame.camera, mode, projection, focus?.center)?.bearing;
 }
 
 /** Stable identity of the camera pose and viewport, excluding near/far clipping. */

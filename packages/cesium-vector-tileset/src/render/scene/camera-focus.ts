@@ -9,8 +9,14 @@ export interface CameraFocus {
   center: { longitude: number; latitude: number; elevation: number };
 }
 
-/** Map bearing in the actual ground frame; Native's nadir heading uses its up basis. */
-export function cameraBearing(camera: Pick<Camera, 'positionWC' | 'directionWC' | 'upWC'>, mode: SceneMode, projection: MapProjection, center?: CameraFocus['center']): number | undefined {
+/**
+ * MapLibre bearing and pitch of the look ray in the actual ground frame, both in radians.
+ * Bearing is clockwise from north; Native's nadir heading uses its up basis. Pitch is 0
+ * looking straight down. The 3D frame is the focus center's east/north/up basis, as
+ * VerticalPerspectiveTransform orients its camera about the center; 2D and Columbus View
+ * use projected axes with conformal north, so 2D's top-down camera always has pitch 0.
+ */
+export function cameraOrientation(camera: Pick<Camera, 'positionWC' | 'directionWC' | 'upWC'>, mode: SceneMode, projection: MapProjection, center?: CameraFocus['center']): { bearing: number; pitch: number } | undefined {
   const direction = camera.directionWC;
   const up = camera.upWC;
   let east: number;
@@ -51,9 +57,12 @@ export function cameraBearing(camera: Pick<Camera, 'positionWC' | 'directionWC' 
     return undefined;
   // This is Cesium Camera.getHeading's existing singularity rule, not a
   // camera-pitch clamp. It retains rotation when the look ray is vertical.
-  return CesiumMath.equalsEpsilon(Math.abs(vertical) / length, 1, CesiumMath.EPSILON3)
-    ? Math.atan2(upEast, upNorth)
-    : Math.atan2(east, north);
+  return {
+    bearing: CesiumMath.equalsEpsilon(Math.abs(vertical) / length, 1, CesiumMath.EPSILON3)
+      ? Math.atan2(upEast, upNorth)
+      : Math.atan2(east, north),
+    pitch: Math.acos(Math.max(-1, Math.min(1, -vertical / length))),
+  };
 }
 
 /**

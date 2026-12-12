@@ -6,20 +6,15 @@ import { EXTENT } from '../extent';
 
 /**
  * Rounds polygon corners by calculating arc points at each corner vertex.
+ * A distance of zero or less disables rounding.
  * @param polygon - Collection of polygon rings (outer ring and hole rings)
- * @param distanceInMeters - Desired corner rounding distance in meters
- * @param canonical - Canonical tile ID used for meter to tile unit conversion
+ * @param distanceInTileUnits - Corner rounding distance in tile units, as returned by {@link getTileUnitsForMeters}
  */
-export function roundPolygonCorners(
-  polygon: Point[][],
-  distanceInMeters: number,
-  canonical: CanonicalTileID,
-): Point[][] {
-  if (distanceInMeters <= 0 || !polygon || polygon.length === 0) {
+export function roundPolygonCornersIfNeeded(polygon: Point[][], distanceInTileUnits: number): Point[][] {
+  if (distanceInTileUnits <= 0 || !polygon || polygon.length === 0) {
     return polygon;
   }
 
-  const distanceInTileUnits = getTileUnitsForMeters(distanceInMeters, canonical);
   return polygon.map(ring => roundRing(ring, distanceInTileUnits));
 }
 
@@ -29,7 +24,11 @@ function tileCoordinatesToLocation(x: number, y: number, canonical: CanonicalTil
   return new LngLat(lng, lat);
 }
 
-function getTileUnitsForMeters(distanceInMeters: number, canonical: CanonicalTileID): number {
+/**
+ * Converts a distance in meters to tile units at the center of the given tile. The result only
+ * depends on the tile, so buckets compute it once per tile rather than once per feature.
+ */
+export function getTileUnitsForMeters(distanceInMeters: number, canonical: CanonicalTileID): number {
   const centerLocation = tileCoordinatesToLocation(EXTENT / 2, EXTENT / 2, canonical);
   const mercatorCoord = MercatorCoordinate.fromLngLat(centerLocation);
   // Tile units follow the tile's own world, at its scale against Mercator.

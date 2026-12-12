@@ -312,8 +312,10 @@ export class WorkerTile {
       const configurations = bucket instanceof SymbolBucket
         ? [bucket.text.programConfigurations, bucket.icon.programConfigurations]
         : [bucket.programConfigurations];
+      // Placement evaluates a symbol camera filter on these retained features.
+      const { needCamera, needGeometry } = bucket.layers[0]._featureFilter;
       for (const configuration of configurations) {
-        const needsGeometry = configuration.hasStateDependentGeometry();
+        const needsGeometry = configuration.hasStateDependentGeometry() || (bucket instanceof SymbolBucket && needCamera && needGeometry);
         for (const range of configuration.getFeatureRanges())
           select(sourceLayer, range.index, needsGeometry);
       }

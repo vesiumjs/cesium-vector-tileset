@@ -28,6 +28,7 @@ import {
   SharedAtlasTextures,
 } from '../../assets/shared-atlas-textures';
 import { SymbolBucket } from '../../data/bucket-runtime';
+import { GEOJSON_TILE_LAYER_NAME } from '../../data/feature-index';
 import { samePaintZoom } from '../../style/render-transition';
 import { geometryBytes } from '../geometry/geometry-bytes';
 import { FeaturePicking } from '../scene/feature-picking';
@@ -35,7 +36,8 @@ import { RetiredPool } from '../scene/retired-pool';
 import { MinimumProgressBudget } from '../scene/scene-frame-budget';
 import { constantValue, straightAlphaColor } from '../vector/feature-attributes';
 import { freezeSymbolCameraPaint } from './frozen-symbol-paint';
-import { symbolBucketGeometry } from './symbol-geometry';
+import { SymbolCameraFilter } from './symbol-camera-filter';
+import { symbolBucketGeometry, symbolSourceFeatureIndex } from './symbol-geometry';
 import { mergeSymbolHalves, symbolGeometry } from './symbol-gpu-resources';
 import { SymbolCollisionIndex, SymbolProjectionContext, updateLineSymbolGeometry, updateVariableSymbolGeometry } from './symbol-placement';
 import { copyPlacementView, samePlacementView, SymbolPlacementScope } from './symbol-placement-pass';
@@ -708,7 +710,8 @@ function sameTileSet(a: ReadonlySet<string>, b: ReadonlySet<string>): boolean {
 function sameSymbolBatch(a: OrderedSymbolBatch, b: OrderedSymbolBatch): boolean {
   return a.entry === b.entry && a.index === b.index
     && a.options.textOptional === b.options.textOptional && a.options.iconOptional === b.options.iconOptional
-    && a.options.textTranslation === b.options.textTranslation && a.options.iconTranslation === b.options.iconTranslation;
+    && a.options.textTranslation === b.options.textTranslation && a.options.iconTranslation === b.options.iconTranslation
+    && a.options.cameraFilter === b.options.cameraFilter;
 }
 
 /** Resumable per-layer symbol extraction state (see stepBuild). */
@@ -798,7 +801,10 @@ export class SymbolTileRenderer {
 
   private _visibleInputsDirty = false;
 
-  private _placementLayerInputs = new WeakMap<SymbolTileEntry, readonly boolean[]>();
+  private _placementLayerInputs = new WeakMap<SymbolTileEntry, readonly unknown[]>();
+
+  /** Per batch geometry; replaced when setFilter installs another camera filter. */
+  private _cameraFilters = new WeakMap<SymbolTileGeometry, SymbolCameraFilter>();
 
   private _placementPlanRevision = 0;
 
@@ -1210,33 +1216,21 @@ export class SymbolTileRenderer {
     });
     for (const half of halves) {
       if (this._picking.enabled('symbol')) {
-        // Worker SymbolInstanceArray stores a Uint16 featureIndex. Original
-        // paint ranges retain the full source ordinal, including line labels
-        // whose runtime collision circles have no worker collision box.
         const featureRanges = bucket[half.part].programConfigurations.getFeatureRanges();
         half.pickInstances = batch[half.part]!.instances.map((instance, symbolIndex) => {
-          const vertex = instance.paintVertexStart!;
-          let start = 0;
-          let end = featureRanges.length;
-          while (start < end) {
-            const middle = (start + end) >>> 1;
-            if (featureRanges[middle].end <= vertex)
-              start = middle + 1;
-            else end = middle;
-          }
-          const range = featureRanges[start];
-          if (!range || vertex < range.start || vertex >= range.end)
+          const featureIndex = symbolSourceFeatureIndex(featureRanges, instance);
+          if (featureIndex === undefined)
             throw new Error(`Picking symbol ${symbolIndex} in ${layer.id} requires its source feature paint range`);
           return {
             vertexStart: instance.vertexStart,
             vertexCount: instance.vertexCount,
             id: {
-              ...this._picking.feature(layer, input.featureIndex, range.index),
+              ...this._picking.feature(layer, input.featureIndex, featureIndex),
               tileId: input.tileId,
               generationId: input.generationId,
               part: half.part,
               symbolIndex,
-              featureIndex: range.index,
+              featureIndex,
             },
           };
         });
@@ -1842,6 +1836,32 @@ export class SymbolTileRenderer {
   }
 
   /**
+   * @internal
+   */
+  private _cameraFilterFor(entry: SymbolTileEntry, index: number, layer: SymbolStyleLayer): SymbolCameraFilter | undefined {
+    const filter = layer._featureFilter;
+    if (!filter.needCamera)
+      return undefined;
+    const geometry = entry.batches[index];
+    const cached = this._cameraFilters.get(geometry);
+    if (cached?.filter === filter)
+      return cached;
+    const { input } = entry;
+    const bucket = input.buckets[layer.id];
+    if (!(bucket instanceof SymbolBucket) || !input.featureIndex)
+      throw new Error(`Symbol layer ${layer.id} with a pitch or bearing filter requires its bucket and tile feature index`);
+    const cameraFilter = new SymbolCameraFilter(filter, {
+      geometry,
+      bucket,
+      featureIndex: input.featureIndex,
+      sourceLayer: layer.sourceLayer ?? GEOJSON_TILE_LAYER_NAME,
+      tileID: input.tileID,
+    });
+    this._cameraFilters.set(geometry, cameraFilter);
+    return cameraFilter;
+  }
+
+  /**
    * Cache ordering and metadata independently from the moving collision view.
    * @internal
    */
@@ -1875,6 +1895,7 @@ export class SymbolTileRenderer {
             iconOptional: layout?.get?.('icon-optional') === true,
             textTranslation: metadata.halves.get(layerId)?.find(half => half.part === 'text')?.translation ?? NO_SYMBOL_TRANSLATION,
             iconTranslation: metadata.halves.get(layerId)?.find(half => half.part === 'icon')?.translation ?? NO_SYMBOL_TRANSLATION,
+            cameraFilter: layer && this._cameraFilterFor(entry, index, layer),
           },
           halves: metadata.halves.get(layerId) ?? [],
         });
@@ -2148,6 +2169,7 @@ export class SymbolTileRenderer {
         !layer.isHidden(view.cameraZoom),
         layer.layout?.get('text-optional') === true,
         layer.layout?.get('icon-optional') === true,
+        layer._featureFilter.needCamera && layer._featureFilter,
       ]);
       placementInputsChanged ||= !previous || previous.length !== evaluated.length || evaluated.some((value, index) => value !== previous[index]);
       this._placementLayerInputs.set(entry, evaluated);
