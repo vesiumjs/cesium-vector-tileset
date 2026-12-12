@@ -19,7 +19,7 @@ import { ResourceType, transformRequest } from '../util/request';
 import { MessageType } from '../worker/messages';
 import { loadTileJson } from './load-tilejson';
 
-export type VectorTileSourceOptions = VectorSourceSpecification & {
+type VectorTileSourceOptions = VectorSourceSpecification & {
   collectResourceTiming?: boolean;
   tileSize?: number;
 };

@@ -26,7 +26,7 @@
 export type MemoryBudgetVisitor = (key: string, bytes: number, pinned?: boolean) => void;
 
 /** Default budget: generous for vector tiles, raster textures dominate. */
-export const DEFAULT_GPU_MEMORY_BUDGET_BYTES = 256 * 1024 * 1024;
+const DEFAULT_GPU_MEMORY_BUDGET_BYTES = 256 * 1024 * 1024;
 
 interface TrackedEntry {
   bytes: number;

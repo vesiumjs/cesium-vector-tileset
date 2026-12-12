@@ -1,4 +1,4 @@
-export interface LinePath {
+interface LinePath {
   featureIndex: number;
   points: Int16Array;
 }

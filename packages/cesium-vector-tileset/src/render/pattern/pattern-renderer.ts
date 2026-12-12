@@ -115,7 +115,7 @@ interface PatternPrimitiveEntry {
   bytes: number;
 }
 
-export type PatternImageSource = HTMLCanvasElement | OffscreenCanvas;
+type PatternImageSource = HTMLCanvasElement | OffscreenCanvas;
 
 interface PatternAtlasEntry {
   /** Content key in _atlases and the shared texture registry (see patternAtlasKey). */
@@ -133,7 +133,7 @@ interface PatternAtlasEntry {
  * differ - pattern materials never sample outside the pattern rects, where
  * identical names + versions guarantee identical pixels.
  */
-export function patternAtlasKey(atlas: ImageAtlas): string {
+function patternAtlasKey(atlas: ImageAtlas): string {
   return `pattern/${atlasLayoutKey(atlas.patternPositions)}`;
 }
 
@@ -179,7 +179,7 @@ type PatternPaintSnapshot = {
   translation: ReturnType<FillGeometryPrimitive['captureCameraPaint']>;
 };
 
-export type PatternLightingSnapshot = ReadonlyMap<Primitive, PatternPaintSnapshot>;
+type PatternLightingSnapshot = ReadonlyMap<Primitive, PatternPaintSnapshot>;
 
 interface PatternLinePaint {
   instances: GeometryInstance[];
@@ -201,7 +201,7 @@ interface PatternStagedLayer {
 }
 
 /** Resume cursor for a suspended fill-branch extraction. */
-export interface PatternFillResume {
+interface PatternFillResume {
   fillIndex: number;
   groups: Map<string, PatternGeometryGroup>;
 }
@@ -213,7 +213,7 @@ export type PatternBuildBegun
   = | { status: 'complete'; update: PrimitiveTileUpdate }
     | { status: 'resumable'; state: PatternBuildState };
 
-export interface PatternBuildInput {
+interface PatternBuildInput {
   tileId: string;
   tileID: TileID;
   tileFeatureIndex: FeatureIndex | undefined;
@@ -280,7 +280,7 @@ function samePatternGeometry(previous: Map<string, string>, current: Map<string,
  * Line repeat counts live in vertex coordinates, so lines of different
  * lengths can share a material and one draw command.
  */
-export const PATTERN_MATERIAL_SOURCE = `
+const PATTERN_MATERIAL_SOURCE = `
 vec2 patternCoordinate(vec2 coordinate)
 {
     return mod(coordinate, vec2(1.0));

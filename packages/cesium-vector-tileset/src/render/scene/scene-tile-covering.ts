@@ -10,7 +10,7 @@ import { tileBoundingSphere, tileRectangle } from '../geometry/tile-bounding-sph
 import { globeVisibleTileIDs } from './globe-covering';
 import { cameraPoseForFrame, captureCameraForFrame, planarCoveringForFrame, sourceTileLodForFrame, zoomForFrame } from './render-frame';
 
-export interface CoveringScene {
+interface CoveringScene {
   globe?: GlobeLike;
   mode?: SceneMode;
   _frameState?: RenderFrameState;

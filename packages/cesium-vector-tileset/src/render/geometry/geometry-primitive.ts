@@ -89,7 +89,7 @@ export type NativePrimitiveRuntime = Omit<_NativePrimitive, 'geometryInstances'>
 
 const RuntimePrimitive = Primitive as typeof _NativePrimitive;
 
-export type GeometryAppearanceForMode = (appearance: Appearance, mode: SceneMode) => Appearance;
+type GeometryAppearanceForMode = (appearance: Appearance, mode: SceneMode) => Appearance;
 
 const geometryFrameBudgets = new WeakMap<object, Budget>();
 const geometryResourceAdmissions = new WeakMap<object, { turn?: object; deferred: boolean }>();

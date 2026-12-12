@@ -55,7 +55,7 @@ export interface NativeRenderState {
  * The type parameters name the context and pass-state slices the owner reads;
  * commands that are only scheduled never call `execute` themselves.
  */
-export interface NativeClearCommand<Context = never, PassState = never> {
+interface NativeClearCommand<Context = never, PassState = never> {
   pass: number;
   owner?: object;
   execute: (context: Context, passState: PassState) => void;

@@ -45,9 +45,9 @@ interface CrossFadeArgs {
 }
 
 export const FadingRoles = { Base: 0, Parent: 1 } as const;
-export type FadingRole = typeof FadingRoles[keyof typeof FadingRoles];
+type FadingRole = typeof FadingRoles[keyof typeof FadingRoles];
 export const FadingDirections = { Departing: 0, Incoming: 1 } as const;
-export type FadingDirection = typeof FadingDirections[keyof typeof FadingDirections];
+type FadingDirection = typeof FadingDirections[keyof typeof FadingDirections];
 
 /**
  * A tile object is the combination of a Coordinate, which defines

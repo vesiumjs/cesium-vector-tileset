@@ -81,7 +81,7 @@ export class SymbolPlacementPass {
   }
 }
 
-export function samePlacementParameters(a: PlacementView, b: PlacementView): boolean {
+function samePlacementParameters(a: PlacementView, b: PlacementView): boolean {
   return a.width === b.width && a.height === b.height && a.pixelRatio === b.pixelRatio
     && a.mercatorProjection === b.mercatorProjection
     && a.cameraToCenterDistance === b.cameraToCenterDistance && a.orthographic === b.orthographic

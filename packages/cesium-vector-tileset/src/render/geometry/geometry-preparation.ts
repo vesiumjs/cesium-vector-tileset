@@ -52,7 +52,7 @@ export interface GeometryPrepareBatchResult {
 }
 
 /** Owns all mutable CPU assembly; input geometries arrive on detached copies. */
-export function prepareGeometry(request: GeometryPrepareRequest, transfers: ArrayBuffer[]): GeometryPrepareResult {
+function prepareGeometry(request: GeometryPrepareRequest, transfers: ArrayBuffer[]): GeometryPrepareResult {
   const packedInstances = (request.parameters as { packedInstances?: unknown })?.packedInstances;
   if (!(isFloat64Array(packedInstances)) || packedInstances.length === 0
     || !Number.isSafeInteger(packedInstances[0]) || packedInstances[0] < 0

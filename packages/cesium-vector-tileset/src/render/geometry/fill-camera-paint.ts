@@ -4,7 +4,7 @@ import { EvaluationParameters } from '../../style/evaluation-parameters';
 import { FillStyleLayer as HeldFillStyleLayer } from '../../style/style-layer/fill-style-layer';
 import { mercatorTranslation } from './mercator-translation';
 
-export interface FillCameraPaintOwner {
+interface FillCameraPaintOwner {
   updateCameraPaint: (layer: FillStyleLayer, zoom: number, bearing?: number) => void;
   captureCameraPaint: (layer: FillStyleLayer) => (zoom: number, bearing?: number) => void;
 }

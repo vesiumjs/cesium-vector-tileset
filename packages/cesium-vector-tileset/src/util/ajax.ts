@@ -8,7 +8,7 @@ import { ensureError } from './errors';
  */
 export const GLOBAL_DISPATCHER_ID = 'global-dispatcher';
 
-export type RequestHeaders = Record<string, string>;
+type RequestHeaders = Record<string, string>;
 
 type RequestAdmission = <T>(url: string, controller: AbortController, perform: (controller: AbortController) => Promise<T>) => Promise<T>;
 
@@ -99,7 +99,7 @@ export type GetResourceResponse<T> = ExpiryData & {
 };
 
 /** A conditional response carries cache metadata, without replacement bytes. */
-export type NotModifiedResponse = ExpiryData & {
+type NotModifiedResponse = ExpiryData & {
   notModified: true;
   data?: never;
   url?: string;

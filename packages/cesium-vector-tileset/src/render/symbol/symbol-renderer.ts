@@ -49,7 +49,7 @@ export { mergeSymbolHalves, SYMBOL_FADE_ATTRIBUTE, SYMBOL_VERTEX_SHADER, SymbolA
 type TileID = CanonicalTileID | OverscaledTileID;
 
 /** Run deferred collision work after the renderer's mandatory camera and Native work. */
-export type SymbolPlacementWork = (operation: (budget: Budget) => void) => void;
+type SymbolPlacementWork = (operation: (budget: Budget) => void) => void;
 
 /** The evaluated value of a constant symbol paint colour. */
 function symbolColor(layer: Pick<SymbolStyleLayer, 'paint'>, property: string): Color {
@@ -89,7 +89,7 @@ function symbolHalo(layer: Pick<SymbolStyleLayer, 'paint'>, part: 'text' | 'icon
  * atlas and turns the signed distance field into fill and halo coverage the
  * same way MapLibre's symbol_sdf fragment shader does.
  */
-export const SYMBOL_MATERIAL_SOURCE = `
+const SYMBOL_MATERIAL_SOURCE = `
 in vec2 v_tex;
 in vec3 v_data;
 in float v_is_sdf;
@@ -218,7 +218,7 @@ type IconAtlasSource = AtlasSource & { image: HTMLCanvasElement };
 const iconAtlasCache = new WeakMap<Uint8Array | Uint8ClampedArray, IconAtlasSource>();
 
 /** Upload an RGBA sprite atlas into a canvas. */
-export function iconAtlasSource(data: Uint8Array | Uint8ClampedArray, width: number, height: number, shareKey: string): IconAtlasSource {
+function iconAtlasSource(data: Uint8Array | Uint8ClampedArray, width: number, height: number, shareKey: string): IconAtlasSource {
   const cached = iconAtlasCache.get(data);
   if (cached && cached.shareKey === shareKey) {
     return cached;
@@ -233,7 +233,7 @@ export function iconAtlasSource(data: Uint8Array | Uint8ClampedArray, width: num
  * pixel coordinates, so canvas padding outside those icon rectangles does
  * not affect sampling. Image updates must advance the sprite revision.
  */
-export function iconAtlasShareKey(positions: Record<string, ImagePosition>): string {
+function iconAtlasShareKey(positions: Record<string, ImagePosition>): string {
   return `icon/${atlasLayoutKey(positions)}`;
 }
 
@@ -332,7 +332,7 @@ function symbolMaterial(
   return material;
 }
 
-export interface SymbolCollectionOptions {
+interface SymbolCollectionOptions {
   tileId: string;
   layerId: string;
   geometry: SymbolTileGeometry;
@@ -434,7 +434,7 @@ function symbolOpacity(layer: Pick<SymbolStyleLayer, 'paint'>, property: string)
  * Uniform colors stay separate from opacity so image quads ignore fill alpha.
  * Data-driven colors leave uniforms at identity and contribute glyph paint.
  */
-export function symbolLayerColors(layer: SymbolStyleLayer): { textColor: Color; iconColor: Color } {
+function symbolLayerColors(layer: SymbolStyleLayer): { textColor: Color; iconColor: Color } {
   const textColor = symbolColor(layer, 'text-color');
   const iconColor = symbolColor(layer, 'icon-color');
   return { textColor, iconColor };
@@ -643,14 +643,14 @@ function liveCollectionsOf(entry: SymbolTileEntry): PrimitiveCollection[] {
 }
 
 /** What retiring a tile produced: pooled, still-fading, or evicted collections. */
-export interface SymbolTileRetire {
+interface SymbolTileRetire {
   retired: PrimitiveCollection[];
   fading: PrimitiveCollection[];
   evicted: PrimitiveCollection[];
 }
 
 /** A cancelled fade: live entries stay attached, stale ones go out for destruction. */
-export interface SymbolFadeCancel {
+interface SymbolFadeCancel {
   collections: PrimitiveCollection[];
   live: boolean;
 }
@@ -660,7 +660,7 @@ export interface SymbolFadeCancel {
  * their opacity channels can be updated in place. Shared materials and
  * atlas textures are owned once and excluded.
  */
-export function symbolEntryBytes(entry: Pick<SymbolTileEntry, 'halves'>): number {
+function symbolEntryBytes(entry: Pick<SymbolTileEntry, 'halves'>): number {
   let bytes = 0;
   for (const half of entry.halves) {
     bytes += geometryBytes(half.geometry);

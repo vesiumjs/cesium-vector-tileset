@@ -3,7 +3,7 @@ import { MORPHING, SCENE3D } from '../scene/scene-mode';
 
 export type TilePoint = [number, number];
 
-export interface SubdividedVertex {
+interface SubdividedVertex {
   x: number;
   y: number;
   /** Barycentric coordinates in the source triangle. */
@@ -12,13 +12,13 @@ export interface SubdividedVertex {
   sourceIndices: [number, number, number];
 }
 
-export interface SubdividedTriangles {
+interface SubdividedTriangles {
   vertices: SubdividedVertex[];
   indices: number[];
 }
 
-export const NORTH_POLE_Y = -32768;
-export const SOUTH_POLE_Y = 32767;
+const NORTH_POLE_Y = -32768;
+const SOUTH_POLE_Y = 32767;
 
 /**
  * MapLibre's globe projection uses a 128-cell fill mesh and a 512-cell line

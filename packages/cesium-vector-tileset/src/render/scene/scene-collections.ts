@@ -24,7 +24,7 @@ export interface RetainedSurface {
   release: () => void;
 }
 
-export interface TileVisibility {
+interface TileVisibility {
   hiddenLayers: ReadonlyMap<string, ReadonlySet<string>>;
   hiddenSymbols: ReadonlySet<string>;
 }

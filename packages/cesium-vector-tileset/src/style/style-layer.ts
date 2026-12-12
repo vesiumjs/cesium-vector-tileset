@@ -20,7 +20,7 @@ import { filterObject } from '../util/objects';
 import { Layout, PossiblyEvaluated, PossiblyEvaluatedPropertyValue, Properties, TRANSITION_SUFFIX, Transitionable } from './properties';
 import { validateAndEmit, validateStyle } from './validate-style';
 
-export type PaintPropertyEntry = { [K in keyof AllPaintProperties]-?: { name: K; value: AllPaintProperties[K] } }[keyof AllPaintProperties];
+type PaintPropertyEntry = { [K in keyof AllPaintProperties]-?: { name: K; value: AllPaintProperties[K] } }[keyof AllPaintProperties];
 
 const ERROR_PAINT_NOT_LAYOUT = ' is a PAINT property not a LAYOUT property. Use get/setPaintProperty instead?';
 const ERROR_LAYOUT_NOT_PAINT = ' is a LAYOUT property not a PAINT property. Use get/setLayoutProperty instead?';

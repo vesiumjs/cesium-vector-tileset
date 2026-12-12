@@ -42,7 +42,7 @@ import { RasterTextures } from './raster-textures';
 
 type TileID = CanonicalTileID | OverscaledTileID;
 
-export type RasterTextureData = HTMLImageElement | ImageBitmap | HTMLCanvasElement | HTMLVideoElement | ImageData;
+type RasterTextureData = HTMLImageElement | ImageBitmap | HTMLCanvasElement | HTMLVideoElement | ImageData;
 type RasterMaterialImage = RasterTextureData | OffscreenCanvas;
 type TextureSource = HTMLImageElement | ImageBitmap | HTMLCanvasElement | HTMLVideoElement | OffscreenCanvas;
 
@@ -215,7 +215,7 @@ export interface RasterTileUpdate extends PrimitiveTileUpdate {
  * alpha in the material and ALPHA_BLEND, which produces the same premultiplied
  * framebuffer contribution as MapLibre's PRE_MULTIPLIED_ALPHA_BLEND pass.
  */
-export const RASTER_MATERIAL_SOURCE = `
+const RASTER_MATERIAL_SOURCE = `
 czm_material czm_getMaterial(czm_materialInput materialInput)
 {
     czm_material material = czm_getDefaultMaterial(materialInput);
@@ -366,7 +366,7 @@ function rasterMaterial(textures: RasterTextures, token: object, image: RasterMa
   return new RasterImageMaterial(textures, token, normalizedImage, style, options);
 }
 
-export function rasterGeometry(
+function rasterGeometry(
   tileID: TileID,
   tileCoordinates?: readonly RasterTileCoordinate[],
   flippedWindingOrder = false,
@@ -480,7 +480,7 @@ export function rasterSourceInfo(source: object): {
   };
 }
 
-export interface RasterFrame {
+interface RasterFrame {
   source: object;
   fade?: RasterFade;
 }

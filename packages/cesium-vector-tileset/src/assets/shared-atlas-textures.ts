@@ -20,7 +20,7 @@ function borrowedTexture(texture: NativeTexture): NativeTexture {
   }) as NativeTexture;
 }
 
-export interface AtlasRectLike {
+interface AtlasRectLike {
   tlbr: readonly [number, number, number, number];
   pixelRatio: number;
   version?: number;

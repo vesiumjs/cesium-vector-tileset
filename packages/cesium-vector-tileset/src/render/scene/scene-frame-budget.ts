@@ -1,7 +1,7 @@
 import type { Budget } from './frame-budget';
 import { FrameBudget } from './frame-budget';
 
-export const FRAME_CPU_TARGET_MS = 1000 / 60;
+const FRAME_CPU_TARGET_MS = 1000 / 60;
 const PLACEMENT_RESERVE_MS = 2;
 const MANDATORY_MARGIN_MS = 1;
 const MINIMUM_PROGRESS_MS = 2;

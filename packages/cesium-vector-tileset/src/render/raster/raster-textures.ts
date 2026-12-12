@@ -17,7 +17,7 @@ export type RasterTextureSource = {
 };
 
 /** Native Texture identity and GPU fields are inherited; destruction is borrowed. */
-export interface RasterTextureSampler {
+interface RasterTextureSampler {
   readonly width: number;
   readonly height: number;
   isDestroyed: () => boolean;

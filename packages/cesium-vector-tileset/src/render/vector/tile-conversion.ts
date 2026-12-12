@@ -31,7 +31,7 @@ type TileID = CanonicalTileID | OverscaledTileID;
  * collection.add() calls; the pure layer is what tests assert against.
  */
 
-export interface PolygonRenderPrimitive {
+interface PolygonRenderPrimitive {
   positions: Float64Array;
   ringVertexCount: number;
   holes: number[];

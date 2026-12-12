@@ -21,13 +21,13 @@ import { MessageType } from '../worker/messages';
 /**
  * Options object for GeoJSONSource.
  */
-export type GeoJSONSourceOptions = GeoJSONSourceSpecification & {
+type GeoJSONSourceOptions = GeoJSONSourceSpecification & {
   workerOptions?: GeoJSONWorkerOptions;
   collectResourceTiming?: boolean;
   data: GeoJSON.GeoJSON | string;
 };
 
-export interface GeoJSONSourceInternalOptions {
+interface GeoJSONSourceInternalOptions {
   data?: GeoJSON.GeoJSON | string | undefined;
   cluster?: boolean;
   clusterMaxZoom?: number;

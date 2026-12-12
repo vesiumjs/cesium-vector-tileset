@@ -23,7 +23,7 @@ interface SourceRenderState {
   imageUpdateRevision: number;
 }
 
-export interface SourceRenderInput {
+interface SourceRenderInput {
   mode: SceneMode;
   rasterLayers: readonly RasterStyleLayer[];
   patternLayers: readonly PatternStyleLayer[];
@@ -33,14 +33,14 @@ export interface SourceRenderInput {
   budget: Budget;
 }
 
-export interface SourceRenderResult {
+interface SourceRenderResult {
   renderableCount: number;
   changed: boolean;
   memoryChanged: boolean;
   featureStateChanged: boolean;
 }
 
-export interface SourceRenderSyncOptions {
+interface SourceRenderSyncOptions {
   raster: RasterTileRenderer;
   publishQueue: TilePublishQueue;
   residency: TileResidency;

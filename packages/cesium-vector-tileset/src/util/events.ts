@@ -8,7 +8,7 @@ import { Event } from './evented';
 /**
  * The source event data type
  */
-export type SourceDataType = 'content' | 'metadata' | 'visibility' | 'idle';
+type SourceDataType = 'content' | 'metadata' | 'visibility' | 'idle';
 
 /** Events emitted by the style and its source/image children. */
 export interface StyleEventType {

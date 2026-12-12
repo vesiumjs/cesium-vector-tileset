@@ -6,7 +6,7 @@ import { MAX_TILE_ZOOM } from '../../geo/world-bounds';
 import { compareTileId, OverscaledTileID } from '../../tile/tile-id';
 
 /** MapLibre style zoom zero has a 512 CSS pixel world, independent of sources. */
-export const MAPLIBRE_TILE_SIZE = 512;
+const MAPLIBRE_TILE_SIZE = 512;
 
 export function mapZoomToSourceZoom(mapZoom: number, tileSize: number | undefined): number {
   return mapZoom + Math.log2(MAPLIBRE_TILE_SIZE / (tileSize ?? MAPLIBRE_TILE_SIZE));

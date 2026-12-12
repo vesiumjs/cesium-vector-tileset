@@ -21,7 +21,7 @@ export interface ImageSectionOptions {
   imageName: string;
 }
 
-export type SectionOptions = TextSectionOptions | ImageSectionOptions;
+type SectionOptions = TextSectionOptions | ImageSectionOptions;
 
 // Max number of images in label is 6401 U+E000–U+F8FF that covers
 // Basic Multilingual Plane Unicode Private Use Area (PUA).

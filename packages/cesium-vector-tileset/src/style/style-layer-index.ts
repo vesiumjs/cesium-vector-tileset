@@ -4,7 +4,7 @@ import { groupByLayout } from '@maplibre/maplibre-gl-style-spec';
 import { GEOJSON_TILE_LAYER_NAME } from '../data/feature-index';
 import { createStyleLayer } from './create-style-layer';
 
-export interface LayerConfigs { [_: string]: LayerSpecification }
+interface LayerConfigs { [_: string]: LayerSpecification }
 
 export class StyleLayerIndex {
   familiesBySource: {

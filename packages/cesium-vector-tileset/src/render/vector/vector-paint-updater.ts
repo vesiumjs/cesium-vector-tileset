@@ -33,7 +33,7 @@ const colorValue = new Uint8Array(4);
 const showValue = new Uint8Array(1);
 
 /** Fill paint uses a zoom-step cache; line and circle paint follow continuous zoom. */
-export const PAINT_ZOOM_STEP = 1 / 8;
+const PAINT_ZOOM_STEP = 1 / 8;
 
 /**
  * Constant and source surface paints keep one key across camera zooms;
@@ -720,7 +720,7 @@ function layerHasZoomDependentConstantPaint(layer: StyleLayer): boolean {
   return false;
 }
 
-export function hasZoomDependentPaint(buckets: readonly Bucket[]): boolean {
+function hasZoomDependentPaint(buckets: readonly Bucket[]): boolean {
   return buckets.some(bucketHasZoomDependentPaint);
 }
 
@@ -745,7 +745,7 @@ function bucketHasZoomDependentPaint(bucket: Bucket): boolean {
  * source-driven) must not rebuild when an unrelated zoom-dependent layer -
  * a road width ramp, a label size - moves the record's own zoom flag.
  */
-export function hasZoomDependentExtrusionPaint(buckets: readonly Bucket[]): boolean {
+function hasZoomDependentExtrusionPaint(buckets: readonly Bucket[]): boolean {
   return buckets.some(bucket => bucket instanceof FillExtrusionBucket && bucketHasZoomDependentPaint(bucket));
 }
 

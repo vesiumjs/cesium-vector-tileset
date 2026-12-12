@@ -60,7 +60,7 @@ export interface Property<T, R> {
   interpolate: (a: R, b: R, t: number) => R;
 }
 
-export interface PropertyOverrides {
+interface PropertyOverrides {
   runtimeType: Type;
   getOverride: (section: FormattedSection) => unknown;
   hasOverride: (section: FormattedSection) => boolean;

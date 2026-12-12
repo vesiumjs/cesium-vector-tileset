@@ -64,7 +64,7 @@ type StyleDiffCommand = DiffCommand<Exclude<DiffOperations, 'addSource' | 'setSt
 const diffStyles = diffNativeStyles as (before: StyleSpecification, after: StyleSpecification) => StyleDiffCommand[];
 
 /** A source's bucket schema and the synchronization barrier for that schema. */
-export interface SourceParseState {
+interface SourceParseState {
   ready: Promise<void>;
 }
 
@@ -77,7 +77,7 @@ interface PendingSourceParseState extends SourceParseState {
 /**
  * A feature identifier that is bound to a source
  */
-export interface FeatureIdentifier {
+interface FeatureIdentifier {
   /**
    * Unique id of the feature.
    */
@@ -95,7 +95,7 @@ export interface FeatureIdentifier {
 /**
  * The options object related to the {@link Map}'s style related methods
  */
-export interface StyleOptions {
+interface StyleOptions {
   /**
    * If false, style validation will be skipped. Useful in production environment.
    */

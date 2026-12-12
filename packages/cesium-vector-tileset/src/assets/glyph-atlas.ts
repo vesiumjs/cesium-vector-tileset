@@ -28,7 +28,7 @@ export interface GlyphPosition {
 /**
  * The glyphs' positions
  */
-export interface GlyphPositions {
+interface GlyphPositions {
   [stack: string]: Record<string, GlyphPosition>;
 }
 

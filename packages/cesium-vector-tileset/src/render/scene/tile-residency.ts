@@ -49,7 +49,7 @@ interface SourceReplacement extends RetainedSourceStyle {
 
 const EMPTY_TILES: ReadonlySet<string> = new Set();
 
-export interface TileResidencyOptions {
+interface TileResidencyOptions {
   vector: VectorTileRenderer;
   raster: RasterTileRenderer;
   pattern: PatternTileRenderer;

@@ -265,7 +265,7 @@ export function performSymbolLayout(args: {
 }
 
 // Choose the justification that matches the direction of the TextAnchor
-export function getAnchorJustification(anchor: TextAnchor): TextJustify {
+function getAnchorJustification(anchor: TextAnchor): TextJustify {
   switch (anchor) {
     case 'right':
     case 'top-right':
