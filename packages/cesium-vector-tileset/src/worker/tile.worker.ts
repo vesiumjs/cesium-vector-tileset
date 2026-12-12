@@ -6,7 +6,7 @@ import { TileWorker } from './tile-worker';
 
 if (isWorker(globalThis)) {
   const scope = globalThis as unknown as TileWorkerScope & WorkerEndpoint;
-  scope.worker = new TileWorker(scope, (tile, tileID) => {
-    projectWorkerBuckets(tile.buckets, tileID);
+  scope.worker = new TileWorker(scope, (tile, params) => {
+    projectWorkerBuckets(tile.buckets, params.tileID, params.projectedSurface);
   });
 }

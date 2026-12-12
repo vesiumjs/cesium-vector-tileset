@@ -114,6 +114,7 @@ async function fixture(type: 'vector' | 'geojson', options: { source?: string; l
     zoom: 0,
     pixelRatio: 1,
     promoteId: undefined,
+    projectedSurface: 'globe' as const,
     request: { url: 'https://example.test/0/0/0.pbf' },
   } satisfies WorkerTileParameters;
   return {

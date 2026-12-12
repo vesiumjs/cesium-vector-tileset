@@ -1,5 +1,5 @@
 import type { Bucket } from '../../data/bucket';
-import type { CirclePrimitiveGeometry, FillOutlinePath, FillPatternGeometry, FillPrimitiveGeometry, LinePrimitiveGeometry, ProjectedGeometryList } from '../../data/projected-geometry';
+import type { CirclePrimitiveGeometry, FillOutlinePath, FillPatternGeometry, FillPrimitiveGeometry, LinePrimitiveGeometry, ProjectedGeometryList, ProjectedSurface } from '../../data/projected-geometry';
 import type { Segment } from '../../data/segment';
 import type { CircleStyleLayer } from '../../style/style-layer/circle-style-layer';
 import type { CanonicalTileID, OverscaledTileID } from '../../tile/tile-id';
@@ -19,19 +19,19 @@ const fillGeometryCache = new WeakMap<FillBucket, Map<string, FillPrimitiveGeome
 const lineGeometryCache = new WeakMap<LineBucket, Map<string, LinePrimitiveGeometry[]>>();
 const emptyTriangles = new Uint32Array();
 
-/** Project the parser's bucket-owned geometry before WorkerChannel transfer. */
-export function projectWorkerBuckets(buckets: readonly Bucket[], tileID: OverscaledTileID): void {
+/**
+ * Project the parser's bucket-owned geometry before WorkerChannel transfer.
+ * Fills are projected only for `surface`; a later scene mode projects its
+ * own surface on the main thread through {@link projectedFillGeometry}.
+ */
+export function projectWorkerBuckets(buckets: readonly Bucket[], tileID: OverscaledTileID, surface: ProjectedSurface): void {
   for (const bucket of buckets) {
     if ((bucket instanceof FillBucket || bucket instanceof LineBucket)
       && bucket.layers.every(layer => isPatternStyleLayer(layer))) {
       continue;
     }
     if (bucket instanceof FillBucket) {
-      const projected = bucket.projectedGeometry ??= {};
-      projected.fill = projectFillGeometry(fillBucketPrimitives(bucket, tileID, SCENE3D));
-      projected.fillPlanar = projectFillGeometry(fillBucketPrimitives(bucket, tileID, COLUMBUS_VIEW));
-      // The packed owner replaces the per-polygon projection buffers.
-      fillGeometryCache.delete(bucket);
+      projectedFillGeometry(bucket, tileID, surface);
     }
     else if (bucket instanceof LineBucket) {
       const primitives = lineBucketPrimitives(bucket, tileID, SCENE3D);
@@ -58,6 +58,23 @@ export function projectWorkerBuckets(buckets: readonly Bucket[], tileID: Oversca
       };
     }
   }
+}
+
+/** The bucket's packed fill mesh for one surface, projected once and kept with the bucket. */
+export function projectedFillGeometry(bucket: FillBucket, tileID: TileID, surface: ProjectedSurface): ProjectedGeometryList<FillPrimitiveGeometry> {
+  const projected = bucket.projectedGeometry ??= {};
+  const key = surface === 'planar'
+    ? 'fillPlanar'
+    : 'fill';
+  let geometry = projected[key];
+  if (!geometry) {
+    geometry = projected[key] = projectFillGeometry(fillBucketPrimitives(bucket, tileID, surface === 'planar'
+      ? COLUMBUS_VIEW
+      : SCENE3D));
+    // The packed owner replaces the per-polygon projection buffers.
+    fillGeometryCache.delete(bucket);
+  }
+  return geometry;
 }
 
 function geometryCacheKey(tileID: TileID, granularity: number): string {
@@ -206,21 +223,19 @@ function polygonPositions(bucket: FillBucket, polygonIndex: number): Array<[numb
 }
 
 /**
- * Project both source-ring topologies before Worker transfer. Globe grid
+ * Project one surface's source-ring topology with its fill mesh. Globe grid
  * intersections retain their existing rounding; planar rings keep the exact
  * original edges, including their independently computed clipping endpoints.
  */
-function projectFillOutlines(bucket: FillBucket, tileID: TileID): ProjectedGeometryList<readonly FillOutlinePath[]> {
+function projectFillOutlines(bucket: FillBucket, tileID: TileID, surface: ProjectedSurface): void {
   const projected = bucket.projectedGeometry ??= {};
-  if (projected.fillOutlines && projected.fillPlanarOutlines) {
-    return projected.fillOutlines;
-  }
   const canonical = 'canonical' in tileID
     ? tileID.canonical
     : tileID;
-  projected.fillOutlines = projectOutlineTopology(bucket, canonical, surfaceGranularity('fill', canonical.z, SCENE3D), false);
-  projected.fillPlanarOutlines = projectOutlineTopology(bucket, canonical, 1, true);
-  return projected.fillOutlines;
+  if (surface === 'planar')
+    projected.fillPlanarOutlines ??= projectOutlineTopology(bucket, canonical, 1, true);
+  else
+    projected.fillOutlines ??= projectOutlineTopology(bucket, canonical, surfaceGranularity('fill', canonical.z, SCENE3D), false);
 }
 
 function projectOutlineTopology(bucket: FillBucket, tileID: CanonicalTileID, granularity: number, planar: boolean): ProjectedGeometryList<readonly FillOutlinePath[]> {
@@ -317,8 +332,11 @@ export function fillBucketPrimitives(
   mode?: number,
   output?: 'pattern' | 'drape',
 ): FillPrimitiveGeometry[] {
+  const planar = mode !== undefined && mode !== SCENE3D && mode !== MORPHING;
   if (output !== 'pattern') {
-    projectFillOutlines(bucket, tileID);
+    projectFillOutlines(bucket, tileID, planar
+      ? 'planar'
+      : 'globe');
   }
   const canonical = 'canonical' in tileID
     ? tileID.canonical
@@ -326,7 +344,7 @@ export function fillBucketPrimitives(
   const subdivision = output === 'drape' || mode === undefined
     ? 1
     : surfaceGranularity('fill', canonical.z, mode);
-  const pixelMask = mode !== undefined && mode !== SCENE3D && mode !== MORPHING && output !== 'drape';
+  const pixelMask = planar && output !== 'drape';
   const surfaceKey = `${geometryCacheKey(tileID, subdivision)}${pixelMask ? '/pixel-mask' : ''}`;
   const key = output
     ? `${surfaceKey}/${output}`

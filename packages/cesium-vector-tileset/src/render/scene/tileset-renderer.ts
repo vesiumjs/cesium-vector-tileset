@@ -681,6 +681,10 @@ export class TilesetRenderer {
     const previousSceneMode = this.mode;
     const geometryChanged = sceneMode !== previousSceneMode;
     this.mode = sceneMode;
+    // Later tile requests project only this mode's fill surface.
+    this.style.projectedSurface = sceneMode === SceneMode.SCENE2D || sceneMode === SceneMode.COLUMBUS_VIEW
+      ? 'planar'
+      : 'globe';
 
     // The scene globe is reachable through the frame state via the camera's
     // private Scene back-reference (frameState.camera._scene.globe); the

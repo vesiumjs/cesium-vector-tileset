@@ -4,6 +4,7 @@ import type { ImageAtlas } from '../assets/image-atlas';
 import type { CollisionBoxArray } from '../data/array-types.g';
 import type { Bucket } from '../data/bucket';
 import type { FeatureIndex } from '../data/feature-index';
+import type { ProjectedSurface } from '../data/projected-geometry';
 import type { WorldDescriptor } from '../geo/world-coordinate-helper';
 import type { CanonicalTileID, OverscaledTileID } from '../tile/tile-id';
 import type { ExpiryData, RequestParameters } from '../util/ajax';
@@ -44,6 +45,12 @@ export type WorkerTileParameters = TileParameters & {
   etag?: string;
   /** The main-thread tile retains an already published result during refresh. */
   hasData?: boolean;
+  /**
+   * The fill surface the worker projects, chosen from the scene mode when the
+   * tile is requested. The main thread projects the other surface itself if
+   * the scene mode changes later.
+   */
+  projectedSurface: ProjectedSurface;
 };
 
 /**

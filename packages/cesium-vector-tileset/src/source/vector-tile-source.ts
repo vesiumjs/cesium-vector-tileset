@@ -194,6 +194,7 @@ export class VectorTileSource extends Evented<SourceEventType> implements Source
       overzoomParameters: await attempt.step(this._getOverzoomParameters(tile)),
       etag: tile.etag,
       hasData: tile.hasData(),
+      projectedSurface: this.style.projectedSurface,
     };
     if (params.request) {
       params.request.collectResourceTiming = this._collectResourceTiming;

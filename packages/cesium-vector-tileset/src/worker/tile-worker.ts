@@ -48,11 +48,11 @@ export class TileWorker {
   referrer?: string;
   globalStates: Map<string | number, Record<string, any>>;
 
-  private readonly _prepareTile: (tile: WorkerTileWithData, tileID: OverscaledTileID) => void;
+  private readonly _prepareTile: (tile: WorkerTileWithData, params: WorkerTileParameters) => void;
 
   constructor(
     self: TileWorkerScope & WorkerEndpoint,
-    prepareTile: (tile: WorkerTileWithData, tileID: OverscaledTileID) => void,
+    prepareTile: (tile: WorkerTileWithData, params: WorkerTileParameters) => void,
   ) {
     this.self = self;
     this._prepareTile = prepareTile;
@@ -193,7 +193,7 @@ export class TileWorker {
     const result = await this._getWorkerSource(mapId, params.type, params.source)[operation](params, controller);
     throwIfAborted(controller.signal);
     if (result && 'buckets' in result) {
-      this._prepareTile(result, params.tileID);
+      this._prepareTile(result, params);
     }
     return result;
   }

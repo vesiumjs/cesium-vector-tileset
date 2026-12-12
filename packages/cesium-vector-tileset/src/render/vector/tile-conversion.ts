@@ -16,6 +16,7 @@ import {
   fillBucketPrimitives,
   fillOutlinePaths,
   lineBucketPrimitives,
+  projectedFillGeometry,
 } from './bucket-geometry';
 import {
   circleStyleForFeature,
@@ -167,13 +168,13 @@ export function beginTileConversion(
       : bucket instanceof LineBucket
         ? 'line'
         : 'circle';
-    // Fill owns distinct masked planar and clipped globe meshes. Lines share
-    // a mesh when both modes choose the same subdivision.
+    // Fill owns distinct masked planar and clipped globe meshes, kept per
+    // surface on the bucket (see convertFamilyPrims). Lines share a mesh when
+    // both modes choose the same subdivision.
     const sameSurfaceMesh = branch === 'line' && mode !== undefined
       && surfaceGranularity(branch, canonicalZoom, mode) === surfaceGranularity(branch, canonicalZoom, SCENE3D);
     const sameWorkerGeometry = mode === SCENE3D || mode === MORPHING
       || branch === 'circle'
-      || (branch === 'fill' && mode !== undefined)
       || sameSurfaceMesh;
     families.push({
       bucket,
@@ -262,14 +263,17 @@ function convertFamilyPrims(
 ): ProjectedGeometryList<{ featureIndex: number }> | FillPrimitiveGeometry[] {
   const { bucket } = family;
   if (family.branch === 'fill') {
-    return family.fill ??= bucket instanceof FillBucket
-      ? state.draped
-        ? fillBucketPrimitives(bucket, state.tileID, state.mode, 'drape')
-        : ((state.mode !== undefined && state.mode !== SCENE3D && state.mode !== MORPHING
-            ? family.workerGeometry?.fillPlanar
-            : family.workerGeometry?.fill)
-          ?? projectFillGeometry(fillBucketPrimitives(bucket, state.tileID, state.mode)))
-      : projectFillGeometry([]);
+    if (!(bucket instanceof FillBucket))
+      return family.fill ??= projectFillGeometry([]);
+    // The Worker projected the surface of the mode the tile was requested
+    // in; after a mode change the bucket projects and keeps the other one.
+    return family.fill ??= state.draped
+      ? fillBucketPrimitives(bucket, state.tileID, state.mode, 'drape')
+      : state.mode === undefined
+        ? projectFillGeometry(fillBucketPrimitives(bucket, state.tileID, state.mode))
+        : projectedFillGeometry(bucket, state.tileID, state.mode !== SCENE3D && state.mode !== MORPHING
+            ? 'planar'
+            : 'globe');
   }
   if (family.branch === 'line') {
     return family.line ??= bucket instanceof LineBucket
