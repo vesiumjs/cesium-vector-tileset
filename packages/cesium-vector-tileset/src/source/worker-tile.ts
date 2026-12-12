@@ -4,6 +4,7 @@ import type { BucketParameters, IndexedFeature, PopulateParameters } from '../da
 import type { FeatureSnapshotInput } from '../data/feature-snapshot';
 import type { StyleLayer } from '../style/style-layer';
 import type { StyleLayerIndex } from '../style/style-layer-index';
+import type { OverscaledTileID } from '../tile/tile-id';
 import type { GetDashesResponse, GetGlyphsResponse, GetImagesResponse } from '../worker/messages';
 import type { WorkerMessageSender } from '../worker/worker-channel';
 import type { VectorTileData } from './vector-tile-data';
@@ -16,8 +17,8 @@ import { ImageAtlas } from '../assets/image-atlas';
 import { CollisionBoxArray } from '../data/array-types.g';
 import { CircleBucket } from '../data/bucket/circle-bucket';
 import { FillBucket } from '../data/bucket/fill-bucket';
-import { FillExtrusionBucket } from '../data/bucket/fill-extrusion-bucket';
 
+import { FillExtrusionBucket } from '../data/bucket/fill-extrusion-bucket';
 import { LineBucket } from '../data/bucket/line-bucket';
 import { SymbolBucket } from '../data/bucket/symbol-bucket';
 import { FeatureIndex, GEOJSON_TILE_LAYER_NAME } from '../data/feature-index';
@@ -25,7 +26,6 @@ import { FeatureSnapshot } from '../data/feature-snapshot';
 import { loadGeometry } from '../data/load-geometry';
 import { EvaluationParameters } from '../style/evaluation-parameters';
 import { performSymbolLayout } from '../symbol/symbol-layout';
-import { OverscaledTileID } from '../tile/tile-id';
 import { throwIfAborted } from '../util/abort-error';
 import { warnOnce } from '../util/errors';
 import { mapObject } from '../util/objects';
@@ -60,7 +60,8 @@ export class WorkerTile {
   inFlightDependencies: AbortController[];
 
   constructor(params: WorkerTileParameters) {
-    this.tileID = new OverscaledTileID(params.tileID.overscaledZ, params.tileID.wrap, params.tileID.canonical.z, params.tileID.canonical.x, params.tileID.canonical.y);
+    // TileWorker has already placed the transferred ID in its world.
+    this.tileID = params.tileID;
     this.zoom = params.zoom;
     this.pixelRatio = params.pixelRatio;
     this.source = params.source;
@@ -311,8 +312,10 @@ export class WorkerTile {
       const configurations = bucket instanceof SymbolBucket
         ? [bucket.text.programConfigurations, bucket.icon.programConfigurations]
         : [bucket.programConfigurations];
+      // Placement evaluates a symbol camera filter on these retained features.
+      const { needCamera, needGeometry } = bucket.layers[0]._featureFilter;
       for (const configuration of configurations) {
-        const needsGeometry = configuration.hasStateDependentGeometry();
+        const needsGeometry = configuration.hasStateDependentGeometry() || (bucket instanceof SymbolBucket && needCamera && needGeometry);
         for (const range of configuration.getFeatureRanges())
           select(sourceLayer, range.index, needsGeometry);
       }

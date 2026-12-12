@@ -12,6 +12,7 @@ import { BufferPolygonCollection, Cartesian3, Event, HeightReference, Matrix4, P
 import { describe, expect, it, vi } from 'vitest';
 import { CesiumVectorTileset } from '../cesium-vector-tileset';
 import { FillBucket } from '../data/bucket/fill-bucket';
+import { mercatorWorld } from '../geo/world-coordinate-helper';
 import { cameraFrame } from '../render/scene/__test__/camera-helper';
 import { drawBatchForOwner, registerDrawLayers } from '../render/scene/draw-batch';
 import { UNBOUNDED_BUDGET } from '../render/scene/frame-budget';
@@ -48,7 +49,7 @@ function fakeVectorProvider() {
 }
 
 /** Real Root coverage/paint owners; only the already uploaded GPU boundary is supplied. */
-async function uploadedWaterLifecycle(tileID = new OverscaledTileID(13, 0, 13, 4093, 2724), heightScale = 1) {
+async function uploadedWaterLifecycle(tileID = new OverscaledTileID(13, 0, 13, 4093, 2724, mercatorWorld), heightScale = 1) {
   const mode = SceneMode.SCENE3D;
   vi.spyOn(performance, 'now').mockReturnValue(0);
   const makeStyle = (color = '#9ebdff') => ({
@@ -447,7 +448,7 @@ describe('primitive frame lifecycle', () => {
     const viewports = 2;
     // Globe permits variable source detail above covering zoom four. This
     // low-zoom 3D camera exercises the real constant-source selection branch.
-    const owner = await uploadedWaterLifecycle(new OverscaledTileID(3, 0, 3, 3, 3), 1024);
+    const owner = await uploadedWaterLifecycle(new OverscaledTileID(3, 0, 3, 3, 3, mercatorWorld), 1024);
     try {
       owner.position(6000);
       expect(owner.tick().rendered).toBe(true);
@@ -753,7 +754,7 @@ describe('primitive frame lifecycle', () => {
       await tileset.whenReady();
       const renderer = ((tileset as unknown as { _renderer: { vector: VectorTileRenderer } })._renderer).vector;
       const sceneCollections = ((tileset as unknown as { _renderer: { collections: SceneCollections } })._renderer).collections;
-      const tileID = new OverscaledTileID(0, 0, 0, 0, 0);
+      const tileID = new OverscaledTileID(0, 0, 0, 0, 0, mercatorWorld);
       const layer = new FillStyleLayer({
         id: 'land',
         type: 'fill',

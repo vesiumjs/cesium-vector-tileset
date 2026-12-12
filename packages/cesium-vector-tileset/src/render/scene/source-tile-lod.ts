@@ -1,8 +1,9 @@
 import type { MapProjection } from 'cesium';
+import type { WorldCoordinateHelper } from '../../geo/world-coordinate-helper';
 import type { CameraFocus } from './camera-focus';
 import type { RenderFrameState } from './render-frame';
 import { Cartesian2, Cartesian3, IntersectionTests, Ray, SceneMode, WebMercatorProjection } from 'cesium';
-import { mercatorXfromLng, mercatorYfromLat, mercatorZfromAltitude } from '../../geo/mercator-coordinate';
+import { latFromMercatorY, lngFromMercatorX, mercatorXfromLng, mercatorYfromLat, mercatorZfromAltitude } from '../../geo/mercator-coordinate';
 import { MAX_TILE_ZOOM } from '../../geo/world-bounds';
 import { OverscaledTileID } from '../../tile/tile-id';
 import { columbusCameraFocus, globeCameraFocus } from './camera-focus';
@@ -128,6 +129,25 @@ export function sourceLodCamera(frame: RenderFrameState, projection: MapProjecti
   };
 }
 
+/**
+ * The measured Mercator camera in another world's square. Heights and
+ * distances scale by the world's local size against Mercator at the camera;
+ * an EPSG:4326 world keeps them, and its rows only compress towards the poles.
+ */
+function worldLodCamera(camera: SourceLodCamera, world: WorldCoordinateHelper): SourceLodCamera {
+  const lng = lngFromMercatorX(camera.x);
+  const lat = latFromMercatorY(camera.y);
+  const { x, y } = world.worldFromLngLat(lng, lat);
+  const scale = world.mercatorScale(lng, lat);
+  return {
+    ...camera,
+    x,
+    y,
+    height: camera.height * scale,
+    centerDistance: camera.centerDistance * scale,
+  };
+}
+
 function integralCos(power: number, from: number, to: number): number {
   const count = 10;
   const step = (to - from) / count;
@@ -159,6 +179,8 @@ export class SourceTileLod {
   private readonly _round: boolean;
 
   private readonly _reparse: boolean;
+
+  private readonly _world: WorldCoordinateHelper;
   // A LOD instance belongs to one frozen camera/source selection. Separate
   // worlds and levels keep the numeric x + y * world keys exact through z25.
 
@@ -180,14 +202,18 @@ export class SourceTileLod {
         : Math.floor(other._centerZoom));
   }
 
-  constructor(camera: SourceLodCamera | undefined, centerZoom: number, minZoom: number, maxZoom: number, round: boolean, reparse = false) {
+  constructor(camera: SourceLodCamera | undefined, centerZoom: number, minZoom: number, maxZoom: number, round: boolean, world: WorldCoordinateHelper, reparse = false) {
     // Globe permits variable source detail above covering zoom four,
     // independently of pitch (GlobeCoveringTilesDetailsProvider).
-    this._camera = camera?.globe && (round
+    const measured = camera?.globe && (round
       ? Math.round(centerZoom)
       : Math.floor(centerZoom)) <= 4
       ? { ...camera, variable: false }
       : camera;
+    this._world = world;
+    this._camera = measured && world.descriptor.kind !== 'mercator'
+      ? worldLodCamera(measured, world)
+      : measured;
     this._centerZoom = centerZoom;
     this._minZoom = minZoom;
     this._maxZoom = maxZoom;
@@ -235,7 +261,7 @@ export class SourceTileLod {
       if (zoom >= this._desiredZoom(zoom, ancestorX, ancestorY, id.wrap)) {
         return zoom < this._minZoom
           ? undefined
-          : new OverscaledTileID(zoom, id.wrap, zoom, ancestorX, ancestorY);
+          : new OverscaledTileID(zoom, id.wrap, zoom, ancestorX, ancestorY, this._world);
       }
     }
     if (canonicalZoom < this._minZoom)
@@ -258,12 +284,12 @@ export class SourceTileLod {
       const parsedZoom = canonicalZoom === this._maxZoom
         ? terminal
         : canonicalZoom;
-      return new OverscaledTileID(parsedZoom, id.wrap, canonicalZoom, x, y);
+      return new OverscaledTileID(parsedZoom, id.wrap, canonicalZoom, x, y, this._world);
     }
     const selectedZoom = Math.min(overscaledZoom, terminal);
     return selectedZoom === id.overscaledZ && canonicalZoom === id.canonical.z
       ? id
-      : new OverscaledTileID(selectedZoom, id.wrap, canonicalZoom, x, y);
+      : new OverscaledTileID(selectedZoom, id.wrap, canonicalZoom, x, y, this._world);
   }
 
   allows(id: OverscaledTileID): boolean {
@@ -311,7 +337,9 @@ export class SourceTileLod {
       // Unwrap the actual camera to this source world before measuring the
       // closest point of the tile AABB, including date-line crossings.
       const midpoint = wrap + (tileX + 0.5) / world;
-      const x = camera.x + Math.round(midpoint - camera.x);
+      const x = this._world.wraps
+        ? camera.x + Math.round(midpoint - camera.x)
+        : camera.x;
       const minX = wrap + tileX / world;
       const minY = tileY / world;
       const dx = Math.max(minX - x, 0, x - minX - 1 / world);

@@ -20,6 +20,7 @@ import { FillExtrusionBucket, LineBucket } from '../../../data/bucket-runtime';
 import { FillBucket } from '../../../data/bucket/fill-bucket';
 import { SymbolBucket } from '../../../data/bucket/symbol-bucket';
 import { FeatureIndex } from '../../../data/feature-index';
+import { mercatorWorld } from '../../../geo/world-coordinate-helper';
 import { GeoJSONWorkerSource } from '../../../source/geojson-worker-source';
 import { EvaluationParameters } from '../../../style/evaluation-parameters';
 import { StyleLayerIndex } from '../../../style/style-layer-index';
@@ -87,7 +88,7 @@ function fixture(publish?: (result: TilePublishResult) => void) {
     minzoom: 1,
   }, {});
   const layers = new Map<string, StyleLayer>([land, hatch, labels, detail].map(layer => [layer.id, layer]));
-  const tileID = new OverscaledTileID(0, 0, 0, 0, 0);
+  const tileID = new OverscaledTileID(0, 0, 0, 0, 0, mercatorWorld);
   const tile = new Tile(tileID, 512);
   tile.state = 'loaded';
   for (const layer of layers.values()) {
@@ -414,6 +415,7 @@ async function loadTransferredVectors(state: ReturnType<typeof vectorFixture>, p
   await workerSource.loadData({
     type: 'geojson',
     source: 'source',
+    world: mercatorWorld.descriptor,
     data,
     geojsonVtOptions: { extent: 8192, tolerance: 0 },
   });
@@ -421,6 +423,7 @@ async function loadTransferredVectors(state: ReturnType<typeof vectorFixture>, p
     uid: 'early-lines',
     type: 'geojson',
     source: 'source',
+    world: mercatorWorld.descriptor,
     tileID: state.tile.tileID,
     zoom: 0,
     pixelRatio: 1,

@@ -85,7 +85,7 @@ export function samePlacementParameters(a: PlacementView, b: PlacementView): boo
   return a.width === b.width && a.height === b.height && a.pixelRatio === b.pixelRatio
     && a.mercatorProjection === b.mercatorProjection
     && a.cameraToCenterDistance === b.cameraToCenterDistance && a.orthographic === b.orthographic
-    && a.cameraZoom === b.cameraZoom && a.bearing === b.bearing && !!a.projectPosition === !!b.projectPosition
+    && a.cameraZoom === b.cameraZoom && a.bearing === b.bearing && a.pitch === b.pitch && !!a.projectPosition === !!b.projectPosition
     && !!a.isPointVisible === !!b.isPointVisible
     && a.viewport?.x === b.viewport?.x && a.viewport?.y === b.viewport?.y
     && a.viewport?.width === b.viewport?.width && a.viewport?.height === b.viewport?.height;

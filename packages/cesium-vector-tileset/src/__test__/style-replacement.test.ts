@@ -10,6 +10,7 @@ import { BufferPolygon, BufferPolygonMaterial, Color, SceneMode } from 'cesium';
 import { describe, expect, it, vi } from 'vitest';
 import { CesiumVectorTileset } from '../cesium-vector-tileset';
 import { FillBucket } from '../data/bucket/fill-bucket';
+import { mercatorWorld } from '../geo/world-coordinate-helper';
 import { UNBOUNDED_BUDGET } from '../render/scene/frame-budget';
 import { TileGeneration } from '../render/scene/tile-generation';
 import { buildVectorTile } from '../render/vector/__test__/vector-tile-helper';
@@ -42,7 +43,7 @@ async function loadedSurface(initial: StyleSpecification = style()) {
   const tileset = new CesiumVectorTileset({ style: initial });
   await tileset.whenReady();
   const internals = (tileset as unknown as { _renderer: { style: Style; vector: VectorTileRenderer } })._renderer;
-  const tileID = new OverscaledTileID(12, 0, 12, 2048, 1362);
+  const tileID = new OverscaledTileID(12, 0, 12, 2048, 1362, mercatorWorld);
   const layer = internals.style.getLayer('land') as FillStyleLayer;
   layer.recalculate(new EvaluationParameters(12), []);
   const bucket = new FillBucket({
@@ -211,7 +212,7 @@ describe('style replacement resource lifetime', () => {
       expect(tileset.contains(surface)).toBe(true);
       expect(surface.show).toBe(true);
       expect(surface.isDestroyed()).toBe(false);
-      const successor = new OverscaledTileID(12, 0, 12, 2048, 1362);
+      const successor = new OverscaledTileID(12, 0, 12, 2048, 1362, mercatorWorld);
       internals.residency.published('city', successor);
       expect(internals.residency.hiddenStyleTiles.has(`city/${successor.key}`)).toBe(true);
       expect(internals.residency.completeSourceReplacement()).toBe(true);
@@ -305,7 +306,7 @@ describe('style replacement resource lifetime', () => {
       ['get', 'kind'],
       'water',
     ];
-    const childID = new OverscaledTileID(13, 0, 13, 4096, 2724);
+    const childID = new OverscaledTileID(13, 0, 13, 4096, 2724, mercatorWorld);
     const child = new Tile(childID, 512);
     child.state = 'reloading';
     const pyramid = internals.style.tilePyramids.land;
@@ -386,7 +387,7 @@ describe('style replacement resource lifetime', () => {
       ];
       tileset.setStyle(next);
       internals.style.update(new EvaluationParameters(12));
-      const tileID = new OverscaledTileID(12, 0, 12, 2048, 1362);
+      const tileID = new OverscaledTileID(12, 0, 12, 2048, 1362, mercatorWorld);
       const layer = internals.style.getLayer('land') as FillStyleLayer;
       const bucket = new FillBucket({
         layers: [layer],

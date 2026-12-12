@@ -253,7 +253,9 @@ export class GeoJSONSource extends Evented<SourceEventType> implements Source {
    * @internal
    */
   private async _getLoadGeoJSONParameters(data?: string | GeoJSON.GeoJSON<GeoJSON.Geometry>): Promise<LoadGeoJSONParameters> {
-    const params: LoadGeoJSONParameters = Object.assign({ type: this.type, source: this.id }, this.workerOptions);
+    if (!this.style)
+      throw new Error(`GeoJSONSource "${this.id}" has no style to take its tile world from.`);
+    const params: LoadGeoJSONParameters = Object.assign({ type: this.type, source: this.id, world: this.style.world.descriptor }, this.workerOptions);
 
     // Data comes from a remote url
     if (typeof data === 'string') {
@@ -402,6 +404,7 @@ export class GeoJSONSource extends Evented<SourceEventType> implements Source {
           type: this.type,
           uid: tile.uid,
           tileID: tile.tileID,
+          world: tile.tileID.canonical.world.descriptor,
           zoom: tile.tileID.overscaledZ,
           maxZoom: this.maxzoom,
           source: this.id,

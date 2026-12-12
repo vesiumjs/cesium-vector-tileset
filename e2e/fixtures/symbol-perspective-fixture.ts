@@ -7,6 +7,7 @@ import { Map as MapLibre, MercatorCoordinate, setWorkerUrl } from 'maplibre-gl';
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url';
 import { CesiumVectorTileset } from '../../packages/cesium-vector-tileset';
 import { drawBatchForOwner } from '../../packages/cesium-vector-tileset/src/render/scene/draw-batch';
+import { referenceCamera, referenceCameraMercator, referenceCoordinatePoint } from './maplibre-reference-camera';
 import 'cesium/Build/Cesium/Widgets/widgets.css';
 import 'maplibre-gl/dist/maplibre-gl.css';
 
@@ -246,9 +247,8 @@ async function createPerspective() {
         throw new Error('Native camera projection is not ready');
       if (!nativePixels || !referencePixels)
         throw new Error('Both renderers must draw');
-      const transform = (reference as unknown as { _camera: { transform: { getCameraLngLat: () => { lng: number; lat: number }; getCameraAltitude: () => number; _pixelMatrix3D: number[]; _viewProjMatrix: number[]; cameraToCenterDistance: number; worldSize: number; coordinatePoint: (point: MercatorCoordinate, elevation: number, matrix: number[]) => { x: number; y: number } } } })._camera.transform;
-      const referencePosition = MercatorCoordinate.fromLngLat(transform.getCameraLngLat());
-      referencePosition.z = MercatorCoordinate.fromLngLat(reference.getCenter(), transform.getCameraAltitude()).z;
+      const transform = referenceCamera(reference);
+      const referencePosition = referenceCameraMercator(transform);
       const actualNative = viewer.camera.positionWC;
       const nativePosition = { x: 0.5 + actualNative.y / circumference, y: 0.5 - actualNative.z / circumference, z: actualNative.x / circumference };
       const loaded = reference.querySourceFeatures('points').map(feature => String(feature.properties.name));
@@ -264,8 +264,10 @@ async function createPerspective() {
         const lngLat = coordinate(point.x, point.y);
         const center = SceneTransforms.worldToWindowCoordinates(viewer.scene, Cartesian3.fromDegrees(...lngLat))!;
         const coordinateMercator = MercatorCoordinate.fromLngLat(lngLat);
-        const expected = transform.coordinatePoint(coordinateMercator, 0, transform._pixelMatrix3D);
-        const m = transform._viewProjMatrix;
+        if (!transform.pixelMatrix3D)
+          throw new Error('The symbol comparison requires a mercator reference camera');
+        const expected = referenceCoordinatePoint(transform, coordinateMercator, 0, transform.pixelMatrix3D);
+        const m = transform.modelViewProjectionMatrix;
         const wx = coordinateMercator.x * transform.worldSize;
         const wy = coordinateMercator.y * transform.worldSize;
         const w = m[3] * wx + m[7] * wy + m[15];

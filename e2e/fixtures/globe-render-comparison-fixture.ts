@@ -3,12 +3,13 @@ import type { PerspectiveFrustum } from 'cesium';
 import type { FeatureCollection } from 'geojson';
 import type { TestTileset, TestViewer } from './browser-types';
 import { Cartesian2, Cartesian3, Cartesian4, Color, EllipsoidTerrainProvider, IntersectionTests, Matrix4, Ray, SceneMode, SceneTransforms, Viewer, WebMercatorProjection } from 'cesium';
-import { Map as MapLibre, MercatorCoordinate, setWorkerUrl } from 'maplibre-gl';
+import { Map as MapLibre, setWorkerUrl } from 'maplibre-gl';
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url';
 import { CesiumVectorTileset } from '../../packages/cesium-vector-tileset';
 import { CircleCollection } from '../../packages/cesium-vector-tileset/src/render/circle/circle-collection';
 import { cameraZoom } from '../../packages/cesium-vector-tileset/src/render/scene/covering';
 import { drawBatchForOwner } from '../../packages/cesium-vector-tileset/src/render/scene/draw-batch';
+import { referenceCamera, referenceCameraMercator, referenceIsGlobeRendering } from './maplibre-reference-camera';
 import 'cesium/Build/Cesium/Widgets/widgets.css';
 import 'maplibre-gl/dist/maplibre-gl.css';
 
@@ -419,16 +420,6 @@ const style: StyleSpecification = {
   ],
 };
 
-interface ReferenceTransform {
-  cameraPosition: ArrayLike<number>;
-  projectionMatrix: ArrayLike<number>;
-  modelViewProjectionMatrix: ArrayLike<number>;
-  cameraToCenterDistance: number;
-  worldSize: number;
-  getCameraLngLat: () => { lng: number; lat: number };
-  getCameraAltitude: () => number;
-  isGlobeRendering?: boolean;
-}
 interface ReferenceDraw { kind: string; globeShader: boolean; transition?: number }
 function gpu(gl: WebGL2RenderingContext): string {
   const extension = gl.getExtension('WEBGL_debug_renderer_info');
@@ -564,7 +555,7 @@ async function createComparison() {
   viewer.scene.primitives.add(tileset);
   await new Promise<void>(resolve => reference.once('load', () => resolve()));
   reference.addImage('square', image, { pixelRatio: 1, sdf: false });
-  const transform = () => (reference as unknown as { _camera: { transform: ReferenceTransform } })._camera.transform;
+  const transform = () => referenceCamera(reference);
   const gl = reference.getCanvas().getContext('webgl2')!;
   let nativePixels: Uint8Array | undefined;
   let referencePixels: Uint8Array | undefined;
@@ -693,11 +684,10 @@ async function createComparison() {
         up: new Cartesian3(up.z, up.x, up.y),
       };
     }
-    const location = MercatorCoordinate.fromLngLat(tr.getCameraLngLat());
-    const altitude = MercatorCoordinate.fromLngLat(reference.getCenter(), tr.getCameraAltitude()).z;
+    const location = referenceCameraMercator(tr);
     // Mercator transform matrices use east/south/altitude pixel-world axes.
     return {
-      position: new Cartesian3(altitude * circumference, (location.x - 0.5) * circumference, (0.5 - location.y) * circumference),
+      position: new Cartesian3(location.z * circumference, (location.x - 0.5) * circumference, (0.5 - location.y) * circumference),
       direction: new Cartesian3(direction.z, direction.x, -direction.y),
       up: new Cartesian3(up.z, up.x, -up.y),
     };
@@ -973,7 +963,7 @@ async function createComparison() {
         },
         projection: {
           declared: reference.getProjection(),
-          transformGlobe: transform().isGlobeRendering ?? pureGlobe,
+          transformGlobe: referenceIsGlobeRendering(reference),
           draws: referenceDraws,
         },
         camera: {

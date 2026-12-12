@@ -12,8 +12,9 @@ import { coveringTiles } from '../../../../../../node_modules/maplibre-gl/src/ge
 import { getCoveringTilesDetailsProvider } from '../../../../../../node_modules/maplibre-gl/src/geo/projection/covering_tiles_details_provider_factory';
 import { cameraMercatorCoordinate } from '../../../../../../node_modules/maplibre-gl/src/geo/projection/mercator_utils';
 import { createCameraViewState } from '../../../../../../node_modules/maplibre-gl/src/store/camera_view_state';
-import { GeoJSONSource } from '../../../source/geojson-source';
 /* eslint-enable antfu/no-import-node-modules-by-path */
+import { mercatorWorld } from '../../../geo/world-coordinate-helper';
+import { GeoJSONSource } from '../../../source/geojson-source';
 import { OverscaledTileID } from '../../../tile/tile-id';
 import { Evented } from '../../../util/evented';
 import { globeCameraFocus } from '../camera-focus';
@@ -70,6 +71,7 @@ describe('source perspective LOD', () => {
     frustum.bottom = -frustum.top;
     const pyramid = {
       getSource: () => source,
+      world: mercatorWorld,
     };
     const cache = new WeakMap();
     const context = createCameraContext();
@@ -88,8 +90,8 @@ describe('source perspective LOD', () => {
     const lod = sourceTileLodForFrame(pyramid, frame, cache, 4)!;
     expect(lod.maxZoom).toBe(13);
     for (const id of oracle) {
-      const selected = lod.select(new OverscaledTileID(id.canonical.z, id.wrap, id.canonical.z, id.canonical.x, id.canonical.y))!;
-      expect(selected.canonical).toEqual(id.canonical);
+      const selected = lod.select(new OverscaledTileID(id.canonical.z, id.wrap, id.canonical.z, id.canonical.x, id.canonical.y, mercatorWorld))!;
+      expect(selected.canonical.toString()).toBe(id.canonical.toString());
       expect(selected.overscaledZ).toBe(id.overscaledZ);
     }
     const covering = planarCoveringForFrame(pyramid, frame, cache, 4)!;
@@ -109,9 +111,9 @@ describe('source perspective LOD', () => {
         ],
       },
     };
-    const globeIDs = globeVisibleTileIDs(globe, source.minzoom, 19, lod);
+    const globeIDs = globeVisibleTileIDs(globe, mercatorWorld, source.minzoom, 19, lod);
     expect(globeIDs).toHaveLength(1);
-    expect(globeIDs[0].canonical).toEqual(id.canonical);
+    expect(globeIDs[0].canonical.toString()).toBe(id.canonical.toString());
     expect(globeIDs[0].overscaledZ).toBe(19);
     expect(lod.allows(globeIDs[0])).toBe(true);
     expect(lod.allows(globeIDs[0].scaledTo(13))).toBe(false);
@@ -120,7 +122,7 @@ describe('source perspective LOD', () => {
     expect(capped.sameSelection(lod)).toBe(false);
     expect(zoomForFrame(pyramid, frame, cache)!.zoom).toBe(13);
     expect(planarCoveringForFrame(pyramid, frame, cache, 4)!.idealTileIDs.every(id => id.canonical.z === 13 && id.overscaledZ === 13)).toBe(true);
-    expect(globeVisibleTileIDs(globe, source.minzoom, 19, capped)[0].overscaledZ).toBe(13);
+    expect(globeVisibleTileIDs(globe, mercatorWorld, source.minzoom, 19, capped)[0].overscaledZ).toBe(13);
   });
 
   it.each([51.5, 84.8])('uses projected world height for a real Columbus View camera at latitude %s', (latitude) => {
@@ -177,6 +179,7 @@ describe('source perspective LOD', () => {
     };
     const pyramid = {
       getSource: () => source,
+      world: mercatorWorld,
     };
     const cache = new WeakMap();
     const initial = zoomForFrame(pyramid, frame, cache)!;
@@ -203,9 +206,9 @@ describe('source perspective LOD', () => {
       fovY: 36.87511294314776 * Math.PI / 180,
     });
     expect(zoomForFrame(pyramid, cold, new WeakMap())!.styleZoom).toBeCloseTo(current.styleZoom, 10);
-    const deep = new OverscaledTileID(25, 0, 25, 13722 * 2 ** 11, 6693 * 2 ** 11);
+    const deep = new OverscaledTileID(25, 0, 25, 13722 * 2 ** 11, 6693 * 2 ** 11, mercatorWorld);
     expect(sky.select(deep)!.canonical.z).toBeGreaterThan(current.zoom);
-    const distant = new OverscaledTileID(25, 0, 25, (13722 + 500) * 2 ** 11, 6693 * 2 ** 11);
+    const distant = new OverscaledTileID(25, 0, 25, (13722 + 500) * 2 ** 11, 6693 * 2 ** 11, mercatorWorld);
     expect(sky.select(distant)!.canonical.z).toBeLessThan(current.zoom);
     expect(sky.allows(deep)).toBe(false);
     const rays = vi.spyOn(frame.camera, 'getPickRay');
@@ -232,6 +235,7 @@ describe('source perspective LOD', () => {
     });
     const pyramid = {
       getSource: () => ({ type: 'vector', maxzoom: 18, reparseOverscaled: true }),
+      world: mercatorWorld,
     };
     const cache = new WeakMap();
     const zoom = zoomForFrame(pyramid, frame, cache)!;
@@ -242,8 +246,8 @@ describe('source perspective LOD', () => {
     expect(zoom.styleZoom).toBeLessThan(5);
     expect(camera.centerDistance).toBeGreaterThanOrEqual(camera.height);
     const lod = sourceTileLodForFrame(pyramid, frame, cache, 0)!;
-    const world = new OverscaledTileID(0, 0, 0, 0, 0);
-    const far = new OverscaledTileID(5, 0, 5, 31, 10);
+    const world = new OverscaledTileID(0, 0, 0, 0, 0, mercatorWorld);
+    const far = new OverscaledTileID(5, 0, 5, 31, 10, mercatorWorld);
     expect(lod.desiredZoom(world)).toBeLessThan(5);
     expect(lod.desiredZoom(far)).toBeLessThan(5);
     // Even a full-world ground authorization has a bounded mathematical
@@ -264,7 +268,7 @@ describe('source perspective LOD', () => {
           },
         ],
       },
-    }, 0, 18, lod);
+    }, mercatorWorld, 0, 18, lod);
     expect(ids.length).toBeGreaterThan(0);
     expect(ids.length).toBeLessThanOrEqual(4 ** 4);
   });
@@ -289,11 +293,12 @@ describe('source perspective LOD', () => {
     };
     const pyramid = {
       getSource: () => source,
+      world: mercatorWorld,
     };
     const cache = new WeakMap();
     const initialZoom = zoomForFrame(pyramid, frame, cache)!;
     const initial = sourceTileLodForFrame(pyramid, frame, cache, 0)!;
-    const far = new OverscaledTileID(14, 0, 14, 13760, 6720);
+    const far = new OverscaledTileID(14, 0, 14, 13760, 6720, mercatorWorld);
     expect(initial.select(far)!.canonical.z).toBeLessThan(12);
     const rays = vi.spyOn(frame.camera, 'getPickRay');
     source.minzoom = 12;
@@ -315,18 +320,18 @@ describe('source perspective LOD', () => {
     view = setRoll(view, roll ?? 0);
     view = setFov(view, 36.87511294314776);
     view = setCenter(view, context, new LngLat(center[0], center[1]));
-    const projected = projectCamera(view, context);
-    const camera = cameraMercatorCoordinate(projected, context.worldCoordinateHelper);
-    const target = MercatorCoordinate.fromLngLat(projected.center);
+    const projectedCamera = projectCamera(view, context);
+    const camera = cameraMercatorCoordinate(projectedCamera, context.worldCoordinateHelper);
+    const target = MercatorCoordinate.fromLngLat(projectedCamera.center);
     const lod = new SourceTileLod({
       x: camera.x,
       y: camera.y,
       height: camera.z,
       centerDistance: Math.hypot(camera.x - target.x, camera.y - target.y, camera.z),
-      fov: projected.fov * Math.PI / 180,
-      variable: getCoveringTilesDetailsProvider(projected).allowVariableZoom(projected, { tileSize: 512 }),
-    }, projected.zoom, 0, 14, false);
-    const selected = coveringTiles(projected, context.worldCoordinateHelper, { minzoom: 0, maxzoom: 14, tileSize: 512 });
+      fov: projectedCamera.fov * Math.PI / 180,
+      variable: getCoveringTilesDetailsProvider(projectedCamera).allowVariableZoom(projectedCamera, { tileSize: 512 }),
+    }, projectedCamera.zoom, 0, 14, false, mercatorWorld);
+    const selected = coveringTiles(projectedCamera, context.worldCoordinateHelper, { minzoom: 0, maxzoom: 14, tileSize: 512 });
     expect(selected.length).toBeGreaterThan(0);
     for (const { canonical } of selected) {
       const span = 2 ** (14 - canonical.z);
@@ -334,7 +339,7 @@ describe('source perspective LOD', () => {
       // all four corners of its finest source cells and the far z10–13 tiles.
       for (const dx of [0, span - 1]) {
         for (const dy of [0, span - 1]) {
-          const probe = new OverscaledTileID(14, 0, 14, canonical.x * span + dx, canonical.y * span + dy);
+          const probe = new OverscaledTileID(14, 0, 14, canonical.x * span + dx, canonical.y * span + dy, mercatorWorld);
           expect(lod.select(probe)?.canonical.toString()).toBe(canonical.toString());
         }
       }
@@ -372,18 +377,18 @@ describe('source perspective LOD', () => {
     view = setPitch(view, 75);
     view = setFov(view, 36.87511294314776);
     view = setCenter(view, context, new LngLat(179.999999, 31.268917513243924));
-    const projected = projectCamera(view, context);
-    const camera = cameraMercatorCoordinate(projected, context.worldCoordinateHelper);
-    const target = MercatorCoordinate.fromLngLat(projected.center);
+    const projectedCamera = projectCamera(view, context);
+    const camera = cameraMercatorCoordinate(projectedCamera, context.worldCoordinateHelper);
+    const target = MercatorCoordinate.fromLngLat(projectedCamera.center);
     const lod = new SourceTileLod({
       x: camera.x,
       y: camera.y,
       height: camera.z,
       centerDistance: Math.hypot(camera.x - target.x, camera.y - target.y, camera.z),
-      fov: projected.fov * Math.PI / 180,
-      variable: getCoveringTilesDetailsProvider(projected).allowVariableZoom(projected, { tileSize: 512 }),
-    }, projected.zoom, minzoom, maxzoom, roundZoom, reparseOverscaled);
-    const oracle = coveringTiles(projected, context.worldCoordinateHelper, {
+      fov: projectedCamera.fov * Math.PI / 180,
+      variable: getCoveringTilesDetailsProvider(projectedCamera).allowVariableZoom(projectedCamera, { tileSize: 512 }),
+    }, projectedCamera.zoom, minzoom, maxzoom, roundZoom, mercatorWorld, reparseOverscaled);
+    const oracle = coveringTiles(projectedCamera, context.worldCoordinateHelper, {
       minzoom,
       maxzoom,
       tileSize: 512,
@@ -396,7 +401,7 @@ describe('source perspective LOD', () => {
       const span = 2 ** (maxzoom - id.canonical.z);
       for (const dx of [0, span - 1]) {
         for (const dy of [0, span - 1]) {
-          const probe = new OverscaledTileID(Math.max(maxzoom, id.overscaledZ), id.wrap, maxzoom, id.canonical.x * span + dx, id.canonical.y * span + dy);
+          const probe = new OverscaledTileID(Math.max(maxzoom, id.overscaledZ), id.wrap, maxzoom, id.canonical.x * span + dx, id.canonical.y * span + dy, mercatorWorld);
           const selected = lod.select(probe)!;
           expect(selected.wrap).toBe(id.wrap);
           expect(selected.canonical.toString()).toBe(id.canonical.toString());

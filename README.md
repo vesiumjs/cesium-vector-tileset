@@ -84,6 +84,75 @@ if (feature?.layerId) {
 
 Use Cesium's `scene.pick` or `scene.drillPick`. Feature metadata is returned in `id` and includes `type`, `layerId`, `source` and `properties`, plus `featureId` and `sourceLayer` when available for vector features. Configurable types are `fill`, `line`, `circle`, `symbol`, `fill-extrusion` and `raster`; fill outlines and patterns follow their style layer's type.
 
+## Tile grids and projections
+
+All sources in one map use the same tile grid, chosen by the style's `projection`. Web Mercator (EPSG:3857) is the default; `mercator`, `globe` and `vertical-perspective` all select it. Style zoom, pixel sizes and expressions keep MapLibre's Web Mercator meaning in every grid; only tile selection and placement change.
+
+Use the built-in `EPSG:4326` grid for geographic (longitude/latitude) tiles:
+
+```ts
+const map = new CesiumVectorTileset({
+  style: {
+    version: 8,
+    projection: { type: 'EPSG:4326' },
+    sources: {
+      imagery: {
+        type: 'raster',
+        tiles: ['https://example.com/4326/{z}/{x}/{y}.png'],
+        tileSize: 256,
+        minzoom: 1
+      },
+    },
+    layers: [
+      { id: 'imagery', type: 'raster', source: 'imagery' }
+    ],
+  },
+});
+await map.whenReady();
+```
+
+The EPSG:4326 grid follows MapLibre: zoom 0 is one 360° square whose top edge is 90°N, so only its upper half holds data, and the common 2×1 level 0 of plate carrée is zoom 1 here. Set `minzoom: 1` for such services; if the service numbers its 2×1 level as 0, rewrite `z` to `z - 1` in `transformRequest`.
+
+Register other projected grids once, before creating maps that use them. `projection` converts on the main thread; `definition` is a proj4 string or WKT that the workers use to rebuild the same converter.
+
+```ts
+import proj4 from 'proj4';
+
+const definition = '+proj=tmerc +lat_0=0 +lon_0=114 +k=1 +x_0=500000 +y_0=0 +ellps=GRS80 +units=m +no_defs';
+const converter = proj4('EPSG:4326', definition);
+
+CesiumVectorTileset.addProjection({
+  name: 'EPSG:4547',
+  definition,
+  projection: {
+    forward: ([lng, lat]) => converter.forward([lng, lat]),
+    inverse: ([x, y]) => converter.inverse([x, y]),
+  },
+  // Top-left corner and the side length of the square zoom 0 tile, in projected units.
+  tileMatrixSet: {
+    origin: [-3500000, 8000000],
+    extentAtZoom0: 8000000
+  },
+});
+
+const map = new CesiumVectorTileset({
+  style: {
+    ...style,
+    projection: { type: 'EPSG:4547' }
+  }
+});
+await map.whenReady();
+```
+
+`CesiumVectorTileset.removeProjection(name)` unregisters a custom grid; the built-in names cannot be added or removed. A style that names an unregistered grid fails to load. To change grids, create a new map; `setStyle` cannot switch an existing map to another grid. Showing Web Mercator and another grid together needs two maps.
+
+Notes:
+
+- Tile URLs may use `{bbox}`, which expands to the tile bounds in grid units (`minX,minY,maxX,maxY`). For EPSG:4326 the order is longitude, latitude; WMS 1.3.0 expects latitude first for EPSG:4326, so request `CRS:84` instead. `{bbox-epsg-3857}` is only valid in Web Mercator.
+- GeoJSON sources are projected into the grid; segments are straight in the grid plane, as in MapLibre.
+- Custom grids do not wrap across the antimeridian. Data outside the projection's valid area cannot be placed correctly.
+- In 2D and Columbus View, line and outline clipping at curved custom-grid tile edges is approximate on very large tiles.
+
 ## Supported features
 
 The library implements a subset of MapLibre's version 8 style features.
@@ -110,6 +179,7 @@ The library implements a subset of MapLibre's version 8 style features.
 | Feature picking                        | Supported   | Enable through `allowPicking` and use Cesium's native `scene.pick` / `scene.drillPick`, including labels and icons.                                                             |
 | `heatmap`, `hillshade`, `color-relief` | Unsupported | These layer types are not implemented.                                                                                                                                          |
 | `line-gradient`                        | Unsupported | This line paint property is not implemented.                                                                                                                                    |
+| `*-layer-blend`                        | Ignored     | Values other than `"normal"` draw as `"normal"` and log a warning.                                                                                                              |
 
 ### DEM and terrain
 

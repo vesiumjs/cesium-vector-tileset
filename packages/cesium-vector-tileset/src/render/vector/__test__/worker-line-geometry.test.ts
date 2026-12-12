@@ -7,6 +7,7 @@ import { SceneMode } from 'cesium';
 import { afterEach, assert, describe, expect, it, vi } from 'vitest';
 import { DashAtlas } from '../../../assets/dash-atlas';
 import { LineBucket } from '../../../data/bucket-runtime';
+import { mercatorWorld } from '../../../geo/world-coordinate-helper';
 import { GeoJSONWorkerSource } from '../../../source/geojson-worker-source';
 import { StyleLayerIndex } from '../../../style/style-layer-index';
 import { Tile } from '../../../tile/tile';
@@ -95,14 +96,16 @@ async function workerLines(dashed = false, longPath = false, paint: LineLayerSpe
   await worker.loadData({
     type: 'geojson',
     source: 'roads',
+    world: mercatorWorld.descriptor,
     data,
     geojsonVtOptions: { extent: 8192, tolerance: 0 },
   });
-  const tileID = new OverscaledTileID(0, 0, 0, 0, 0);
+  const tileID = new OverscaledTileID(0, 0, 0, 0, 0, mercatorWorld);
   const parameters: WorkerTileParameters = {
     uid: 'roads',
     type: 'geojson',
     source: 'roads',
+    world: mercatorWorld.descriptor,
     tileID,
     zoom: 0,
     pixelRatio: 1,

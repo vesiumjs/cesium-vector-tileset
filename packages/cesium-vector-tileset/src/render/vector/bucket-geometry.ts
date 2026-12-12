@@ -452,8 +452,8 @@ export function fillBucketPrimitives(
           }
         : subdivideTriangles(sourcePoints, triangles, subdivision, {
             clipToTile: true,
-            northPole: canonical.y === 0,
-            southPole: canonical.y === (2 ** canonical.z) - 1,
+            northPole: canonical.world.polarCaps && canonical.y === 0,
+            southPole: canonical.world.polarCaps && canonical.y === (2 ** canonical.z) - 1,
           });
       if (subdivided.indices.length === 0) {
         continue;

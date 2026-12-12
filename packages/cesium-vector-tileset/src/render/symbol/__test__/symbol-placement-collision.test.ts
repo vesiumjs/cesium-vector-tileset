@@ -1,17 +1,17 @@
-import type { SymbolLayerSpecification } from '@maplibre/maplibre-gl-style-spec';
+import type { FilterSpecification, SymbolLayerSpecification } from '@maplibre/maplibre-gl-style-spec';
 import type { SymbolBucket } from '../../../data/bucket/symbol-bucket';
 import type { WorkerMessageSender } from '../../../worker/worker-channel';
 import type { SymbolPrimitiveGeometry } from '../symbol-geometry';
 import type { PlacementView } from '../symbol-placement';
 import { BoundingSphere, Cartesian2, Cartesian3, Cartographic, Color, Ellipsoid, EllipsoidalOccluder, GeometryPipeline, Intersect, Matrix4, Primitive, SceneMode, WebMercatorProjection } from 'cesium';
 import { describe, expect, it, vi } from 'vitest';
-// eslint-disable-next-line antfu/no-import-node-modules-by-path -- Real pinned MapLibre camera state and projection oracle.
+// eslint-disable-next-line antfu/no-import-node-modules-by-path -- Real pinned MapLibre camera context.
 import { createCameraContext } from '../../../../../../node_modules/maplibre-gl/src/camera/camera_context';
-// eslint-disable-next-line antfu/no-import-node-modules-by-path -- Real pinned MapLibre camera state and projection oracle.
+// eslint-disable-next-line antfu/no-import-node-modules-by-path -- Real pinned MapLibre projection oracle.
 import { getCameraMath } from '../../../../../../node_modules/maplibre-gl/src/camera/camera_math_factory';
-// eslint-disable-next-line antfu/no-import-node-modules-by-path -- Real pinned MapLibre camera state and projection oracle.
+// eslint-disable-next-line antfu/no-import-node-modules-by-path -- Real pinned MapLibre camera constraints.
 import { resize, setBearing, setCenter, setFov, setPitch, setZoom } from '../../../../../../node_modules/maplibre-gl/src/camera/camera_updates';
-// eslint-disable-next-line antfu/no-import-node-modules-by-path -- Real pinned MapLibre camera state and projection oracle.
+// eslint-disable-next-line antfu/no-import-node-modules-by-path -- Real pinned MapLibre projected camera.
 import { projectCamera } from '../../../../../../node_modules/maplibre-gl/src/camera/project_camera';
 // eslint-disable-next-line antfu/no-import-node-modules-by-path -- Official variable-anchor foreground selection oracle.
 import { SymbolBucket as MapSymbolBucket } from '../../../../../../node_modules/maplibre-gl/src/data/bucket/symbol_bucket';
@@ -19,13 +19,13 @@ import { SymbolBucket as MapSymbolBucket } from '../../../../../../node_modules/
 import { LngLat } from '../../../../../../node_modules/maplibre-gl/src/geo/lng_lat';
 // eslint-disable-next-line antfu/no-import-node-modules-by-path -- Independent official GLOBE surface projection.
 import { projectTileCoordinatesToSphere } from '../../../../../../node_modules/maplibre-gl/src/geo/projection/globe_utils';
-// eslint-disable-next-line antfu/no-import-node-modules-by-path -- Real pinned MapLibre camera state and projection oracle.
+// eslint-disable-next-line antfu/no-import-node-modules-by-path -- Real pinned MapLibre camera limits.
 import { createCameraViewState } from '../../../../../../node_modules/maplibre-gl/src/store/camera_view_state';
-
 // eslint-disable-next-line antfu/no-import-node-modules-by-path -- Independent pinned MapLibre oracle; this source API is not exported.
 import { CollisionIndex as MapCollisionIndex } from '../../../../../../node_modules/maplibre-gl/src/symbol/collision_index';
 // eslint-disable-next-line antfu/no-import-node-modules-by-path -- Official symbol identity assignment.
 import { CrossTileSymbolIndex as MapCrossTileSymbolIndex } from '../../../../../../node_modules/maplibre-gl/src/symbol/cross_tile_symbol_index';
+
 // eslint-disable-next-line antfu/no-import-node-modules-by-path -- Official placement owns candidate trials and justification selection.
 import { Placement as MapPlacement } from '../../../../../../node_modules/maplibre-gl/src/symbol/placement';
 // eslint-disable-next-line antfu/no-import-node-modules-by-path -- Official map-pitched viewport label axes.
@@ -34,6 +34,8 @@ import { getTileSkewVectors } from '../../../../../../node_modules/maplibre-gl/s
 import { OverscaledTileID as MapTileID } from '../../../../../../node_modules/maplibre-gl/src/tile/tile_id';
 // eslint-disable-next-line antfu/no-import-node-modules-by-path -- Independent MapLibre paint-to-tile conversion.
 import { translatePosition } from '../../../../../../node_modules/maplibre-gl/src/util/util';
+import { GEOJSON_TILE_LAYER_NAME } from '../../../data/feature-index';
+import { mercatorWorld } from '../../../geo/world-coordinate-helper';
 import { GeoJSONWorkerSource } from '../../../source/geojson-worker-source';
 import { StyleLayerIndex } from '../../../style/style-layer-index';
 import { OverscaledTileID } from '../../../tile/tile-id';
@@ -41,6 +43,7 @@ import { AlphaImage, RGBAImage } from '../../../util/image';
 import { cameraFrame } from '../../scene/__test__/camera-helper';
 import { UNBOUNDED_BUDGET } from '../../scene/frame-budget';
 import { captureCameraForFrame, zoomForFrame } from '../../scene/render-frame';
+import { SymbolCameraFilter } from '../symbol-camera-filter';
 import { symbolFrame } from '../symbol-frame';
 import { projectGlyphsAlongLine, symbolBucketGeometry } from '../symbol-geometry';
 import { symbolGeometry } from '../symbol-gpu-resources';
@@ -157,7 +160,7 @@ function placeIcons(icon: SymbolPrimitiveGeometry, view: PlacementView, index: S
 async function workerIcons(size: NonNullable<SymbolLayerSpecification['layout']>['icon-size'], spriteSize = { width: 20, height: 10 }, allowOverlap = false, coordinates = [
   [0, 0],
   [0.001, 0],
-], tileID = new OverscaledTileID(15, 0, 15, 16384, 16384), pitchAlignment: 'map' | 'viewport' = 'viewport') {
+], tileID = new OverscaledTileID(15, 0, 15, 16384, 16384, mercatorWorld), pitchAlignment: 'map' | 'viewport' = 'viewport') {
   const worker = new GeoJSONWorkerSource({
     sendAsync: async () => ({
       square: {
@@ -186,6 +189,7 @@ async function workerIcons(size: NonNullable<SymbolLayerSpecification['layout']>
   await worker.loadData({
     type: 'geojson',
     source: 'points',
+    world: mercatorWorld.descriptor,
     geojsonVtOptions: { maxZoom: tileID.canonical.z, extent: 8192 },
     data: {
       type: 'FeatureCollection',
@@ -200,6 +204,7 @@ async function workerIcons(size: NonNullable<SymbolLayerSpecification['layout']>
     uid: 'layout-box',
     type: 'geojson',
     source: 'points',
+    world: mercatorWorld.descriptor,
     tileID,
     zoom: tileID.overscaledZ,
     pixelRatio: 1,
@@ -245,18 +250,18 @@ describe('symbol collision', () => {
       ? 2 ** zoom - 1
       : 2 ** (zoom - 1), latitude
       ? 0
-      : 2 ** (zoom - 1));
+      : 2 ** (zoom - 1), mercatorWorld);
     const { icon, result } = await workerIcons(size, { width: 20, height: 10 }, false, [
       [longitude, latitude],
     ], tileID, pitchAlignment);
     expect(icon.instances).toHaveLength(1);
     const context = createCameraContext();
-    let state = createCameraViewState({ maxZoom: 25, maxPitch: 85, renderWorldCopies: true });
-    state = resize(state, context, 640, 720);
-    state = setFov(state, 45);
-    state = setZoom(state, context, zoom);
-    state = setCenter(state, context, new LngLat(longitude, latitude));
-    const map = projectCamera(state, context);
+    let mapView = createCameraViewState({ maxZoom: 25, maxPitch: 85, renderWorldCopies: true });
+    mapView = resize(mapView, context, 640, 720);
+    mapView = setFov(mapView, 45);
+    mapView = setZoom(mapView, context, zoom);
+    mapView = setCenter(mapView, context, new LngLat(longitude, latitude));
+    const map = projectCamera(mapView, context);
     const frame = {
       ...cameraFrame({
         mode: SceneMode.COLUMBUS_VIEW,
@@ -274,6 +279,7 @@ describe('symbol collision', () => {
     const snapshot = captureCameraForFrame(frame, cameraCache, SceneMode.COLUMBUS_VIEW)!;
     const actualZoom = zoomForFrame({
       getSource: () => ({ type: 'geojson', maxzoom: zoom }),
+      world: mercatorWorld,
     }, frame, cameraCache)!.styleZoom;
     expect(Math.abs(actualZoom - map.zoom)).toBeLessThan(1e-6);
     const view = symbolFrame(snapshot, actualZoom);
@@ -332,7 +338,7 @@ describe('symbol collision', () => {
   });
 
   it('publishes a translated worker line moved in front of the real ellipsoid horizon', async () => {
-    const tileID = new OverscaledTileID(7, 0, 7, 85, 64);
+    const tileID = new OverscaledTileID(7, 0, 7, 85, 64, mercatorWorld);
     const worker = new GeoJSONWorkerSource({
       sendAsync: async () => ({
         square: {
@@ -360,6 +366,7 @@ describe('symbol collision', () => {
     await worker.loadData({
       type: 'geojson',
       source: 'line',
+      world: mercatorWorld.descriptor,
       geojsonVtOptions: { maxZoom: 7, extent: 8192 },
       data: {
         type: 'Feature',
@@ -377,6 +384,7 @@ describe('symbol collision', () => {
       uid: 'horizon-line',
       type: 'geojson',
       source: 'line',
+      world: mercatorWorld.descriptor,
       tileID,
       zoom: 7,
       pixelRatio: 1,
@@ -415,6 +423,7 @@ describe('symbol collision', () => {
     const snapshot = captureCameraForFrame(frame, cameraCache, SceneMode.SCENE3D)!;
     const zoom = zoomForFrame({
       getSource: () => ({ type: 'geojson', maxzoom: 7 }),
+      world: mercatorWorld,
     }, frame, cameraCache)!.styleZoom;
     // A retained worker generation keeps its source canonical zoom while
     // projection and translation follow the real current Native camera zoom.
@@ -1145,17 +1154,18 @@ it('updates real collision visibility when a zero composite lower stop grows at 
 });
 
 // Dense labels must try worker candidates; multiline candidates must draw once.
-async function variableLabels(variable: boolean, multiline = false, count = 2, options: { layerId?: string; layout?: SymbolLayerSpecification['layout']; paint?: SymbolLayerSpecification['paint']; bearing?: number; pitch?: number; cameraZoom?: number; sourceZoom?: number; coordinates?: [number, number]; focusOffset?: number } = {}) {
+async function variableLabels(variable: boolean, multiline = false, count = 2, options: { layerId?: string; layout?: SymbolLayerSpecification['layout']; paint?: SymbolLayerSpecification['paint']; bearing?: number; pitch?: number; cameraZoom?: number; sourceZoom?: number; coordinates?: [number, number]; focusOffset?: number; filter?: FilterSpecification } = {}) {
   const zoom = options.cameraZoom ?? 14;
   const sourceZoom = options.sourceZoom ?? zoom;
   const coordinates = options.coordinates ?? [0.001, -0.001];
   const sourceX = Math.floor((coordinates[0] / 360 + 0.5) * 2 ** sourceZoom);
   const sourceY = Math.floor((0.5 - Math.asinh(Math.tan(coordinates[1] * Math.PI / 180)) / (2 * Math.PI)) * 2 ** sourceZoom);
-  const tileID = new OverscaledTileID(sourceZoom, 0, sourceZoom, sourceX, sourceY);
+  const tileID = new OverscaledTileID(sourceZoom, 0, sourceZoom, sourceX, sourceY, mercatorWorld);
   const layer: SymbolLayerSpecification = {
     id: options.layerId ?? 'labels',
     type: 'symbol',
     source: 'points',
+    filter: options.filter,
     layout: {
       'text-field': ['get', 'label'],
       'text-font': ['Test'],
@@ -1205,30 +1215,30 @@ async function variableLabels(variable: boolean, multiline = false, count = 2, o
       ]));
     },
   } as unknown as WorkerMessageSender, new StyleLayerIndex([layer]), ['square']);
+  const features = Array.from({ length: count }, (_, id) => ({
+    type: 'Feature' as const,
+    id,
+    properties: {
+      label: multiline
+        ? 'ABC\nA'
+        : id === 0
+          ? 'ABC'
+          : 'DEF',
+    },
+    geometry: { type: 'Point' as const, coordinates },
+  }));
   await worker.loadData({
     type: 'geojson',
     source: 'points',
+    world: mercatorWorld.descriptor,
     geojsonVtOptions: { maxZoom: sourceZoom, extent: 8192 },
-    data: {
-      type: 'FeatureCollection',
-      features: Array.from({ length: count }, (_, id) => ({
-        type: 'Feature',
-        id,
-        properties: {
-          label: multiline
-            ? 'ABC\nA'
-            : id === 0
-              ? 'ABC'
-              : 'DEF',
-        },
-        geometry: { type: 'Point', coordinates },
-      })),
-    },
+    data: { type: 'FeatureCollection', features },
   });
   const result = await worker.loadTile({
     uid: `${variable}-${multiline}`,
     type: 'geojson',
     source: 'points',
+    world: mercatorWorld.descriptor,
     tileID,
     zoom: sourceZoom,
     pixelRatio: 1,
@@ -1241,17 +1251,17 @@ async function variableLabels(variable: boolean, multiline = false, count = 2, o
   const extracted = symbolBucketGeometry(bucket, tileID, tileID.key, result.collisionBoxArray, layer.id);
   const text = extracted.text!;
   const context = createCameraContext();
-  let state = createCameraViewState({ maxZoom: 25, maxPitch: 85, renderWorldCopies: true });
-  state = resize(state, context, 640, 720);
-  state = setFov(state, 45);
-  state = setZoom(state, context, zoom);
+  let mapView = createCameraViewState({ maxZoom: 25, maxPitch: 85, renderWorldCopies: true });
+  mapView = resize(mapView, context, 640, 720);
+  mapView = setFov(mapView, 45);
+  mapView = setZoom(mapView, context, zoom);
   const focus = bucket.symbolInstances.get(0);
   const focusX = (tileID.canonical.x + focus.anchorX / 8192) / 2 ** sourceZoom;
   const focusY = (tileID.canonical.y + focus.anchorY / 8192) / 2 ** sourceZoom;
-  state = setCenter(state, context, new LngLat((focusX - 0.5) * 360 - (options.focusOffset ?? 0) * 360 / (512 * 2 ** zoom), Math.atan(Math.sinh(Math.PI * (1 - 2 * focusY))) * 180 / Math.PI));
-  state = setBearing(state, options.bearing ?? 0);
-  state = setPitch(state, options.pitch ?? 0);
-  const map = projectCamera(state, context);
+  mapView = setCenter(mapView, context, new LngLat((focusX - 0.5) * 360 - (options.focusOffset ?? 0) * 360 / (512 * 2 ** zoom), Math.atan(Math.sinh(Math.PI * (1 - 2 * focusY))) * 180 / Math.PI));
+  mapView = setBearing(mapView, options.bearing ?? 0);
+  mapView = setPitch(mapView, options.pitch ?? 0);
+  const map = projectCamera(mapView, context);
   const frame = {
     ...cameraFrame({
       mode: SceneMode.COLUMBUS_VIEW,
@@ -1285,6 +1295,7 @@ async function variableLabels(variable: boolean, multiline = false, count = 2, o
   const snapshot = captureCameraForFrame(frame, cache, SceneMode.COLUMBUS_VIEW)!;
   const actualZoom = zoomForFrame({
     getSource: () => ({ type: 'geojson', maxzoom: sourceZoom }),
+    world: mercatorWorld,
   }, frame, cache)!.styleZoom;
   expect(Math.abs(actualZoom - map.zoom)).toBeLessThan(1e-6);
   const view = symbolFrame(snapshot, actualZoom);
@@ -1303,6 +1314,17 @@ async function variableLabels(variable: boolean, multiline = false, count = 2, o
     iconOptional: bucket.layers[0].layout.get('icon-optional'),
     textTranslation,
     iconTranslation,
+    ...(bucket.layers[0]._featureFilter.needCamera
+      ? {
+          cameraFilter: new SymbolCameraFilter(bucket.layers[0]._featureFilter, {
+            geometry: extracted,
+            bucket,
+            featureIndex: result.featureIndex,
+            sourceLayer: GEOJSON_TILE_LAYER_NAME,
+            tileID,
+          }),
+        }
+      : {}),
   });
   native.advance(Infinity, new SymbolProjectionContext());
   native.commit();
@@ -1313,7 +1335,18 @@ async function variableLabels(variable: boolean, multiline = false, count = 2, o
   const mapID = new MapTileID(sourceZoom, 0, sourceZoom, sourceX, sourceY);
   const mapTile = {
     getBucket: () => mapBucket,
-    latestFeatureIndex: result.featureIndex,
+    // Map's camera filter reads the original source feature; GeoJSON tile
+    // features keep input order. Other Map paths use the real index.
+    latestFeatureIndex: Object.assign(Object.create(result.featureIndex), {
+      loadVTLayers: () => ({
+        [GEOJSON_TILE_LAYER_NAME]: {
+          feature: (index: number) => ({ ...features[index], type: 1 }),
+        },
+      }),
+      sourceLayerCoder: {
+        decode: () => GEOJSON_TILE_LAYER_NAME,
+      },
+    }),
     tileID: mapID,
     tileSize: 512,
     collisionBoxArray: result.collisionBoxArray,
@@ -1383,6 +1416,42 @@ it('draws one requested multiline label rather than all worker justification can
   const variable = await variableLabels(true, true, 1);
   expect(variable.mapGlyphs).toBe(4);
   expect(variable.nativeVisibleTriangles).toBe(variable.mapVisibleTriangles);
+});
+
+it.each([
+  [20, 35, 2],
+  [50, 35, 1],
+  [20, -35, 1],
+])('hides labels failing a pitch/bearing filter at pitch %d bearing %d as official Placement does', async (pitch, bearing, visible) => {
+  const { mapVisible, nativeVisible, bucket } = await variableLabels(false, false, 2, {
+    pitch,
+    bearing,
+    layout: { 'text-allow-overlap': true },
+    filter: [
+      'any',
+      [
+        '==',
+        ['get', 'label'],
+        'ABC',
+      ],
+      [
+        'all',
+        [
+          '<',
+          ['pitch'],
+          30,
+        ],
+        [
+          '>',
+          ['bearing'],
+          0,
+        ],
+      ],
+    ],
+  });
+  expect(bucket.symbolInstances.length).toBe(2);
+  expect(mapVisible).toBe(visible);
+  expect(nativeVisible).toBe(visible);
 });
 
 function publishVariableTile(renderer: SymbolTileRenderer, data: Awaited<ReturnType<typeof variableLabels>>, tileId = 'variable') {

@@ -37,7 +37,38 @@ interface ValidateStyle {
   (style: StyleSpecification): readonly ValidationError[];
 }
 
-export const validateStyle = validateStyleMin as ValidateStyle;
+const specValidateStyle = validateStyleMin as ValidateStyle;
+
+/**
+ * Runs the renderer's unsupported-feature check only once the spec accepts the value, so that
+ * malformed input reports the spec error rather than a misleading "not supported".
+ */
+function withRendererSupport(validator: Validator, unsupported: (options: ValidatorOptions) => ValidationError[]): Validator {
+  return (options) => {
+    const errors = validator(options);
+    return errors.some(error => error.severity !== 'warning')
+      ? errors
+      : [
+          ...errors,
+          ...unsupported(options),
+        ];
+  };
+}
+
+/**
+ * The style-spec validators, with the single-value entries used by {@link Style.addLayer}
+ * and {@link StyleLayer.setPaintProperty} extended to report features
+ * MapLibre GL JS renders but the Cesium Primitive renderer does not. Whole styles get the same
+ * check in {@link validateStyleAndEmit}, after the adapter's Canvas source errors are resolved.
+ */
+export const validateStyle: ValidateStyle = Object.assign(
+  (style: StyleSpecification) => specValidateStyle(style),
+  specValidateStyle,
+  {
+    layer: withRendererSupport(specValidateStyle.layer, ({ value, key }) => unsupportedLayerFeatures(value as LayerSpecification, key ?? '')),
+    paintProperty: withRendererSupport(specValidateStyle.paintProperty, ({ objectKey, value, key }) => unsupportedPaintProperty(objectKey ?? '', value, key ?? '')),
+  },
+);
 
 const canvasStyleSpec = {
   ...styleSpec,
@@ -101,13 +132,54 @@ export function validateStyleAndEmit(emitter: Evented, style: StyleSpecification
     }
   }
   if (!errors.some(error => error.severity !== 'warning')) {
-    for (const [index, layer] of derefLayers(style.layers).entries()) {
-      if (layer.type === 'line' && layer.paint?.['line-gradient'] !== undefined) {
-        errors.push(new ValidationError(`layers[${index}].paint.line-gradient`, layer.paint['line-gradient'], 'line-gradient is not supported by the Cesium Primitive renderer.'));
-      }
-    }
+    for (const [index, layer] of derefLayers(style.layers).entries())
+      errors.push(...unsupportedLayerFeatures(layer, `layers[${index}]`));
   }
   return emitValidationErrors(emitter, errors);
+}
+
+/**
+ * Style features that MapLibre GL JS renders but the Cesium Primitive renderer does not.
+ * The style spec accepts them, so without this check they would be ignored without notice.
+ * Native-only properties such as `fill-extrusion-roof-*` and `fill-extrusion-ambient-occlusion-*`
+ * are ignored by GL JS as well and are therefore not listed.
+ */
+function unsupportedLayerFeatures(layer: LayerSpecification, key: string): ValidationError[] {
+  const paint: Record<string, unknown> = layer.type === 'background'
+    ? {}
+    : layer.paint ?? {};
+  return Object.entries(paint).flatMap(([name, value]) => unsupportedPaintProperty(name, value, `${key}.paint.${name}`));
+}
+
+function unsupportedError(key: string, value: unknown, feature: string): ValidationError {
+  return new ValidationError(key, value, `${feature} is not supported by the Cesium Primitive renderer.`);
+}
+
+/**
+ * The layer still draws as `normal` blending, so it is skipped with a logged warning rather than
+ * rejecting the style.
+ */
+function ignoredPaintWarning(key: string, value: unknown, feature: string): ValidationError {
+  return new ValidationError(key, value, `${feature} is not supported by the Cesium Primitive renderer and is ignored.`, null, 'warning');
+}
+
+/** Paint property names are layer-type prefixed, so the name alone identifies the feature. */
+function unsupportedPaintProperty(name: string, value: unknown, key: string): ValidationError[] {
+  if (value === undefined || value === null)
+    return [];
+  // Code generation leaves `line-gradient` out of the line paint properties, so a layer
+  // carrying it cannot be constructed; the style has to be rejected.
+  if (name === 'line-gradient') {
+    return [
+      unsupportedError(key, value, name),
+    ];
+  }
+  if (name.endsWith('-layer-blend') && value !== 'normal') {
+    return [
+      ignoredPaintWarning(key, value, `${name} other than "normal"`),
+    ];
+  }
+  return [];
 }
 
 /**

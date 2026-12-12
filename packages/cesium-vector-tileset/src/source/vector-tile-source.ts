@@ -215,6 +215,7 @@ export class VectorTileSource extends Evented<SourceEventType> implements Source
           request: await request.wait(transformRequest(url, ResourceType.Tile, this.style.transformRequest)),
           uid: tile.uid,
           tileID: tile.tileID,
+          world: tile.tileID.canonical.world.descriptor,
           zoom: tile.tileID.overscaledZ,
           type: this.type,
           source: this.id,

@@ -26,7 +26,7 @@ import { ProgramConfigurationSet } from '../program-configuration';
 import { fillSegmentsTriangles, fixWindingOrder, SegmentVector } from '../segment';
 import { addPatternDependencies, hasPattern } from './pattern-bucket-features';
 
-import { roundPolygonCorners } from './round-polygon-corners';
+import { getTileUnitsForMeters, roundPolygonCornersIfNeeded } from './round-polygon-corners';
 
 const EARCUT_MAX_RINGS = 500;
 
@@ -75,7 +75,10 @@ export class FillExtrusionBucket extends FillExtrusionBucketRuntime {
 
     const globalProperties = new EvaluationParameters(this.zoom);
     const layer = getPrimaryLayer(this.layers);
-    const roundedCornerDistance = layer.layout.get('fill-extrusion-rounded-corner-distance');
+    const roundedCornerDistanceInMeters = layer.layout.get('fill-extrusion-rounded-corner-distance');
+    const roundedCornerDistance = roundedCornerDistanceInMeters > 0
+      ? getTileUnitsForMeters(roundedCornerDistanceInMeters, canonical)
+      : 0;
     const needGeometry = layer._featureFilter.needGeometry;
 
     for (const { feature, id, index, sourceLayerIndex } of features) {
@@ -87,9 +90,7 @@ export class FillExtrusionBucket extends FillExtrusionBucketRuntime {
       const rawGeometry = needGeometry
         ? evaluationFeature.geometry
         : loadGeometry(feature);
-      const geometry = roundedCornerDistance > 0
-        ? roundPolygonCorners(rawGeometry, roundedCornerDistance, canonical)
-        : rawGeometry;
+      const geometry = roundPolygonCornersIfNeeded(rawGeometry, roundedCornerDistance);
 
       const bucketFeature: BucketFeature = {
         id,

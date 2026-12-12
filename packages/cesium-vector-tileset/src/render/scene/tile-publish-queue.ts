@@ -15,7 +15,6 @@ import type { PrimitiveTileUpdate } from './primitive-tile-update';
 import type { RetainedSurface } from './scene-collections';
 import type { TileGenerationData, TilePublicationProgress } from './tile-generation';
 import { Math as CesiumMath } from 'cesium';
-import { MercatorCoordinate } from '../../geo/mercator-coordinate';
 import { browser } from '../../util/browser';
 import { isPatternStyleLayer } from '../pattern/pattern-layer';
 import { paintRevision } from '../vector/feature-attributes';
@@ -27,19 +26,26 @@ type SurfacePhase = 'surface' | 'surface-ready' | 'vector' | 'lines-ready' | 've
 type SymbolPhase = 'pending' | 'ready' | 'done';
 type PublishTrack = 'surfaces' | 'symbols';
 
-function prioritize<T>(jobs: Iterable<T>, tileID: (job: T) => Tile['tileID'], viewpoint?: MercatorCoordinate): T[] {
+/** The camera's ground position in degrees, measured into each tile's own world. */
+interface Viewpoint { lng: number; lat: number }
+
+function prioritize<T>(jobs: Iterable<T>, tileID: (job: T) => Tile['tileID'], viewpoint?: Viewpoint): T[] {
   const ordered = [...jobs];
   if (!viewpoint || ordered.length < 2) {
     return ordered;
   }
+  // Every tile of a tileset shares its style's world.
+  const point = tileID(ordered[0]).canonical.world.worldFromLngLat(viewpoint.lng, viewpoint.lat);
   return ordered.map((job) => {
     const { canonical } = tileID(job);
     const scale = 2 ** canonical.z;
     // Choose the nearest world copy before measuring point-to-rectangle
     // distance; camera longitudes and tile wraps meet across the date line.
-    const x = viewpoint.x + Math.round((canonical.x + 0.5) / scale - viewpoint.x);
+    const x = canonical.world.wraps
+      ? point.x + Math.round((canonical.x + 0.5) / scale - point.x)
+      : point.x;
     const dx = Math.max(canonical.x / scale - x, 0, x - (canonical.x + 1) / scale);
-    const dy = Math.max(canonical.y / scale - viewpoint.y, 0, viewpoint.y - (canonical.y + 1) / scale);
+    const dy = Math.max(canonical.y / scale - point.y, 0, point.y - (canonical.y + 1) / scale);
     return { job, distance: dx * dx + dy * dy, zoom: canonical.z };
   }).sort((a, b) => a.distance - b.distance || b.zoom - a.zoom).map(entry => entry.job);
 }
@@ -494,10 +500,11 @@ export class TilePublishQueue {
     if (this.size === 0) {
       return 0;
     }
-    const viewpoint = position && MercatorCoordinate.fromLngLat({
+    // Mercator has no position past its latitude limit; other worlds clamp alike.
+    const viewpoint = position && {
       lng: CesiumMath.toDegrees(position.longitude),
       lat: CesiumMath.clamp(CesiumMath.toDegrees(position.latitude), -MAX_LATITUDE, MAX_LATITUDE),
-    });
+    };
     let committed = 0;
     for (const [tileId, job] of this._jobs) {
       if (!this._isCurrent(job)) {
@@ -639,7 +646,7 @@ export class TilePublishQueue {
   /**
    * @internal
    */
-  private _drainPatternRefreshes(budget: Budget, viewpoint?: MercatorCoordinate): void {
+  private _drainPatternRefreshes(budget: Budget, viewpoint?: Viewpoint): void {
     for (const [tileId, refresh] of prioritize(this._patternRefreshes, ([, job]) => job.tileID, viewpoint)) {
       if (budget.exhausted) {
         break;
