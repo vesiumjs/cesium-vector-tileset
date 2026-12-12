@@ -12,7 +12,7 @@ import type { Budget } from '../frame-budget';
 import type { TilePublishOptions, TilePublishResult } from '../tile-publish-queue';
 import * as Cesium from 'cesium';
 import { buildModuleUrl, Color, GeographicProjection, Primitive, PrimitiveCollection, SceneMode, TaskProcessor } from 'cesium';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { FillExtrusionBucket, LineBucket } from '../../../data/bucket-runtime';
 import { SymbolBucket } from '../../../data/bucket/symbol-bucket';
 import { FeatureIndex } from '../../../data/feature-index';
@@ -441,12 +441,17 @@ describe('detached vector preparation on idle ticks', () => {
     await loadTransferredVectors(state);
 
     (buildModuleUrl as typeof buildModuleUrl & { setBaseUrl: (url: string) => void }).setBaseUrl('http://localhost/cesium/');
+    // jsdom has no WebGL context or transferable worker probe; supply the two
+    // limits Cesium would otherwise read from them, and restore them after the test.
     const transfer = TaskProcessor as typeof TaskProcessor & { _canTransferArrayBuffer?: boolean };
-    const previousTransfer = transfer._canTransferArrayBuffer;
-    transfer._canTransferArrayBuffer = true;
     const limits = (Cesium as unknown as { ContextLimits: { _maximumTextureSize: number } }).ContextLimits;
-    const previousTextureSize = limits._maximumTextureSize;
+    const previous = { transfer: transfer._canTransferArrayBuffer, textureSize: limits._maximumTextureSize };
+    transfer._canTransferArrayBuffer = true;
     limits._maximumTextureSize = 4096;
+    onTestFinished(() => {
+      transfer._canTransferArrayBuffer = previous.transfer;
+      limits._maximumTextureSize = previous.textureSize;
+    });
     const received: Array<{ id: number; parameters: GeometryPrepareBatchRequest }> = [];
     const nativeWorker = Object.assign(new EventTarget(), {
       postMessage: vi.fn((message: { id: number; parameters: GeometryPrepareBatchRequest }, buffers: ArrayBuffer[]) => {
@@ -488,12 +493,11 @@ describe('detached vector preparation on idle ticks', () => {
       expect(state.queue.hasPendingSurfaces(tileId)).toBe(true);
       expect(state.published.some(result => result.progress.vector === 'complete')).toBe(false);
 
-      // The old implementation has a real, finished line owner here, but
-      // leaves it detached until every extrusion and point has been built.
+      // Finished lines publish before every extrusion and point has been built.
       const publication = state.published.find(result => result.vector?.added.includes(lines));
-      expect.soft(publication, 'finished lines must publish before extrusion completion').toBeDefined();
-      expect.soft(state.vector.getTileCollections(tileId)).toContain(lines);
-      expect.soft(root.contains(lines), 'the published line must reach the actual Scene first-update queue').toBe(true);
+      expect(publication, 'finished lines must publish before extrusion completion').toBeDefined();
+      expect(state.vector.getTileCollections(tileId)).toContain(lines);
+      expect(root.contains(lines), 'the published line must reach the actual Scene first-update queue').toBe(true);
       scene.pumpFirstUpdates({
         mode: SceneMode.SCENE3D,
         mapProjection: new GeographicProjection(),
@@ -504,8 +508,8 @@ describe('detached vector preparation on idle ticks', () => {
         afterRender: [],
       } as never, UNBOUNDED_BUDGET);
       for (let turn = 0; turn < 8; turn++) await Promise.resolve();
-      expect.soft(tasks).toHaveBeenCalledOnce();
-      expect.soft(received).toHaveLength(1);
+      expect(tasks).toHaveBeenCalledOnce();
+      expect(received).toHaveLength(1);
       for (const task of received) {
         expect(task.parameters.requests).toHaveLength(1);
         const outputs: ArrayBuffer[] = [];
@@ -523,11 +527,9 @@ describe('detached vector preparation on idle ticks', () => {
       expect(Array.from(cachedPositions)).toEqual(Array.from(positionsBeforeAdmission));
       expect(build.phase).toBe('extrusions');
       expect(state.queue.hasPendingSurfaces(tileId)).toBe(true);
-      if (publication) {
-        expect(publication.generationId).toBe(build.generationId);
-        expect(publication.retainPreviousGeneration).toBe(true);
-        expect(state.vector.tileBuildLayers(tileId)?.complete).toBe(false);
-      }
+      expect(publication!.generationId).toBe(build.generationId);
+      expect(publication!.retainPreviousGeneration).toBe(true);
+      expect(state.vector.tileBuildLayers(tileId)?.complete).toBe(false);
     }
     finally {
       state.queue.clear();
@@ -538,8 +540,6 @@ describe('detached vector preparation on idle ticks', () => {
       state.close();
       nativeUpdate.mockRestore();
       tasks.mockRestore();
-      transfer._canTransferArrayBuffer = previousTransfer;
-      limits._maximumTextureSize = previousTextureSize;
     }
   });
 
