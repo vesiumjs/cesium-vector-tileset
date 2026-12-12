@@ -1,20 +1,18 @@
 import type { Rectangle } from 'cesium';
 import type { CanonicalTileID, OverscaledTileID } from '../../tile/tile-id';
-import { BoundingSphere, Cartesian3, Ellipsoid, WebMercatorTilingScheme } from 'cesium';
+import { BoundingSphere, Cartesian3, Ellipsoid } from 'cesium';
 
 type TileID = CanonicalTileID | OverscaledTileID;
 
-const tilingScheme = new WebMercatorTilingScheme({ ellipsoid: Ellipsoid.WGS84 });
-
-/** Canonical Mercator tile footprint, shared by ECEF and projected bounds. */
+/** Canonical tile footprint in its world, shared by ECEF and projected bounds. */
 export function tileRectangle(tileID: TileID): Rectangle {
-  // ECEF positions are wrap-invariant (tileLocalToMercatorFraction shifts
-  // longitude by whole world widths, which sin/cos fold away), so the
-  // canonical rectangle contains every world copy by construction.
+  // ECEF positions are wrap-invariant (tileLocalToWorld shifts longitude by
+  // whole world widths, which sin/cos fold away), so the canonical rectangle
+  // contains every world copy by construction.
   const canonical = 'canonical' in tileID
     ? tileID.canonical
     : tileID;
-  return tilingScheme.tileXYToRectangle(canonical.x, canonical.y, canonical.z);
+  return canonical.world.tileRectangle(canonical.z, canonical.x, canonical.y);
 }
 
 /**
@@ -33,11 +31,11 @@ export function tileBoundingSphere(tileID: TileID): BoundingSphere {
   const canonical = 'canonical' in tileID
     ? tileID.canonical
     : tileID;
-  // Globe tile meshes include their polar cap. Keep tileRectangle finite
-  // because projected CV bounds use its Mercator footprint independently.
-  if (canonical.y === 0)
+  // Mercator globe tile meshes include their polar cap. Keep tileRectangle
+  // finite because projected CV bounds use its Mercator footprint independently.
+  if (canonical.world.polarCaps && canonical.y === 0)
     BoundingSphere.expand(sphere, new Cartesian3(0, 0, Ellipsoid.WGS84.radii.z), sphere);
-  if (canonical.y === 2 ** canonical.z - 1)
+  if (canonical.world.polarCaps && canonical.y === 2 ** canonical.z - 1)
     BoundingSphere.expand(sphere, new Cartesian3(0, 0, -Ellipsoid.WGS84.radii.z), sphere);
   sphere.radius = sphere.radius * 1.001 + 1;
   return sphere;

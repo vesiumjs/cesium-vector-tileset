@@ -42,6 +42,7 @@
     "murmurhash-js": "^1.0.0",
     "pbf": "^5.2.1",
     "potpack": "^2.1.0",
+    "proj4": "^2.23.0",
     "tinyqueue": "^3.0.0"
   },
   "devDependencies": {

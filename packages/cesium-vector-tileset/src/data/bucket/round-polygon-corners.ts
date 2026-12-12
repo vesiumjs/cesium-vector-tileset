@@ -20,10 +20,7 @@ export function roundPolygonCornersIfNeeded(polygon: Point[][], distanceInTileUn
 
 function tileCoordinatesToLocation(x: number, y: number, canonical: CanonicalTileID): LngLat {
   const worldSize = (1 << canonical.z) * EXTENT;
-  const mx = (canonical.x * EXTENT + x) / worldSize;
-  const my = (canonical.y * EXTENT + y) / worldSize;
-  const lng = mx * 360 - 180;
-  const lat = 360 / Math.PI * Math.atan(Math.exp((1 - 2 * my) * Math.PI)) - 90;
+  const { lng, lat } = canonical.world.lngLatFromWorld((canonical.x * EXTENT + x) / worldSize, (canonical.y * EXTENT + y) / worldSize);
   return new LngLat(lng, lat);
 }
 
@@ -34,9 +31,10 @@ function tileCoordinatesToLocation(x: number, y: number, canonical: CanonicalTil
 export function getTileUnitsForMeters(distanceInMeters: number, canonical: CanonicalTileID): number {
   const centerLocation = tileCoordinatesToLocation(EXTENT / 2, EXTENT / 2, canonical);
   const mercatorCoord = MercatorCoordinate.fromLngLat(centerLocation);
-  const meterInMercator = mercatorCoord.meterInMercatorCoordinateUnits();
-  const tileUnitsPerMercator = (1 << canonical.z) * EXTENT;
-  return distanceInMeters * meterInMercator * tileUnitsPerMercator;
+  // Tile units follow the tile's own world, at its scale against Mercator.
+  const meterInWorld = mercatorCoord.meterInMercatorCoordinateUnits() * canonical.world.mercatorScale(centerLocation.lng, centerLocation.lat);
+  const tileUnitsPerWorld = (1 << canonical.z) * EXTENT;
+  return distanceInMeters * meterInWorld * tileUnitsPerWorld;
 }
 
 function roundRing(ring: Point[], distanceInTileUnits: number): Point[] {

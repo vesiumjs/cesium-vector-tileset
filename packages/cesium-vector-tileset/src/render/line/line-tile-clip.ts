@@ -1,7 +1,7 @@
 import type { MapProjection } from 'cesium';
 import type { CanonicalTileID, OverscaledTileID } from '../../tile/tile-id';
 import type { RenderFrameState } from '../scene/render-frame';
-import { Cartesian3, Cartesian4, Cartographic, Ellipsoid, Matrix4 } from 'cesium';
+import { Cartesian3, Cartesian4, Cartographic, Ellipsoid, Matrix4, Rectangle } from 'cesium';
 
 const SURFACE_GLOBE_CLIP_FRAGMENT = `
 uniform vec4 u_surface_globe_camera;
@@ -58,6 +58,17 @@ void clipLineTile3D()
 {
     clipSurfaceGlobe(v_lineClip3DEye);
     vec4 positionEC = vec4(v_lineClip3DEye, 1.0);
+    // A CRS tile: great-circle planes through its corners, west and east in
+    // the longitude slots and south and north in the latitude slots.
+    if (u_line_clip_planes[2].x == 3.0)
+    {
+        if (dot(u_line_clip_planes[0], positionEC) < 0.0
+            || dot(u_line_clip_planes[1], positionEC) >= 0.0
+            || dot(u_line_clip_latitudes[0], positionEC) < 0.0
+            || dot(u_line_clip_latitudes[1], positionEC) >= 0.0)
+            discard;
+        return;
+    }
     // A z1 longitude interval is a hemisphere; its two edges share a plane.
     // Its across axis distinguishes the inclusive and exclusive endpoints.
     if (u_line_clip_planes[2].x == 2.0)
@@ -136,6 +147,58 @@ interface ClipUniformState {
 
 type UniformMap = Readonly<Record<string, () => Matrix4 | Cartesian4>>;
 
+/**
+ * Planes through a CRS tile's corners bound it when the CRS answers at every
+ * corner and the tile lies within a hemisphere of its centre, unlike the root
+ * tile of a polar projection.
+ */
+function crsCornersClip(world: CanonicalTileID['world'], canonical: CanonicalTileID): boolean {
+  const dimension = 2 ** canonical.z;
+  const corners = [
+    [0, 0],
+    [1, 0],
+    [1, 1],
+    [0, 1],
+  ].map(([u, v]) => [(canonical.x + u) / dimension, (canonical.y + v) / dimension]);
+  if (!corners.every(([x, y]) => world.hasLngLat(x, y)))
+    return false;
+  const direction = (x: number, y: number) => {
+    const { lng, lat } = world.lngLatFromWorld(x, y);
+    return Cartesian3.fromDegrees(lng, lat, 0, Ellipsoid.UNIT_SPHERE);
+  };
+  const center = direction((canonical.x + 0.5) / dimension, (canonical.y + 0.5) / dimension);
+  return corners.every(([x, y]) => Cartesian3.dot(direction(x, y), center) > 0);
+}
+
+/** The plane through the ellipsoid centre and two ECEF corners, `side` positive towards the tile centre. */
+function greatCirclePlane(from: Cartesian3, to: Cartesian3, center: Cartesian3, side: 1 | -1): Cartesian4 {
+  const normal = Cartesian3.normalize(Cartesian3.cross(from, to, new Cartesian3()), new Cartesian3());
+  const sign = Math.sign(Cartesian3.dot(normal, center)) === side
+    ? 1
+    : -1;
+  return new Cartesian4(normal.x * sign, normal.y * sign, normal.z * sign, 0);
+}
+
+/**
+ * The line through two projected corners in Native's planar axes (X height,
+ * Y east, Z north), `side` positive towards the projected tile centre.
+ */
+function projectedEdgePlane(from: Cartesian3, to: Cartesian3, center: Cartesian3, side: 1 | -1, result: Cartesian4): void {
+  // Projected x is east and y is north.
+  let east = from.y - to.y;
+  let north = to.x - from.x;
+  const length = Math.hypot(east, north);
+  east /= length;
+  north /= length;
+  const sign = Math.sign(east * (center.x - from.x) + north * (center.y - from.y)) === side
+    ? 1
+    : -1;
+  result.x = 0;
+  result.y = east * sign;
+  result.z = north * sign;
+  result.w = -(result.y * from.x + result.z * from.y);
+}
+
 /** Immutable tile bounds, shared by all layers/chunks; Native owns the view. */
 export class LineTileClip {
   readonly uniforms: UniformMap;
@@ -150,6 +213,18 @@ export class LineTileClip {
   private readonly _north: number;
 
   private readonly _planes: Cartesian4[];
+
+  /**
+   * `rectangle` clips a lng/lat rectangle exactly. A CRS tile's edges are
+   * curves; `crs` approximates them by planes through its corners. For a
+   * conformal CRS they deviate by metres within a tile of a few hundred
+   * kilometres, well inside the tile buffer. `none` leaves a CRS tile that
+   * planes cannot bound unclipped.
+   */
+  private readonly _mode: 'rectangle' | 'crs' | 'none';
+
+  /** NW, NE, SE, SW corners and the centre of a CRS tile. */
+  private readonly _crsPoints?: Cartographic[];
 
   private readonly _planarPlanes: Cartesian4[];
 
@@ -185,37 +260,90 @@ export class LineTileClip {
     const canonical = 'canonical' in tileID
       ? tileID.canonical
       : tileID;
+    const { world } = canonical;
     const dimension = 2 ** canonical.z;
     // Native repeats the canonical map with a second 2D viewport. A tile's
     // world-copy identity must not move its geometry or its clip boundaries.
-    this._west = canonical.x / dimension * Math.PI * 2 - Math.PI;
-    this._east = (canonical.x + 1) / dimension * Math.PI * 2 - Math.PI;
-    this.centerLongitude = (this._west + this._east) / 2;
-    this._north = Math.atan(Math.sinh(Math.PI * (1 - 2 * canonical.y / dimension)));
-    this._south = Math.atan(Math.sinh(Math.PI * (1 - 2 * (canonical.y + 1) / dimension)));
-    this._planarPlanes = [
-      new Cartesian4(0, 1, 0, 0),
-      new Cartesian4(0, 1, 0, 0),
-      new Cartesian4(0, 0, 1, 0),
-      new Cartesian4(0, 0, 1, 0),
-    ];
-    const longitudePlanes = canonical.z === 1
+    // Clip boundaries keep Mercator's own closed forms, so geometry exactly
+    // on a shared edge keeps a single owner; other worlds use their rectangle.
+    const rectangle = world.tileRectangle(canonical.z, canonical.x, canonical.y);
+    this._west = world.wraps
+      ? canonical.x / dimension * Math.PI * 2 - Math.PI
+      : rectangle.west;
+    this._east = world.wraps
+      ? (canonical.x + 1) / dimension * Math.PI * 2 - Math.PI
+      : rectangle.east;
+    this.centerLongitude = world.wraps
+      ? (this._west + this._east) / 2
+      : Rectangle.center(rectangle).longitude;
+    const mercator = world.descriptor.kind === 'mercator';
+    this._north = mercator
+      ? Math.atan(Math.sinh(Math.PI * (1 - 2 * canonical.y / dimension)))
+      : rectangle.north;
+    this._south = mercator
+      ? Math.atan(Math.sinh(Math.PI * (1 - 2 * (canonical.y + 1) / dimension)))
+      : rectangle.south;
+    this._mode = world.separable
+      ? 'rectangle'
+      : crsCornersClip(world, canonical)
+        ? 'crs'
+        : 'none';
+    // Planar planes keep their normals for rectangles; projection updates set
+    // their offsets, or both for CRS edges. Unclipped tiles always pass.
+    this._planarPlanes = this._mode === 'none'
       ? [
-          new Cartesian4(0, canonical.x === 0
-            ? -1
-            : 1, 0, 0),
-          new Cartesian4(canonical.x === 0
-            ? 1
-            : -1, 0, 0, 0),
+          new Cartesian4(0, 0, 0, 1),
+          new Cartesian4(0, 0, 0, -1),
+          new Cartesian4(0, 0, 0, 1),
+          new Cartesian4(0, 0, 0, -1),
         ]
       : [
-          this._longitudePlane(canonical.x, dimension),
-          this._longitudePlane(canonical.x + 1, dimension),
+          new Cartesian4(0, 1, 0, 0),
+          new Cartesian4(0, 1, 0, 0),
+          new Cartesian4(0, 0, 1, 0),
+          new Cartesian4(0, 0, 1, 0),
         ];
-    this._planes = [
-      ...longitudePlanes,
-      ...this._planarPlanes,
-    ];
+    if (this._mode === 'rectangle') {
+      // Separable worlds span the same longitudes per tile column as Mercator.
+      const longitudePlanes = canonical.z === 1
+        ? [
+            new Cartesian4(0, canonical.x === 0
+              ? -1
+              : 1, 0, 0),
+            new Cartesian4(canonical.x === 0
+              ? 1
+              : -1, 0, 0, 0),
+          ]
+        : [
+            this._longitudePlane(canonical.x, dimension),
+            this._longitudePlane(canonical.x + 1, dimension),
+          ];
+      this._planes = [
+        ...longitudePlanes,
+        ...this._planarPlanes,
+      ];
+    }
+    else {
+      const point = (u: number, v: number) => {
+        const { lng, lat } = world.lngLatFromWorld((canonical.x + u) / dimension, (canonical.y + v) / dimension);
+        return Cartographic.fromDegrees(lng, lat);
+      };
+      const points = this._crsPoints = [
+        point(0, 0),
+        point(1, 0),
+        point(1, 1),
+        point(0, 1),
+        point(0.5, 0.5),
+      ];
+      const [northWest, northEast, southEast, southWest, center] = points.map(cartographic => Cartographic.toCartesian(cartographic, Ellipsoid.WGS84));
+      this._planes = [
+        greatCirclePlane(southWest, northWest, center, 1),
+        greatCirclePlane(southEast, northEast, center, -1),
+        ...this._planarPlanes,
+        greatCirclePlane(southWest, southEast, center, 1),
+        greatCirclePlane(northWest, northEast, center, -1),
+      ];
+    }
     this._eyePlanes = this._planes.map(() => new Cartesian4());
     this._origins = [this._south, this._north].map(latitude => Cartesian3.fromRadians(0, latitude, 0, Ellipsoid.WGS84));
     this._eyeOrigins = this._origins.map(() => new Cartesian3());
@@ -225,17 +353,23 @@ export class LineTileClip {
       this._origins[index].x,
       Math.tan(latitude),
     ));
-    const edges = new Cartesian4(canonical.z === 1
-      ? 2
-      : canonical.z > 0
-        ? 1
-        : 0, canonical.z > 1
-      ? 1
-      : 0, canonical.y < dimension - 1
-      ? 1
-      : 0, canonical.y > 0
-      ? 1
-      : 0);
+    // The first and last rows of ground reach the poles, or Mercator's polar
+    // caps continue them there; neither has a latitude edge to clip.
+    const edges = this._mode === 'crs'
+      ? new Cartesian4(3, 0, 0, 0)
+      : this._mode === 'none'
+        ? new Cartesian4(0, 0, 0, 0)
+        : new Cartesian4(canonical.z === 1
+            ? 2
+            : canonical.z > 0
+              ? 1
+              : 0, canonical.z > 1
+            ? 1
+            : 0, canonical.y < world.rows(canonical.z) - 1
+            ? 1
+            : 0, canonical.y > 0
+            ? 1
+            : 0);
     Matrix4.setColumn(this._packedPlanes, 2, edges, this._packedPlanes);
     const packed = (matrix: Matrix4) => () => {
       this._updateView();
@@ -281,14 +415,23 @@ export class LineTileClip {
    * @internal
    */
   private _updateView(): void {
-    if (this._projectedWith !== this._projection) {
+    if (this._mode !== 'none' && this._projectedWith !== this._projection) {
       const projection = this._projection!;
-      const northWest = projection.project(new Cartographic(this._west, this._north));
-      const southEast = projection.project(new Cartographic(this._east, this._south));
-      this._planarPlanes[0].w = -northWest.x;
-      this._planarPlanes[1].w = -southEast.x;
-      this._planarPlanes[2].w = -southEast.y;
-      this._planarPlanes[3].w = -northWest.y;
+      if (this._crsPoints) {
+        const [northWest, northEast, southEast, southWest, center] = this._crsPoints.map(cartographic => projection.project(cartographic));
+        projectedEdgePlane(southWest, northWest, center, 1, this._planarPlanes[0]);
+        projectedEdgePlane(southEast, northEast, center, -1, this._planarPlanes[1]);
+        projectedEdgePlane(southWest, southEast, center, 1, this._planarPlanes[2]);
+        projectedEdgePlane(northWest, northEast, center, -1, this._planarPlanes[3]);
+      }
+      else {
+        const northWest = projection.project(new Cartographic(this._west, this._north));
+        const southEast = projection.project(new Cartographic(this._east, this._south));
+        this._planarPlanes[0].w = -northWest.x;
+        this._planarPlanes[1].w = -southEast.x;
+        this._planarPlanes[2].w = -southEast.y;
+        this._planarPlanes[3].w = -northWest.y;
+      }
       this._projectedWith = projection;
       this._hasView = false;
     }
@@ -324,7 +467,11 @@ export class LineTileClip {
     const longitude = Math.atan2(cameraY, cameraX);
     const cosine = Math.cos(longitude);
     const sine = Math.sin(longitude);
-    for (let index = 0; index < this._origins.length; index++) {
+    if (this._mode === 'crs') {
+      Matrix4.setColumn(this._packedLatitudes, 0, this._eyePlanes[6], this._packedLatitudes);
+      Matrix4.setColumn(this._packedLatitudes, 1, this._eyePlanes[7], this._packedLatitudes);
+    }
+    for (let index = 0; this._mode === 'rectangle' && index < this._origins.length; index++) {
       const shape = this._shapes[index];
       shape.x = cosine;
       shape.y = sine;

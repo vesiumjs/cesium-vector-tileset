@@ -1,10 +1,13 @@
+import type { CRS } from './geo/world-coordinate-helper';
 import type { RenderFrameState } from './render/scene/render-frame';
 import type { CesiumVectorTilesetFromUrlOptions, CesiumVectorTilesetOptions, TilesetStyleSpecification as StyleSpecification } from './tileset-options';
 import type { TilesetImage, TilesetImageOptions, TilesetStats } from './tileset-types';
 import { Event, PrimitiveCollection } from 'cesium';
+import { addProjection, removeProjection } from './geo/projection-registry';
 import { TilesetRenderer } from './render/scene/tileset-renderer';
 import { loadStyle } from './style/load-style';
 
+export type { CRS, TileMatrixSet } from './geo/world-coordinate-helper';
 export type { RenderFrameState } from './render/scene/render-frame';
 export type { CesiumVectorTilesetFromUrlOptions, CesiumVectorTilesetOptions } from './tileset-options';
 
@@ -14,6 +17,26 @@ export class CesiumVectorTileset extends PrimitiveCollection {
   readonly errorEvent = new Event<(error: Error) => void>();
 
   private readonly _renderer: TilesetRenderer;
+
+  /**
+   * Registers a planar CRS whose tile grid a style can name in its
+   * `projection.type`, for sources cut in that grid. `'EPSG:4326'` is built in.
+   * A style resolves the name when it loads.
+   * @throws Error if the name has no colon or is taken, or if the tile matrix
+   * set or definition is unusable
+   */
+  static addProjection(crs: CRS): void {
+    addProjection(crs);
+  }
+
+  /**
+   * Removes a projection registered with {@link CesiumVectorTileset.addProjection}.
+   * Tilesets that already loaded a style naming it keep working.
+   * @throws Error if the projection is built in
+   */
+  static removeProjection(name: string): void {
+    removeProjection(name);
+  }
 
   /** Loads and initializes a style before returning a scene-ready primitive. */
   static async fromUrl(url: string, options?: CesiumVectorTilesetFromUrlOptions): Promise<CesiumVectorTileset> {

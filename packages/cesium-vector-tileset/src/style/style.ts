@@ -12,6 +12,7 @@ import type {
   TransitionSpecification,
 } from '@maplibre/maplibre-gl-style-spec';
 import type { MissingImageRequestHandler } from '../assets/style-images';
+import type { WorldCoordinateHelper } from '../geo/world-coordinate-helper';
 import type { AnySourceSpecification, Source } from '../source/source';
 import type { TilesetStyleSpecification as StyleSpecification } from '../tileset-options';
 import type { StyleEventType } from '../util/events';
@@ -26,6 +27,8 @@ import { derefLayers, diff as diffNativeStyles, emptyStyle } from '@maplibre/map
 import { DashAtlas } from '../assets/dash-atlas';
 import { GlyphSource } from '../assets/glyph-source';
 import { StyleImages } from '../assets/style-images';
+import { worldForStyleProjection } from '../geo/projection-registry';
+import { mercatorWorld } from '../geo/world-coordinate-helper';
 import { GeoJSONSource } from '../source/geojson-source';
 import { TilePyramid } from '../tile/tile-pyramid';
 import { getReferrer } from '../util/ajax';
@@ -162,6 +165,11 @@ export class Style extends Evented<StyleEventType> {
    */
   triggerRepaint: () => void = () => {};
   stylesheet: StyleSpecification = emptyStyle();
+  /**
+   * The world every source of this style is cut in, resolved from the style's
+   * `projection` when it loads. Changing it needs a new tileset.
+   */
+  world: WorldCoordinateHelper = mercatorWorld;
   dispatcher: WorkerDispatcher;
   images: StyleImages;
   glyphSource: GlyphSource;
@@ -451,6 +459,14 @@ export class Style extends Evented<StyleEventType> {
     }
 
     nextState = { ...nextState };
+
+    try {
+      this.world = worldForStyleProjection(nextState.projection);
+    }
+    catch (error) {
+      this.fire(new ErrorEvent(error as Error));
+      return;
+    }
 
     this._loaded = true;
     // The layer set goes from empty to the loaded specification here, so every
@@ -972,6 +988,10 @@ export class Style extends Evented<StyleEventType> {
     if (!serializedStyle) {
       throw new Error('Style is not serialized.');
     }
+    // Every tile ID, cached tile and worker source is cut in the loaded world.
+    const nextWorld = worldForStyleProjection(nextState.projection, this.world);
+    if (nextWorld !== this.world)
+      throw new Error(`The style projection changes the tile world from "${this.world.name}" to "${nextWorld.name}"; create a new tileset for it.`);
     // Compare Canvas identities as JSON scalars so the library never descends into DOM state.
     const canvasIdentities = new Map<HTMLCanvasElement, string>();
     const projectForDiff = (style: StyleSpecification): StyleSpecification => ({
@@ -1110,7 +1130,7 @@ export class Style extends Evented<StyleEventType> {
         case 'setTransition':
           operations.push(() => {});
           break;
-        // projection is managed by the tileset (Cesium globe); keep the style JSON in sync
+        // Cesium owns rendering; setState rejects a change of tile world first.
         case 'setProjection':
           operations.push(() => {});
           break;

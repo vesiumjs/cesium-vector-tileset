@@ -1,4 +1,5 @@
 import type { Camera, CullingVolume, MapProjection, Scene } from 'cesium';
+import type { WorldCoordinateHelper } from '../../geo/world-coordinate-helper';
 import type { OverscaledTileID } from '../../tile/tile-id';
 import type { TileCovering } from '../../tile/tile-pyramid';
 import type { VectorDrapingProvider } from '../vector/vector-tile-renderer';
@@ -54,6 +55,8 @@ export interface CoveringSource {
 
 export interface CoveringTilePyramid {
   getSource: () => CoveringSource;
+  /** The world the source's tiles are cut in. */
+  readonly world: WorldCoordinateHelper;
 }
 
 export type RenderCovering = TileCovering & { styleZoom: number };
@@ -92,6 +95,8 @@ interface CameraCache {
   width: number;
   height: number;
   centerLng: number;
+  /** Ground latitude, in degrees, where the source scale of a CRS world is measured. */
+  centerLat: number;
   fovY?: number;
   aspectRatio?: number;
   frustumWidth?: number;
@@ -191,6 +196,7 @@ function zoomForCamera(frame: RenderFrameState, cache: CoveringCache, sceneMode?
     width,
     height,
     centerLng: camera.positionCartographic.longitude * 180 / Math.PI,
+    centerLat: (focus?.center.latitude ?? camera.positionCartographic.latitude * 180 / Math.PI),
     fovY,
     aspectRatio,
     frustumWidth,
@@ -302,6 +308,20 @@ export function cameraPoseForFrame(frame: RenderFrameState, cache: CoveringCache
   return zoomForCamera(frame, cache, mode);
 }
 
+/**
+ * The continuous source level at the view. A CRS world's tile at level z
+ * covers 1 / mercatorScale of a Mercator tile at z, measured at the ground
+ * centre; Mercator and EPSG:4326 have the same longitudes per tile.
+ */
+function sourceZoomForCamera(tilePyramid: CoveringTilePyramid, camera: CameraCache, mapZoom: number): number {
+  const sourceZoom = mapZoomToSourceZoom(mapZoom, tilePyramid.getSource().tileSize);
+  const { world } = tilePyramid;
+  if (world.descriptor.kind !== 'crs')
+    return sourceZoom;
+  const centerLng = camera.focus?.center.longitude ?? camera.centerLng;
+  return sourceZoom - Math.log2(world.mercatorScale(centerLng, camera.centerLat));
+}
+
 /** Camera style zoom is shared; source selection has its own limits and size. */
 export function zoomForFrame(
   tilePyramid: CoveringTilePyramid,
@@ -319,7 +339,7 @@ export function zoomForFrame(
   const overscale = (source.type ?? 'vector') === 'vector'
     ? Math.max(0, zoomLevelsToOverscale)
     : 0;
-  const sourceZoom = mapZoomToSourceZoom(camera.zoom, source.tileSize);
+  const sourceZoom = sourceZoomForCamera(tilePyramid, camera, camera.zoom);
   const zoom = Math.max(minzoom, Math.min((source.type === 'raster'
     ? Math.round
     : Math.floor)(sourceZoom), source.reparseOverscaled
@@ -349,7 +369,7 @@ export function sourceTileLodForFrame(tilePyramid: CoveringTilePyramid, frame: R
   if (!camera || camera.zoom === undefined || !zoom)
     return undefined;
   const source = tilePyramid.getSource();
-  const sourceZoom = mapZoomToSourceZoom(camera.zoom, source.tileSize);
+  const sourceZoom = sourceZoomForCamera(tilePyramid, camera, camera.zoom);
   const minZoom = Math.max(0, source.minzoom ?? 0);
   const maxZoom = Math.min(MAX_TILE_ZOOM, Math.max(minZoom, source.maxzoom ?? 24)
     + ((source.type ?? 'vector') === 'vector'
@@ -366,7 +386,7 @@ export function sourceTileLodForFrame(tilePyramid: CoveringTilePyramid, frame: R
     camera.sourceLodCamera = sourceLodCamera(frame, camera.projection, camera.width, camera.height, camera.focus ?? null);
     camera.sourceLodMeasured = true;
   }
-  const lod = new SourceTileLod(camera.sourceLodCamera, sourceZoom, minZoom, maxZoom, round, reparse);
+  const lod = new SourceTileLod(camera.sourceLodCamera, sourceZoom, minZoom, maxZoom, round, tilePyramid.world, reparse);
   camera.sourceLods.set(tilePyramid, {
     camera,
     source,
@@ -391,13 +411,13 @@ export function planarCoveringForFrame(tilePyramid: CoveringTilePyramid, frame: 
   if (previous?.camera === camera && previous.zoom === zoom && previous.lod === lod)
     return previous.covering;
   const source = tilePyramid.getSource();
-  const sourceZoom = mapZoomToSourceZoom(camera.zoom, source.tileSize);
+  const sourceZoom = sourceZoomForCamera(tilePyramid, camera, camera.zoom);
   const selectedZoom = (source.type === 'raster'
     ? Math.round
     : Math.floor)(sourceZoom);
   const selected = selectedZoom < (source.minzoom ?? 0)
     ? []
-    : planarTileIDs(camera.bounds, Math.min(zoom.zoom, lod.maxZoom)).flatMap((id): OverscaledTileID[] => {
+    : planarTileIDs(camera.bounds, Math.min(zoom.zoom, lod.maxZoom), tilePyramid.world).flatMap((id): OverscaledTileID[] => {
         const selected = lod.select(id);
         return selected
           ? [selected]

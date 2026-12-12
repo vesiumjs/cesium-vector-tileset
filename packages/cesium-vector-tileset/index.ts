@@ -1,5 +1,5 @@
 export { CesiumVectorTileset } from './src/cesium-vector-tileset';
-export type { RenderFrameState } from './src/cesium-vector-tileset';
+export type { CRS, RenderFrameState, TileMatrixSet } from './src/cesium-vector-tileset';
 export type { PatternPrimitiveID as PatternPickObject } from './src/render/pattern/pattern-renderer';
 export type { RasterPrimitivePickObject as RasterPickObject } from './src/render/raster/raster-renderer';
 export type { TilesetPickObject } from './src/render/scene/feature-picking';

@@ -2,6 +2,7 @@ import type { RetainedSurface } from '../../scene/scene-collections';
 import type { TilePublishResult } from '../../scene/tile-publish-queue';
 import { PrimitiveCollection, SceneMode, TextureMagnificationFilter, TextureMinificationFilter } from 'cesium';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { mercatorWorld } from '../../../geo/world-coordinate-helper';
 import { EvaluationParameters } from '../../../style/evaluation-parameters';
 import { RasterStyleLayer } from '../../../style/style-layer/raster-style-layer';
 import { Tile } from '../../../tile/tile';
@@ -62,7 +63,7 @@ function fixture() {
   const image = document.createElement('canvas');
   image.width = 128;
   image.height = 64;
-  const tileID = new OverscaledTileID(12, 0, 12, 2048, 1362);
+  const tileID = new OverscaledTileID(12, 0, 12, 2048, 1362, mercatorWorld);
   return { layer, renderer, image, tileID };
 }
 
@@ -173,7 +174,7 @@ describe('raster resource ownership', () => {
   });
 
   it('excludes only actual child footprints, regardless of PNG alpha, across mixed descendant depths', () => {
-    const parent = new OverscaledTileID(12, 0, 12, 2048, 1362);
+    const parent = new OverscaledTileID(12, 0, 12, 2048, 1362, mercatorWorld);
     const children = parent.children(14);
     const southEastGrandchild = children[3].children(14)[3];
     const coverage = new RasterCoverage();
@@ -543,7 +544,7 @@ describe('raster resource ownership', () => {
     root.add(renderer.collections.get(layer.id)!);
     try {
       destroyRasterResources(renderer.addTile('first', tileID, image, [layer], layer, true));
-      const secondTileID = new OverscaledTileID(12, 0, 12, 2049, 1362);
+      const secondTileID = new OverscaledTileID(12, 0, 12, 2049, 1362, mercatorWorld);
       const shared = renderer.addTile('second', secondTileID, image, [layer], layer, true);
       destroyRasterResources(shared);
       const primitive = shared.added[0];
@@ -606,7 +607,7 @@ describe('raster resource ownership', () => {
     try {
       destroyRasterResources(renderer.addTile('first', tileID, image, [layer], layer, true));
       const initialBytes = bytes();
-      const otherTileID = new OverscaledTileID(12, 0, 12, 2049, 1362);
+      const otherTileID = new OverscaledTileID(12, 0, 12, 2049, 1362, mercatorWorld);
       const published = renderer.addTile('second', otherTileID, image, [layer], layer, true);
       destroyRasterResources(published);
       const primitive = published.added[0];

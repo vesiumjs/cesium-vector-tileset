@@ -3,6 +3,7 @@ import type {
   ImageSourceSpecification,
   VideoSourceSpecification,
 } from '@maplibre/maplibre-gl-style-spec';
+import type { WorldCoordinateHelper } from '../geo/world-coordinate-helper';
 import type { Style } from '../style/style';
 import type { Tile } from '../tile/tile';
 import type { SourceEventType } from '../util/events';
@@ -11,7 +12,6 @@ import type { CanvasSourceSpecification } from './canvas-source';
 import type { Source } from './source';
 
 import { BoundingRectangle, Cartesian2 } from 'cesium';
-import { MercatorCoordinate } from '../geo/mercator-coordinate';
 import { MAX_TILE_ZOOM } from '../geo/world-bounds';
 import { CanonicalTileID } from '../tile/tile-id';
 import { isAbortError } from '../util/abort-error';
@@ -253,16 +253,21 @@ export class ImageSource extends Evented<SourceEventType> implements Source {
   setCoordinates(coordinates: Coordinates): this {
     this.coordinates = coordinates;
 
-    // Calculate which mercator tile is suitable for rendering the video in
-    // and create a buffer with the corner coordinates. These coordinates
-    // may be outside the tile, because raster tiles aren't clipped when rendering.
+    // Calculate which tile of the style's world is suitable for rendering the
+    // video in and create a buffer with the corner coordinates. These
+    // coordinates may be outside the tile, because raster tiles aren't
+    // clipped when rendering. The image is a quad in that world, as in
+    // MapLibre's custom CRS maps.
+    if (!this.style)
+      throw new Error(`Image source "${this.id}" has no style to take its tile world from.`);
+    const world = this.style.world;
 
     // transform the geo coordinates into (zoom 0) tile space coordinates
-    const cornerCoords = coordinates.map(MercatorCoordinate.fromLngLat);
+    const cornerCoords = coordinates.map(([lng, lat]) => world.worldFromLngLat(lng, lat));
 
     // Compute the coordinates of the tile we'll use to hold this image's
     // render data
-    const tileID = this.tileID = getCoordinatesCenterTileID(cornerCoords);
+    const tileID = this.tileID = getCoordinatesCenterTileID(cornerCoords, world);
 
     // Compute tiles overlapping with the image. We need to know for which
     // terrain tiles we have to render the image.
@@ -349,7 +354,7 @@ export class ImageSource extends Evented<SourceEventType> implements Source {
    * @internal
    */
   private _getOverlappingTileRanges(
-    coords: MercatorCoordinate[],
+    coords: Array<{ x: number; y: number }>,
   ): { [zoom: string]: CanonicalTileRange } {
     const bounds = BoundingRectangle.fromPoints(coords.map(point => new Cartesian2(point.x, point.y)));
     const minX = bounds.x;
@@ -397,7 +402,7 @@ function getImageUrl(options: ImageSourceOptions): string | undefined {
  * @returns centerpoint
  * @internal
  */
-function getCoordinatesCenterTileID(coords: MercatorCoordinate[]): CanonicalTileID {
+function getCoordinatesCenterTileID(coords: Array<{ x: number; y: number }>, world: WorldCoordinateHelper): CanonicalTileID {
   const bounds = BoundingRectangle.fromPoints(coords.map(point => new Cartesian2(point.x, point.y)));
 
   const dx = bounds.width;
@@ -410,6 +415,7 @@ function getCoordinatesCenterTileID(coords: MercatorCoordinate[]): CanonicalTile
     zoom,
     Math.floor((2 * bounds.x + bounds.width) / 2 * tilesAtZoom),
     Math.floor((2 * bounds.y + bounds.height) / 2 * tilesAtZoom),
+    world,
   );
 }
 
