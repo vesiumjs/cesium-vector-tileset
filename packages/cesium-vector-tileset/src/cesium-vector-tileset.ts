@@ -1,5 +1,5 @@
 import type { CRS } from './geo/world-coordinate-helper';
-import type { RenderFrameState } from './render/scene/render-frame';
+import type { RenderFrameState, UpdateFrameState } from './render/scene/render-frame';
 import type { CesiumVectorTilesetFromUrlOptions, CesiumVectorTilesetOptions, TilesetStyleSpecification as StyleSpecification } from './tileset-options';
 import type { TilesetFeatureIdentifier, TilesetImage, TilesetImageOptions, TilesetStats } from './tileset-types';
 import { Event, PrimitiveCollection } from 'cesium';
@@ -8,10 +8,10 @@ import { TilesetRenderer } from './render/scene/tileset-renderer';
 import { loadStyle } from './style/load-style';
 
 export type { CRS, TileMatrixSet } from './geo/world-coordinate-helper';
-// RenderFrameState, and the VectorDrapingProvider it references, are exported
+// RenderFrameState, UpdateFrameState and the VectorDrapingProvider they reference are exported
 // only so the declarations of the per-frame hooks below are complete. They
 // describe the Cesium frame state the hooks read; applications never build one.
-export type { RenderFrameState } from './render/scene/render-frame';
+export type { RenderFrameState, UpdateFrameState } from './render/scene/render-frame';
 export type { CesiumVectorTilesetFromUrlOptions, CesiumVectorTilesetOptions } from './tileset-options';
 
 /** A MapLibre style rendered as a Cesium primitive collection. */
@@ -84,6 +84,19 @@ export class CesiumVectorTileset extends PrimitiveCollection {
   /** The current style, as last passed to the constructor or {@link CesiumVectorTileset.setStyle}. */
   get styleSpec(): StyleSpecification {
     return this._renderer.styleSpec;
+  }
+
+  /**
+   * Whether the `attribution` of the drawn sources shows on screen rather than
+   * in Cesium's attribution popup. Sources become Cesium credits while a
+   * visible layer uses them and they have tiles in view.
+   */
+  get showCreditsOnScreen(): boolean {
+    return this._renderer.showCreditsOnScreen;
+  }
+
+  set showCreditsOnScreen(value: boolean) {
+    this._renderer.showCreditsOnScreen = value;
   }
 
   /** Whether the initial style has loaded. */
@@ -181,7 +194,7 @@ export class CesiumVectorTileset extends PrimitiveCollection {
   }
 
   /** Called by Cesium each frame; do not call directly. */
-  update(frameState: RenderFrameState): void {
+  update(frameState: UpdateFrameState): void {
     this._renderer.update(frameState);
   }
 

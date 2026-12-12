@@ -278,4 +278,4 @@ pnpm dev
 
 [MIT](https://github.com/vesiumjs/cesium-vector-tileset/blob/main/LICENSE)。项目改编了 MapLibre GL JS 的代码，使用 Cesium 渲染；发布包附带第三方声明。
 
-地图数据遵循各提供方的许可，请按数据提供方的要求展示版权署名。截图和演示使用的数据来自 [OpenFreeMap](https://openfreemap.org/)、[OpenMapTiles](https://openmaptiles.org/)、© [OpenStreetMap](https://www.openstreetmap.org/copyright) 贡献者和 [MapLibre demo tiles](https://demotiles.maplibre.org/)。
+地图数据遵循各提供方的许可，请按数据提供方的要求展示版权署名。可见图层在当前视野中绘制的数据源，其 `attribution`（来自样式或 TileJSON）会显示为 Cesium 署名（credit）。署名默认显示在画面上；设置 `showCreditsOnScreen: false` 可改为放入 Cesium 的数据署名弹窗。样式未带署名的数据，请自行添加署名。截图和演示使用的数据来自 [OpenFreeMap](https://openfreemap.org/)、[OpenMapTiles](https://openmaptiles.org/)、© [OpenStreetMap](https://www.openstreetmap.org/copyright) 贡献者和 [MapLibre demo tiles](https://demotiles.maplibre.org/)。

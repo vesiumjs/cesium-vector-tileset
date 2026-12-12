@@ -1,4 +1,4 @@
-import type { RenderFrameState } from '../render/scene/render-frame';
+import type { RenderFrameState, UpdateFrameState } from '../render/scene/render-frame';
 import type { SourceRenderSync } from '../render/scene/source-render-sync';
 import type { StyleEvaluation } from '../render/scene/style-evaluation';
 import type { TilePublishQueue } from '../render/scene/tile-publish-queue';
@@ -23,12 +23,15 @@ import { FillStyleLayer } from '../style/style-layer/fill-style-layer';
 import { Tile } from '../tile/tile';
 import { OverscaledTileID } from '../tile/tile-id';
 
-function frame(vectorProvider?: VectorDrapingProvider): RenderFrameState {
+function frame(vectorProvider?: VectorDrapingProvider): UpdateFrameState {
   return {
     mode: SceneMode.SCENE3D,
     frameNumber: 1,
     commandList: [],
     afterRender: [],
+    creditDisplay: {
+      addCreditToNextFrame: () => {},
+    },
     camera: {
       _scene: { vectorProvider },
     } as RenderFrameState['camera'],
@@ -86,11 +89,14 @@ async function uploadedWaterLifecycle(tileID = new OverscaledTileID(13, 0, 13, 4
   const center = Rectangle.center(rectangle);
   const view = cameraFrame({ mode, height: 3000 });
   const { camera } = view;
-  const state: RenderFrameState = {
+  const state: UpdateFrameState = {
     ...view,
     frameNumber: 0,
     commandList: [],
     afterRender: [],
+    creditDisplay: {
+      addCreditToNextFrame: () => {},
+    },
     passes: { render: true, pick: false },
   };
   let renderRequested = true;

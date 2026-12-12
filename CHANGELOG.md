@@ -17,6 +17,7 @@
 - 符号图层的 `filter` 支持 `["pitch"]` 与 `["bearing"]` 表达式，按 MapLibre 的语义随相机求值。
 - 新增 `CesiumVectorTileset.setFeatureState` / `removeFeatureState` / `getFeatureState`，对应 MapLibre `Map` 的同名方法，修改后自动请求重绘、不重新加载瓦片；新增导出类型 `TilesetFeatureIdentifier`。
 - 支持 `fill-rounded-corner-distance`。
+- 数据源的 `attribution`（来自样式或 TileJSON）显示为 Cesium 署名：只列出可见图层正在视野中绘制的数据源，空白署名与被其他署名包含的署名按 MapLibre 的规则去掉，HTML 经 Cesium 净化后显示。署名默认显示在画面上，新增选项与属性 `showCreditsOnScreen` 可改为放入 Cesium 的数据署名弹窗。
 - `*-layer-blend` 取 `"normal"` 以外的值时，按 `"normal"` 绘制并输出警告，样式照常加载。`line-gradient` 仍会使样式加载失败。
 
 ### 修复

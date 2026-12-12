@@ -39,7 +39,8 @@ const CELLS_PER_EDGE = 4;
 const GLOBE_CELLS_PER_EDGE = 128;
 const GLOBE_MIN_CELLS_PER_EDGE = 32;
 
-function cellCountForZoom(z: number, mode?: SceneMode): number {
+function cellCountForZoom(canonical: CanonicalTileID, mode?: SceneMode): number {
+  const z = canonical.z;
   // Keep the direct helper's historical contract when no frame mode is
   // supplied. Runtime renderers pass the current mode and use the globe tile
   // mesh policy from MapLibre.
@@ -48,7 +49,12 @@ function cellCountForZoom(z: number, mode?: SceneMode): number {
       ? 1
       : CELLS_PER_EDGE;
   }
-  if (mode !== SceneMode.SCENE3D && mode !== SceneMode.MORPHING) {
+  // 2D and Columbus View draw on the Web Mercator plane, where a Web Mercator
+  // tile is a rectangle with evenly spaced texture rows: one cell is exact.
+  // Rows of another grid are not linear in Mercator y (an EPSG:4326 row is a
+  // fixed latitude step), so one cell would stretch the image between its
+  // corner rows; those tiles keep the globe mesh.
+  if (mode !== SceneMode.SCENE3D && mode !== SceneMode.MORPHING && canonical.world.descriptor.kind === 'mercator') {
     return 1;
   }
   return Math.max(
@@ -101,7 +107,8 @@ function buildRasterGrid(
   const canonical = 'canonical' in tileID
     ? tileID.canonical
     : tileID;
-  const cells = cellCountForZoom(canonical.z, mode);
+  const cells = cellCountForZoom(canonical, mode);
+  const planar = mode === SceneMode.SCENE2D || mode === SceneMode.COLUMBUS_VIEW;
   const size = cells + 1;
   const corners = tileCoordinates?.length === 4
     && tileCoordinates.every(point => Number.isFinite(point.x) && Number.isFinite(point.y))
@@ -146,11 +153,7 @@ function buildRasterGrid(
         point.y = -32768;
       if (southPole && row === rows)
         point.y = 32767;
-      const cart = tileLocalToCartographic(
-        tileID,
-        point.x,
-        point.y,
-      );
+      const cart = tileLocalToCartographic(tileID, point.x, point.y, planar);
       const p = ellipsoid.cartographicToCartesian(new Cartographic(cart.lng, cart.lat));
       const o = (row * size + col) * 3;
       positions[o] = p.x;

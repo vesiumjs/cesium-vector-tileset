@@ -132,6 +132,7 @@ test('built demo loads minified modules and worker with native FPS, paint and mo
               type: 'vector',
               tiles: [`${productionUrl}${basePath}production-fixture/{z}/{x}/{y}.pbf`],
               maxzoom: 12,
+              attribution: '<a href="https://fixture.test/">Fixture data</a>',
             },
           },
           layers: [
@@ -176,6 +177,8 @@ test('built demo loads minified modules and worker with native FPS, paint and mo
   // Cesium reports N/A when requestRenderMode has no frame to draw.
   await expect(page.locator('.cesium-performanceDisplay-fps')).toHaveText(/(?:\d+|N\/A) FPS/);
   await expect.poll(() => page.locator('.cesium-credit-logoContainer img').evaluate(image => (image as HTMLImageElement).complete && (image as HTMLImageElement).naturalWidth > 0)).toBe(true);
+  // The source attribution is the only credit the demo shows for its data.
+  await expect(page.locator('.cesium-credit-textContainer a[href="https://fixture.test/"]')).toHaveText('Fixture data');
   await page.getByTestId('source-select').selectOption('bright');
   await expectPaint('3d', 'bright', [34, 170, 85]);
   for (const [mode, source, color] of [

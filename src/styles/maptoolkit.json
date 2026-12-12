@@ -11,7 +11,7 @@
     "basemap": {
       "type": "vector",
       "url": "https://tiles.maptoolkit.org/mtk.json",
-      "attribution": "© Maptoolkit · © OpenStreetMap contributors"
+      "attribution": "<a href=\"https://www.maptoolkit.com/copyright/\"><img src=\"https://www.maptoolkit.org/assets/maptoolkit-attribution.png\" alt=\"Maptoolkit\" height=\"24\" style=\"height:24px;width:auto;vertical-align:middle\"></a> © <a href=\"https://www.maptoolkit.com/copyright/\">Maptoolkit</a> © <a href=\"https://www.openstreetmap.org/copyright\">Openstreetmap</a>"
     }
   },
   "layers": [

@@ -55,9 +55,19 @@ export function tileLocalToMercatorFraction(tileID: TileLocation, localX: number
 }
 
 /**
- * Convert a local point in a canonical tile to WGS84 lon/lat in radians.
+ * Stop planar positions this far short of a pole, in degrees. 2D and Columbus
+ * View draw a pole as a whole map edge, but Cesium projects each ECEF vertex
+ * back to a cartographic point, where an exact pole has no longitude: the
+ * top edge of an EPSG:4326 tile would collapse into one point and shear the
+ * tile into a triangle. Web Mercator clamps these rows to its ±85.05° edge.
  */
-export function tileLocalToCartographic(tileID: TileLocation, localX: number, localY: number): { lng: number; lat: number } {
+const PLANAR_POLE_LATITUDE = 89.9999;
+
+/**
+ * Convert a local point in a canonical tile to WGS84 lon/lat in radians.
+ * `planar` positions serve 2D and Columbus View, where a pole is an edge.
+ */
+export function tileLocalToCartographic(tileID: TileLocation, localX: number, localY: number, planar = false): { lng: number; lat: number } {
   const world = 'canonical' in tileID
     ? tileID.canonical.world
     : tileID.world;
@@ -72,6 +82,12 @@ export function tileLocalToCartographic(tileID: TileLocation, localX: number, lo
   }
   const { x, y } = tileLocalToWorld(tileID, localX, localY);
   const { lng, lat } = world.lngLatFromWorld(x, y);
+  if (planar) {
+    return {
+      lng: lng * Math.PI / 180,
+      lat: Math.max(-PLANAR_POLE_LATITUDE, Math.min(PLANAR_POLE_LATITUDE, lat)) * Math.PI / 180,
+    };
+  }
   // EPSG:4326 edge rows reach the poles at every longitude. Give the pole one
   // longitude, as Mercator's caps do: Native's longitude split cannot handle
   // triangles whose coincident pole vertices straddle the antimeridian.
@@ -85,9 +101,9 @@ export function tileLocalToCartographic(tileID: TileLocation, localX: number, lo
 
 /**
  * Convert a local point in a canonical tile to WGS84 ECEF coordinates
- * (meters on the ellipsoid surface).
+ * (meters on the ellipsoid surface). See {@link tileLocalToCartographic} for `planar`.
  */
-export function tileLocalToWgs84Ecef(tileID: TileLocation, localX: number, localY: number): { x: number; y: number; z: number } {
-  const { lng, lat } = tileLocalToCartographic(tileID, localX, localY);
+export function tileLocalToWgs84Ecef(tileID: TileLocation, localX: number, localY: number, planar = false): { x: number; y: number; z: number } {
+  const { lng, lat } = tileLocalToCartographic(tileID, localX, localY, planar);
   return Cartesian3.fromRadians(lng, lat, 0, Ellipsoid.WGS84);
 }
