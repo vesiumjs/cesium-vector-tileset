@@ -92,13 +92,14 @@ function positionsToEcef(
   tileID: TileID,
   start: number,
   count: number,
+  planar: boolean,
 ): Float64Array {
   const positions = new Float64Array(count * 3);
   const int16 = bucket.layoutVertexArray.int16;
   for (let i = 0; i < count; i++) {
     const x = int16[(start + i) * 2];
     const y = int16[(start + i) * 2 + 1];
-    const cartesian = tileLocalToWgs84Ecef(tileID, x, y);
+    const cartesian = tileLocalToWgs84Ecef(tileID, x, y, planar);
     positions[i * 3] = cartesian.x;
     positions[i * 3 + 1] = cartesian.y;
     positions[i * 3 + 2] = cartesian.z;
@@ -217,17 +218,17 @@ function projectFillOutlines(bucket: FillBucket, tileID: TileID): ProjectedGeome
   const canonical = 'canonical' in tileID
     ? tileID.canonical
     : tileID;
-  projected.fillOutlines = projectOutlineTopology(bucket, canonical, surfaceGranularity('fill', canonical.z, SCENE3D));
-  projected.fillPlanarOutlines = projectOutlineTopology(bucket, canonical, 1, false);
+  projected.fillOutlines = projectOutlineTopology(bucket, canonical, surfaceGranularity('fill', canonical.z, SCENE3D), false);
+  projected.fillPlanarOutlines = projectOutlineTopology(bucket, canonical, 1, true);
   return projected.fillOutlines;
 }
 
-function projectOutlineTopology(bucket: FillBucket, tileID: CanonicalTileID, granularity: number, clipX = true): ProjectedGeometryList<readonly FillOutlinePath[]> {
+function projectOutlineTopology(bucket: FillBucket, tileID: CanonicalTileID, granularity: number, planar: boolean): ProjectedGeometryList<readonly FillOutlinePath[]> {
   const polygons = bucket.polygons.map((polygon, polygonIndex) => outlinePointsForPolygon(
     polygonPositions(bucket, polygonIndex),
     polygon.holes,
     granularity,
-    clipX,
+    !planar,
   ));
   let count = 0;
   for (const paths of polygons) {
@@ -242,7 +243,7 @@ function projectOutlineTopology(bucket: FillBucket, tileID: CanonicalTileID, gra
     for (const path of paths) {
       const start = offset;
       for (const [x, y] of path) {
-        const cartesian = tileLocalToWgs84Ecef(tileID, x, y);
+        const cartesian = tileLocalToWgs84Ecef(tileID, x, y, planar);
         positions[offset * 3] = cartesian.x;
         positions[offset * 3 + 1] = cartesian.y;
         positions[offset * 3 + 2] = cartesian.z;
@@ -431,6 +432,7 @@ export function fillBucketPrimitives(
         tileID,
         polygon.vertexOffset,
         vertexLength,
+        pixelMask,
       );
       if (output === 'pattern') {
         tilePositions = Float64Array.from(int16.subarray(
