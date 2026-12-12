@@ -6,10 +6,71 @@ let segmenter: Intl.Segmenter | undefined;
 
 const bidi = bidiFactory();
 
-/** Shared segmentation keeps line breaks and bidi reordering on the same writing units. */
-export function segmentGraphemes(text: string): Intl.Segments {
+/**
+ * UTF-16 code unit ranges, inclusive, whose characters each form a grapheme
+ * cluster of their own next to any other character in these ranges: ASCII
+ * (with LF, but not the CR of a CR LF pair), Latin, Greek, Cyrillic,
+ * punctuation, CJK ideographs, kana and fullwidth forms. They hold no
+ * surrogates, Grapheme_Extend, ZWJ, SpacingMark, Prepend, regional indicators
+ * or Hangul, so no UAX #29 rule joins two of them. The gaps are the combining
+ * marks inside those blocks: U+0300-036F, U+0483-0489, U+302A-302F,
+ * U+3099-309A and U+FF9E-FF9F.
+ */
+const SINGLE_UNIT_GRAPHEME_RANGES: ReadonlyArray<readonly [number, number]> = [
+  [0x000A, 0x000A],
+  [0x0020, 0x007E],
+  [0x00A0, 0x02FF],
+  [0x0370, 0x0377],
+  [0x037A, 0x037F],
+  [0x0384, 0x038A],
+  [0x038C, 0x038C],
+  [0x038E, 0x03A1],
+  [0x03A3, 0x0482],
+  [0x048A, 0x052F],
+  [0x2010, 0x2027],
+  [0x2030, 0x205E],
+  [0x3000, 0x3029],
+  [0x3030, 0x303F],
+  [0x3041, 0x3096],
+  [0x309B, 0x30FF],
+  [0x3400, 0x4DBF],
+  [0x4E00, 0x9FFF],
+  [0xF900, 0xFAFF],
+  [0xFF01, 0xFF9D],
+  [0xFFE0, 0xFFEE],
+];
+
+let singleUnitGraphemes: Uint8Array | undefined;
+
+function hasSingleUnitGraphemes(text: string): boolean {
+  if (!singleUnitGraphemes) {
+    singleUnitGraphemes = new Uint8Array(0x10000);
+    for (const [start, end] of SINGLE_UNIT_GRAPHEME_RANGES)
+      singleUnitGraphemes.fill(1, start, end + 1);
+  }
+  for (let i = 0; i < text.length; i++) {
+    if (singleUnitGraphemes[text.charCodeAt(i)] === 0)
+      return false;
+  }
+  return true;
+}
+
+function* segmentStrings(segments: Intl.Segments): Generator<string> {
+  for (const { segment } of segments)
+    yield segment;
+}
+
+/**
+ * Shared segmentation keeps line breaks and bidi reordering on the same
+ * writing units. Text whose every code unit is its own grapheme, as most
+ * Latin and CJK labels are, skips `Intl.Segmenter`, which costs a tenth of
+ * tile worker time; iterating such a string yields the same units.
+ */
+export function segmentGraphemes(text: string): Iterable<string> {
+  if (hasSingleUnitGraphemes(text))
+    return text;
   segmenter ??= new Intl.Segmenter(undefined, { granularity: 'grapheme' });
-  return segmenter.segment(text);
+  return segmentStrings(segmenter.segment(text));
 }
 
 /**
@@ -59,7 +120,7 @@ interface Cluster {
 function toClusters(text: string, levels: Uint8Array, start: number, end: number): Cluster[] {
   const clusters: Cluster[] = [];
   let index = start;
-  for (const { segment: cluster } of segmentGraphemes(text.slice(start, end))) {
+  for (const cluster of segmentGraphemes(text.slice(start, end))) {
     clusters.push({ index, text: cluster, level: levels[index] });
     index += cluster.length;
   }
