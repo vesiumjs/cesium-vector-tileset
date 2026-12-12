@@ -94,6 +94,8 @@ function geometry(centers: number[][], line = false): SymbolPrimitiveGeometry {
     instances.push({
       vertexStart,
       vertexCount: glyphs.length * 4,
+      anchor: { longitude: 0, latitude: 0 },
+      heightOffset: 0,
       minX: -5,
       minY: -5,
       maxX: 5,
@@ -130,6 +132,10 @@ function geometry(centers: number[][], line = false): SymbolPrimitiveGeometry {
     dynamics: new Float32Array(count * 3),
     opacities: new Float32Array(count).fill(1),
     opacityDirty: true,
+    heightAnchorGround: true,
+    heights: new Float32Array(count),
+    heightDirty: false,
+    heightReach: 0,
     mapPitch: false,
     sizePerspective: true,
     viewportPerspective: !line,
@@ -1654,7 +1660,7 @@ describe('variable anchor labels', () => {
       renderer.update(view, true, undefined, operation => operation(UNBOUNDED_BUDGET));
       expect(text.opacities.filter(value => value > 0)).toHaveLength(12);
       const owner = merged.primitives[0];
-      const actualFrame = { ...frame, commandList: commands, pixelRatio: 1 };
+      const actualFrame = { ...frame, commandList: commands, pixelRatio: 1, useLogDepth: false, context: { ...frame.context, defaultTexture: {}, uniformState: {} } };
       owner.update(actualFrame);
       expect(commands).toHaveLength(1);
       expect(volume.computeVisibility(commands[0].boundingVolume)).not.toBe(Intersect.OUTSIDE);

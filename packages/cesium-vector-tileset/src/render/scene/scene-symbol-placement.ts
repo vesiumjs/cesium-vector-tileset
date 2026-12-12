@@ -4,6 +4,7 @@ import type { RenderFrameState } from './render-frame';
 import type { SceneCollections } from './scene-collections';
 import type { SceneRenderWake } from './scene-render-wake';
 import type { SceneTileCovering } from './scene-tile-covering';
+import type { TerrainHeights } from './terrain-height';
 import { symbolFrame } from '../symbol/symbol-frame';
 import { sameViewProjection } from '../symbol/symbol-placement';
 
@@ -16,17 +17,20 @@ export class SceneSymbolPlacement {
   private readonly covering: SceneTileCovering;
   private readonly collections: SceneCollections;
   private readonly wake: SceneRenderWake;
+  private readonly terrain: TerrainHeights;
 
   constructor(
     symbol: SymbolTileRenderer,
     covering: SceneTileCovering,
     collections: SceneCollections,
     wake: SceneRenderWake,
+    terrain: TerrainHeights,
   ) {
     this.symbol = symbol;
     this.covering = covering;
     this.collections = collections;
     this.wake = wake;
+    this.terrain = terrain;
   }
 
   release(): void {
@@ -97,7 +101,7 @@ export class SceneSymbolPlacement {
     // Composite symbol sizes interpolate in the vertex shader between the two
     // zoom stops packed per vertex; hand the live style zoom to the renderer.
     this.symbol.cameraZoom = zoom;
-    this.symbol.update(view, viewChanged, frameState.context, operation => stages.run('placement', operation));
+    this.symbol.update(view, viewChanged, frameState.context, operation => stages.run('placement', operation), this.terrain);
     this._lastPlacementFrame = frameState.frameNumber;
     this.wake.continuePlacement();
   }

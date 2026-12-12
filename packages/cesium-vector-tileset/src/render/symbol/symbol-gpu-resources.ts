@@ -5,7 +5,7 @@ import type { TilesetPickObject } from '../../tileset-types';
 import type { SceneTileId } from '../scene/scene-tile-id';
 import type { SymbolPrimitiveGeometry } from './symbol-geometry';
 import type { SymbolTranslation } from './symbol-translation';
-import { BoundingSphere, Cartesian2, ComponentDatatype, Geometry, GeometryAttribute, GeometryAttributes, GeometryInstance, GeometryInstanceAttribute, MaterialAppearance, Primitive, PrimitiveCollection, PrimitiveType, ShowGeometryInstanceAttribute } from 'cesium';
+import { BoundingSphere, Cartesian2, Cartesian4, ComponentDatatype, Geometry, GeometryAttribute, GeometryAttributes, GeometryInstance, GeometryInstanceAttribute, MaterialAppearance, Primitive, PrimitiveCollection, PrimitiveType, ShowGeometryInstanceAttribute } from 'cesium';
 import { evaluateSizeForZoom } from '../../symbol/symbol-size';
 import { MERCATOR_TRANSLATION_SHADER, mercatorTranslationPadding } from '../geometry/mercator-translation';
 import { registerDrawBatch } from '../scene/draw-batch';
@@ -28,10 +28,15 @@ uniform float u_symbol_halo_color_t;
 uniform float u_symbol_opacity_t;
 uniform float u_symbol_halo_width_t;
 uniform float u_symbol_halo_blur_t;
+uniform float u_symbol_terrain_occlusion;
+uniform sampler2D u_symbol_depth_texture;
+// x: globe depth is readable, y: it holds logarithmic depth, zw: 1 / its size.
+uniform vec4 u_symbol_depth;
 in vec3 position3DHigh;
 in vec3 position3DLow;
-in vec2 a_offset;
-in vec2 a_pxoffset;
+// xy: quad corner at text-size 24, zw: icon-text-fit pixel offset. One slot
+// for both leaves room for a_height within the 16 vertex attributes.
+in vec4 a_offset;
 in vec4 a_minfontscale;
 in vec2 a_tex;
 in vec4 a_size;
@@ -41,6 +46,9 @@ in vec4 a_color;
 in vec4 a_halo_color;
 in float a_opacity;
 in vec3 a_dynamic;
+// Metres above the ellipsoid along the anchor normal: terrain below the
+// anchor (symbol-height-anchor: ground) plus symbol-height-offset.
+in float a_height;
 // Per-instance tile fade (see SYMBOL_FADE_ATTRIBUTE): Cesium injects the
 // batch-table lookup for every custom instance attribute, so a whole tile
 // fades without touching vertex buffers, materials, or the shared atlas
@@ -93,6 +101,50 @@ float symbolTanh(float value)
 
 ${MERCATOR_TRANSLATION_SHADER}
 
+// Distance along the view direction to the globe depth (terrain and 3D
+// Tiles) at a window position, or a negative value where this frustum drew
+// no surface. GlobeDepth packs the raw depth buffer value, logarithmic when
+// the scene uses a log depth buffer; OVERLAY commands run without Cesium's
+// LOG_DEPTH variant, so the encoding comes from u_symbol_depth.y.
+float symbolSurfaceDistance(vec2 window)
+{
+    float depth = czm_unpackDepth(texture(u_symbol_depth_texture, window * u_symbol_depth.zw));
+    if (depth <= 0.0 || depth >= 1.0)
+        return -1.0;
+    if (u_symbol_depth.y > 0.5)
+        return exp2(depth * czm_log2FarDepthFromNearPlusOne) - 1.0 + czm_currentFrustum.x;
+    vec2 ndc = (window - czm_viewport.xy) / czm_viewport.zw * 2.0 - 1.0;
+    vec4 eye = czm_inverseProjection * vec4(ndc, depth * 2.0 - 1.0, 1.0);
+    return -eye.z / eye.w;
+}
+
+// MapLibre depthOpacity: 1 in front of the surface, fading to 0 behind it.
+// MapLibre fades over a fixed band of its perspective depth buffer, which
+// widens with the square of the distance. A relative band, from 2% to 6% of
+// the distance behind the surface, keeps a summit seen from below visible:
+// its line of sight grazes the slope just in front of it, which a pixel's
+// depth places a few hundred metres nearer at 15 km.
+float symbolDepthOpacity(vec2 window, float distance)
+{
+    float surface = symbolSurfaceDistance(window);
+    if (surface < 0.0)
+        return 1.0;
+    return 1.0 - clamp((distance - surface * 1.02) / (surface * 0.04), 0.0, 1.0);
+}
+
+// MapLibre calculate_visibility: an anchor partly behind terrain also tests
+// a point 0.01 NDC higher, so a label resting on a ridge stays half visible.
+float symbolTerrainVisibility(vec4 clip, float distance)
+{
+    if (u_symbol_terrain_occlusion < 0.5 || u_symbol_depth.x < 0.5 || !(clip.w > 0.0))
+        return 1.0;
+    vec2 window = (clip.xy / clip.w * 0.5 + 0.5) * czm_viewport.zw + czm_viewport.xy;
+    float visibility = symbolDepthOpacity(window, distance);
+    if (visibility > 0.95)
+        return 1.0;
+    return (visibility + symbolDepthOpacity(window + vec2(0.0, 0.005 * czm_viewport.w), distance)) * 0.5;
+}
+
 // Exact WGS84 displacement of a ground point by east/south Mercator metres.
 // Difference formulas retain small corner offsets beside a 6-million-metre
 // ECEF anchor, and work with scene3DOnly without projected attributes.
@@ -139,7 +191,7 @@ void main()
     bool mapPitch = a_symbol_modes.x == 2.0 || a_symbol_modes.x == 4.0;
     bool translated = any(notEqual(u_symbol_translation, vec2(0.0)));
     vec3 normal = vec3(0.0);
-    if (translated || mapPitch || any(notEqual(a_size_max.yz, vec2(0.0)))) {
+    if (translated || mapPitch || a_height != 0.0 || any(notEqual(a_size_max.yz, vec2(0.0)))) {
         normal = czm_geodeticSurfaceNormal(world, vec3(0.0),
             vec3(2.458172257647332e-14, 2.458172257647332e-14, 2.4747391015697002e-14));
     }
@@ -150,6 +202,11 @@ void main()
             u_symbol_mercator_projection > 0.5, translationWorld);
         translationEC = (czm_modelViewRelativeToEye * vec4(translation, 0.0)).xyz;
     }
+    // Raise along the ellipsoid normal in 3D; planar positions carry height
+    // in their first (z, x, y) component, which Columbus View draws upward.
+    vec3 heightWorld = normal * a_height;
+    if (a_height != 0.0)
+        translationEC += (czm_modelViewRelativeToEye * vec4(mix(vec3(a_height, 0.0, 0.0), heightWorld, czm_morphTime), 0.0)).xyz;
     // Batch bounds can span both sides of the horizon. Test each ECEF anchor
     // against the ellipsoid even when depth testing is disabled for symbols.
     // Use the live camera so an older collision generation cannot show a
@@ -157,7 +214,7 @@ void main()
     if (czm_sceneMode == czm_sceneMode3D)
     {
         vec3 camera = czm_viewerPositionWC * czm_ellipsoidInverseRadii;
-        vec3 anchor = (world + translationWorld) * czm_ellipsoidInverseRadii;
+        vec3 anchor = (world + translationWorld + heightWorld) * czm_ellipsoidInverseRadii;
         vec3 toAnchor = anchor - camera;
         float limbSquared = dot(camera, camera) - 1.0;
         float towardCamera = -dot(toAnchor, camera);
@@ -210,7 +267,8 @@ void main()
     // scales it per instance, so a leaving tile's symbols ramp out together
     // while hidden ones stay culled (MapLibre's symbol hold semantics).
     float effectiveOpacity = a_opacity * czm_batchTable_fade(batchId)
-        * u_symbol_opacity * mix(a_size.y, a_size.z, u_symbol_opacity_t);
+        * u_symbol_opacity * mix(a_size.y, a_size.z, u_symbol_opacity_t)
+        * symbolTerrainVisibility(clip, -positionEC.z);
     // Failed live line projection uses a reserved angle independently of the
     // last complete collision layout, so a glyph cannot detach from its road.
     if (effectiveOpacity < 0.1 || a_dynamic.z == ${INVALID_LINE_ANGLE.toFixed(1)})
@@ -231,7 +289,7 @@ void main()
     // contribute a_pixeloffset and a per-vertex minimum scale the same way
     // symbol_icon.vertex does (max per component).
     vec2 effectiveScale = max(a_minfontscale.xy, vec2(fontScale));
-    vec2 combined = a_offset * effectiveScale + a_pxoffset;
+    vec2 combined = a_offset.xy * effectiveScale + a_offset.zw;
     combined.y = -combined.y;
     vec2 offsetPx = combined * czm_pixelRatio;
     // The dynamic channel places each line glyph on its projected path each
@@ -400,7 +458,8 @@ function batchIsValid(geometry: SymbolPrimitiveGeometry): boolean {
     && geometry.tex.length === n * 2
     && geometry.sizes.length === n
     && geometry.dynamics.length === n * 3
-    && geometry.opacities.length === n;
+    && geometry.opacities.length === n
+    && geometry.heights.length === n;
 }
 
 export function symbolGeometry(geometry: SymbolPrimitiveGeometry, indices: Uint32Array): Geometry | undefined {
@@ -416,6 +475,13 @@ export function symbolGeometry(geometry: SymbolPrimitiveGeometry, indices: Uint3
   }
   // Native adds four position attributes and batchId. Paint scalar endpoints
   // use free size/zoom lanes, retaining the existing 16 attribute slots.
+  const offsets = new Float32Array(geometry.positions.length / 3 * 4);
+  for (let index = 0; index < geometry.positions.length / 3; index++) {
+    offsets[index * 4] = geometry.offsets[index * 2];
+    offsets[index * 4 + 1] = geometry.offsets[index * 2 + 1];
+    offsets[index * 4 + 2] = geometry.pxoffsets[index * 2];
+    offsets[index * 4 + 3] = geometry.pxoffsets[index * 2 + 1];
+  }
   const symbolModes = new Float32Array(geometry.positions.length / 3 * 2);
   const sizes = new Float32Array(geometry.sizes.length * 4);
   for (let index = 0; index < geometry.positions.length / 3; index++) {
@@ -464,13 +530,8 @@ export function symbolGeometry(geometry: SymbolPrimitiveGeometry, indices: Uint3
       }),
       a_offset: new GeometryAttribute({
         componentDatatype: ComponentDatatype.FLOAT,
-        componentsPerAttribute: 2,
-        values: geometry.offsets,
-      }),
-      a_pxoffset: new GeometryAttribute({
-        componentDatatype: ComponentDatatype.FLOAT,
-        componentsPerAttribute: 2,
-        values: geometry.pxoffsets,
+        componentsPerAttribute: 4,
+        values: offsets,
       }),
       a_minfontscale: new GeometryAttribute({
         componentDatatype: ComponentDatatype.FLOAT,
@@ -516,6 +577,11 @@ export function symbolGeometry(geometry: SymbolPrimitiveGeometry, indices: Uint3
         componentDatatype: ComponentDatatype.FLOAT,
         componentsPerAttribute: 3,
         values: geometry.dynamics,
+      }),
+      a_height: new GeometryAttribute({
+        componentDatatype: ComponentDatatype.FLOAT,
+        componentsPerAttribute: 1,
+        values: geometry.heights,
       }),
     },
     indices,
@@ -607,10 +673,16 @@ export interface MergedSymbolCollections {
 interface SymbolFrame {
   commandList: Array<{ owner?: object; primitiveType: number; uniformMap?: Record<string, () => unknown>; boundingVolume: BoundingSphere }>;
   camera: Pick<Camera, 'positionWC' | 'directionWC' | 'frustum'>;
-  context: { drawingBufferWidth: number; drawingBufferHeight: number };
+  context: {
+    drawingBufferWidth: number;
+    drawingBufferHeight: number;
+    defaultTexture: object;
+    uniformState: { globeDepthTexture?: { width: number; height: number } };
+  };
   pixelRatio: number;
   mode: SceneMode;
   mapProjection: MapProjection;
+  useLogDepth: boolean;
 }
 
 interface SymbolVertexBuffer {
@@ -649,7 +721,14 @@ export class SymbolGpuResources extends RuntimePrimitive {
   // resource's binder interval, so decorate its Native map once per map build.
   private readonly _paintUniformMaps = new WeakMap<object, Record<string, () => unknown>>();
 
-  private readonly _paintUniforms: Record<string, () => number | Cartesian2>;
+  private readonly _paintUniforms: Record<string, () => number | Cartesian2 | Cartesian4 | object>;
+
+  /** The context of the latest update; its uniform state names the live globe depth copy. */
+  private _frameContext?: SymbolFrame['context'];
+
+  private _logDepth = false;
+
+  private readonly _depth = new Cartesian4();
 
   private readonly _sizeData: SizeData;
 
@@ -686,6 +765,21 @@ export class SymbolGpuResources extends RuntimePrimitive {
       u_symbol_size_kind: () => this._sizeData.kind === 'constant' || this._sizeData.kind === 'camera'
         ? 0
         : 1,
+      // Read when the command executes: Cesium replaces the globe depth copy
+      // per frustum, and leaves it undefined in passes that draw no globe.
+      u_symbol_depth_texture: () => this._frameContext!.uniformState.globeDepthTexture ?? this._frameContext!.defaultTexture,
+      u_symbol_depth: () => {
+        const texture = this._frameContext!.uniformState.globeDepthTexture;
+        this._depth.x = texture ? 1 : 0;
+        this._depth.y = this._logDepth ? 1 : 0;
+        this._depth.z = texture
+          ? 1 / texture.width
+          : 0;
+        this._depth.w = texture
+          ? 1 / texture.height
+          : 0;
+        return this._depth;
+      },
     };
     for (const [index, property] of [
       'color',
@@ -732,6 +826,15 @@ export class SymbolGpuResources extends RuntimePrimitive {
     if (uploaded)
       this._syncVisibility(half);
     opacity.geometry.opacityDirty = !uploaded;
+  }
+
+  /** Terrain refinement and exaggeration rewrite heights in place, never the mesh. */
+  syncHeight(half: SymbolHalf): void {
+    const target = half.opacity?.target;
+    const geometry = half.opacity?.geometry;
+    if (!geometry?.heightDirty || target?.primitive !== this)
+      return;
+    geometry.heightDirty = !this._upload('a_height', geometry.heights, target.vertexStart, 1);
   }
 
   /** Stream the generation's current camera-space glyph positions and angles. */
@@ -790,7 +893,7 @@ export class SymbolGpuResources extends RuntimePrimitive {
     this._halfVisibility.set(half, visible);
   }
 
-  private _upload(name: 'a_opacity' | 'a_dynamic' | 'a_color' | 'a_halo_color' | 'a_minfontscale' | 'a_size' | 'a_symbol_modes', values: Float32Array, vertexStart: number, components: number): boolean {
+  private _upload(name: 'a_opacity' | 'a_height' | 'a_dynamic' | 'a_color' | 'a_halo_color' | 'a_minfontscale' | 'a_size' | 'a_symbol_modes', values: Float32Array, vertexStart: number, components: number): boolean {
     if (!this.canUpload)
       return false;
     if (this._va.length !== 1)
@@ -818,7 +921,7 @@ export class SymbolGpuResources extends RuntimePrimitive {
       throw new TypeError('Symbol GPU update requires a Native frame state');
     // Invisible owners must finish their first upload and afterRender ready.
     if (this.ready && this._visibleHalves === 0 && !this._batchTable?._batchValuesDirty
-      && !this._halves.some(half => half.opacity?.geometry.opacityDirty || half.dynamic?.dirty || half.paint?.dirty)) {
+      && !this._halves.some(half => half.opacity?.geometry.opacityDirty || half.opacity?.geometry.heightDirty || half.dynamic?.dirty || half.paint?.dirty)) {
       return;
     }
     const zoom = this.appearance.material.uniforms.u_camera_zoom as number;
@@ -826,6 +929,8 @@ export class SymbolGpuResources extends RuntimePrimitive {
       this._evaluatedSize = evaluateSizeForZoom(this._sizeData, zoom);
       this._sizeZoom = zoom;
     }
+    this._frameContext = frameState.context;
+    this._logDepth = frameState.useLogDepth;
     const first = frameState.commandList.length;
     super.update(frameState);
     for (let index = first; index < frameState.commandList.length; index++) {
@@ -906,7 +1011,11 @@ export class SymbolGpuResources extends RuntimePrimitive {
             : (reach + variableReach + lineOffset * (bounds.viewportPerspective ? viewportRatio : 1)) * pixelSize;
           padding = Math.max(padding, metres);
         }
-        padded.radius += padding + translationPadding;
+        let heightReach = 0;
+        for (const half of this._halves)
+          heightReach = Math.max(heightReach, half.opacity?.geometry.heightReach ?? 0);
+        // Heights raise anchors along their normals after the sphere was built.
+        padded.radius += padding + translationPadding + heightReach;
         command.boundingVolume = padded;
         const original = command.uniformMap!;
         let uniforms = this._paintUniformMaps.get(original);
@@ -928,6 +1037,7 @@ export class SymbolGpuResources extends RuntimePrimitive {
       if (half.opacity?.target?.primitive === this) {
         half.opacity.target = undefined;
         half.opacity.geometry.opacityDirty = false;
+        half.opacity.geometry.heightDirty = false;
       }
       if (half.dynamic?.target?.primitive === this) {
         half.dynamic.target = undefined;
