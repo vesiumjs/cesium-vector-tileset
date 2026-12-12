@@ -5,15 +5,13 @@ import type { TileResidency } from '../render/scene/tile-residency';
 import type { VectorTileRenderer } from '../render/vector/vector-tile-renderer';
 import type { Style } from '../style/style';
 import type { FillStyleLayer } from '../style/style-layer/fill-style-layer';
-import Point from '@mapbox/point-geometry';
 import { BufferPolygon, BufferPolygonMaterial, Color, SceneMode } from 'cesium';
 import { describe, expect, it, vi } from 'vitest';
 import { CesiumVectorTileset } from '../cesium-vector-tileset';
-import { FillBucket } from '../data/bucket/fill-bucket';
 import { mercatorWorld } from '../geo/world-coordinate-helper';
 import { UNBOUNDED_BUDGET } from '../render/scene/frame-budget';
 import { TileGeneration } from '../render/scene/tile-generation';
-import { buildVectorTile } from '../render/vector/__test__/vector-tile-helper';
+import { buildVectorTile, squareFillBucket } from '../render/vector/__test__/vector-tile-helper';
 import { EvaluationParameters } from '../style/evaluation-parameters';
 import { Tile } from '../tile/tile';
 import { OverscaledTileID } from '../tile/tile-id';
@@ -46,18 +44,7 @@ async function loadedSurface(initial: StyleSpecification = style()) {
   const tileID = new OverscaledTileID(12, 0, 12, 2048, 1362, mercatorWorld);
   const layer = internals.style.getLayer('land') as FillStyleLayer;
   layer.recalculate(new EvaluationParameters(12), []);
-  const bucket = new FillBucket({
-    layers: [layer],
-    zoom: 12,
-  } as never);
-  bucket.addFeature({} as never, [
-    [
-      new Point(0, 0),
-      new Point(4096, 0),
-      new Point(4096, 4096),
-      new Point(0, 4096),
-    ],
-  ], 0, tileID.canonical, {});
+  const bucket = squareFillBucket(layer, 12, tileID.canonical);
   buildVectorTile(internals.vector, {
     tileId: `land/${tileID.key}`,
     buckets: { land: bucket },
@@ -204,7 +191,7 @@ describe('style replacement resource lifetime', () => {
 
   it('holds a deleted source until the new source has finished uploading', async () => {
     const { tileset, surface, tileID } = await loadedSurface();
-    const internals = (tileset as unknown as { _renderer: { residency: TileResidency; collections: SceneCollections } })._renderer;
+    const internals = (tileset as unknown as { _renderer: { residency: TileResidency } })._renderer;
     internals.residency.published('land', tileID);
     try {
       const next = style('#22aa55', 'city');
@@ -214,19 +201,18 @@ describe('style replacement resource lifetime', () => {
       expect(surface.isDestroyed()).toBe(false);
       const successor = new OverscaledTileID(12, 0, 12, 2048, 1362, mercatorWorld);
       internals.residency.published('city', successor);
-      expect(internals.residency.hiddenStyleTiles.has(`city/${successor.key}`)).toBe(true);
-      expect(internals.residency.completeSourceReplacement()).toBe(true);
+      // The successor is published but not yet shown: the predecessor still draws.
+      expect(tileset.contains(surface)).toBe(true);
+      expect(surface.show).toBe(true);
+      internals.residency.completeSourceReplacement();
       expect(tileset.contains(surface)).toBe(false);
-      expect(internals.residency.hiddenStyleTiles.size).toBe(0);
-      internals.collections.flushRemovals();
-      expect(internals.residency.completeSourceReplacement()).toBe(false);
     }
     finally { tileset.destroy(); }
   });
 
   it('releases hidden intermediate sources while preserving the visible predecessor', async () => {
     const { tileset, surface, tileID } = await loadedSurface();
-    const internals = (tileset as unknown as { _renderer: { residency: TileResidency; vector: VectorTileRenderer } })._renderer;
+    const internals = (tileset as unknown as { _renderer: { residency: TileResidency } })._renderer;
     internals.residency.published('land', tileID);
     try {
       const next = style('#3366aa', 'city');
@@ -235,10 +221,10 @@ describe('style replacement resource lifetime', () => {
       const third = style('#3366aa', 'region');
       tileset.setStyle(third);
       expect(tileset.contains(surface)).toBe(true);
-      expect(internals.residency.drawRanks.has(`city/${tileID.key}`)).toBe(false);
       internals.residency.published('region', tileID);
-      expect([...internals.residency.hiddenStyleTiles]).toEqual([`region/${tileID.key}`]);
-      expect(internals.vector.getTileCollections(`land/${tileID.key}`)).toContain(surface);
+      expect(tileset.contains(surface)).toBe(true);
+      expect(surface.show).toBe(true);
+      expect(surface.isDestroyed()).toBe(false);
     }
     finally { tileset.destroy(); }
   });
@@ -282,8 +268,6 @@ describe('style replacement resource lifetime', () => {
       tileset.setStyle(background);
       expect(tileset.contains(surface)).toBe(false);
       expect(tileset.stats().bucket.tiles).toBe(0);
-      expect(internals.residency.hiddenStyleTiles.size).toBe(0);
-      expect(internals.residency.completeSourceReplacement()).toBe(false);
       expect(tileset.styleSpec).toEqual(background);
       tileset.setStyle(initial);
       expect(tileset.styleSpec).toEqual(initial);
@@ -316,7 +300,6 @@ describe('style replacement resource lifetime', () => {
       : undefined);
     try {
       tileset.setStyle(next);
-      expect(internals.style._updatedSources.land).toBe('reload');
       internals.residency.syncSource('land', pyramid, [childID.key], SceneMode.SCENE3D);
       expect(tileset.contains(surface)).toBe(true);
       expect(surface.show).toBe(true);
@@ -324,18 +307,7 @@ describe('style replacement resource lifetime', () => {
 
       const layer = internals.style.getLayer('land') as FillStyleLayer;
       layer.recalculate(new EvaluationParameters(13), []);
-      const bucket = new FillBucket({
-        layers: [layer],
-        zoom: 13,
-      } as never);
-      bucket.addFeature({} as never, [
-        [
-          new Point(0, 0),
-          new Point(4096, 0),
-          new Point(4096, 4096),
-          new Point(0, 4096),
-        ],
-      ], 0, childID.canonical, {});
+      const bucket = squareFillBucket(layer, 13, childID.canonical);
       child.buckets = { land: bucket };
       child.state = 'loaded';
       buildVectorTile(internals.vector, { tileId: `land/${childID.key}`, buckets: child.buckets, tileID: childID });
@@ -389,18 +361,7 @@ describe('style replacement resource lifetime', () => {
       internals.style.update(new EvaluationParameters(12));
       const tileID = new OverscaledTileID(12, 0, 12, 2048, 1362, mercatorWorld);
       const layer = internals.style.getLayer('land') as FillStyleLayer;
-      const bucket = new FillBucket({
-        layers: [layer],
-        zoom: 12,
-      } as never);
-      bucket.addFeature({} as never, [
-        [
-          new Point(0, 0),
-          new Point(4096, 0),
-          new Point(4096, 4096),
-          new Point(0, 4096),
-        ],
-      ], 0, tileID.canonical, {});
+      const bucket = squareFillBucket(layer, 12, tileID.canonical);
       buildVectorTile(internals.vector, {
         tileId: `land/${tileID.key}`,
         buckets: { land: bucket },

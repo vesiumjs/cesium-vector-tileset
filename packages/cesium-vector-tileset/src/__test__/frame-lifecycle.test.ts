@@ -6,12 +6,10 @@ import type { TileResidency } from '../render/scene/tile-residency';
 import type { SymbolTileRenderer } from '../render/symbol/symbol-renderer';
 import type { VectorDrapingProvider, VectorTileRenderer } from '../render/vector/vector-tile-renderer';
 import type { Style } from '../style/style';
-import Point from '@mapbox/point-geometry';
 import * as Cesium from 'cesium';
 import { BufferPolygonCollection, Cartesian3, Event, HeightReference, Matrix4, PrimitiveCollection, Rectangle, SceneMode, WebMercatorTilingScheme } from 'cesium';
 import { describe, expect, it, vi } from 'vitest';
 import { CesiumVectorTileset } from '../cesium-vector-tileset';
-import { FillBucket } from '../data/bucket/fill-bucket';
 import { mercatorWorld } from '../geo/world-coordinate-helper';
 import { cameraFrame } from '../render/scene/__test__/camera-helper';
 import { drawBatchForOwner, registerDrawLayers } from '../render/scene/draw-batch';
@@ -19,7 +17,7 @@ import { UNBOUNDED_BUDGET } from '../render/scene/frame-budget';
 import { sourceTileLodForFrame, zoomForFrame } from '../render/scene/render-frame';
 import { SceneCollections } from '../render/scene/scene-collections';
 import { TileGeneration } from '../render/scene/tile-generation';
-import { buildVectorTile } from '../render/vector/__test__/vector-tile-helper';
+import { buildVectorTile, squareFillBucket } from '../render/vector/__test__/vector-tile-helper';
 import { EvaluationParameters } from '../style/evaluation-parameters';
 import { FillStyleLayer } from '../style/style-layer/fill-style-layer';
 import { Tile } from '../tile/tile';
@@ -129,18 +127,7 @@ async function uploadedWaterLifecycle(tileID = new OverscaledTileID(13, 0, 13, 4
   internals.evaluation.evaluate(styleZoom);
   const layer = internals.style.getLayer('water') as FillStyleLayer;
   layer.recalculate(new EvaluationParameters(styleZoom), []);
-  const bucket = new FillBucket({
-    layers: [layer],
-    zoom: z,
-  } as never);
-  bucket.addFeature({} as never, [
-    [
-      new Point(0, 0),
-      new Point(4096, 0),
-      new Point(4096, 4096),
-      new Point(0, 4096),
-    ],
-  ], 0, tileID.canonical, {});
+  const bucket = squareFillBucket(layer, z, tileID.canonical);
   const data = new Tile(tileID, 512);
   data.state = 'loaded';
   data.uses = 1;
@@ -762,18 +749,7 @@ describe('primitive frame lifecycle', () => {
         paint: { 'fill-antialias': false },
       }, {});
       layer.recalculate(new EvaluationParameters(0), []);
-      const bucket = new FillBucket({
-        layers: [layer],
-        zoom: 0,
-      } as never);
-      bucket.addFeature({} as never, [
-        [
-          new Point(0, 0),
-          new Point(4096, 0),
-          new Point(4096, 4096),
-          new Point(0, 4096),
-        ],
-      ], 0, tileID.canonical, {});
+      const bucket = squareFillBucket(layer, 0, tileID.canonical);
       buildVectorTile(renderer, {
         tileId: `land/${tileID.key}`,
         buckets: { land: bucket },

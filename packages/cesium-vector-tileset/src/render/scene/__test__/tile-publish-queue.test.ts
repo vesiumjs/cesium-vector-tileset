@@ -1,10 +1,8 @@
 import type { LayerSpecification } from '@maplibre/maplibre-gl-style-spec';
 import type { GeometryInstance } from 'cesium';
 import type { FeatureCollection } from 'geojson';
-import type { WorkerTileParameters, WorkerTileWithData } from '../../../source/worker-source';
 import type { Style } from '../../../style/style';
 import type { StyleLayer } from '../../../style/style-layer';
-import type { WorkerMessageSender } from '../../../worker/worker-channel';
 import type { GeometryPrepareBatchRequest } from '../../geometry/geometry-preparation';
 import type { SymbolPrimitiveGeometry } from '../../symbol/symbol-geometry';
 import type { SymbolBuildState, SymbolTileInput } from '../../symbol/symbol-renderer';
@@ -12,29 +10,27 @@ import type { VectorPaintFrame } from '../../vector/vector-paint-updater';
 import type { VectorTileBuildState } from '../../vector/vector-tile-builder';
 import type { Budget } from '../frame-budget';
 import type { TilePublishOptions, TilePublishResult } from '../tile-publish-queue';
-import Point from '@mapbox/point-geometry';
 import * as Cesium from 'cesium';
 import { buildModuleUrl, Color, GeographicProjection, Primitive, PrimitiveCollection, SceneMode, TaskProcessor } from 'cesium';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { FillExtrusionBucket, LineBucket } from '../../../data/bucket-runtime';
-import { FillBucket } from '../../../data/bucket/fill-bucket';
 import { SymbolBucket } from '../../../data/bucket/symbol-bucket';
 import { FeatureIndex } from '../../../data/feature-index';
 import { mercatorWorld } from '../../../geo/world-coordinate-helper';
-import { GeoJSONWorkerSource } from '../../../source/geojson-worker-source';
+import { parseGeoJSONTile, transferTile } from '../../../source/__test__/worker-tile-helper';
 import { EvaluationParameters } from '../../../style/evaluation-parameters';
 import { StyleLayerIndex } from '../../../style/style-layer-index';
 import { FillStyleLayer } from '../../../style/style-layer/fill-style-layer';
 import { SymbolStyleLayer } from '../../../style/style-layer/symbol-style-layer';
 import { Tile } from '../../../tile/tile';
 import { OverscaledTileID } from '../../../tile/tile-id';
-import { createTileTransferRegistry } from '../../../worker/tile-transfer';
 import { prepareGeometryBatch } from '../../geometry/geometry-preparation';
 import { GeometryPrimitive } from '../../geometry/geometry-primitive';
 import { isPatternStyleLayer } from '../../pattern/pattern-layer';
 import { PatternTileRenderer } from '../../pattern/pattern-renderer';
 import { RasterTileRenderer } from '../../raster/raster-renderer';
 import { beginSymbolBuild, buildSymbolHalves, SymbolTileRenderer } from '../../symbol/symbol-renderer';
+import { squareFillBucket } from '../../vector/__test__/vector-tile-helper';
 import { projectWorkerBuckets } from '../../vector/bucket-geometry';
 import { VectorTileRenderer } from '../../vector/vector-tile-renderer';
 import { UNBOUNDED_BUDGET } from '../frame-budget';
@@ -100,18 +96,7 @@ function fixture(publish?: (result: TilePublishResult) => void) {
       } as never);
     }
     else {
-      const bucket = new FillBucket({
-        layers: [layer as FillStyleLayer],
-        zoom: 0,
-      } as never);
-      bucket.addFeature({} as never, [
-        [
-          new Point(0, 0),
-          new Point(4096, 0),
-          new Point(4096, 4096),
-          new Point(0, 4096),
-        ],
-      ], 0, tileID.canonical, {});
+      const bucket = squareFillBucket(layer as FillStyleLayer, 0, tileID.canonical);
       tile.buckets[layer.id] = bucket;
     }
   }
@@ -361,9 +346,6 @@ async function loadTransferredVectors(state: ReturnType<typeof vectorFixture>, p
     state.layers.set(layer.id, layer);
     state.inputs.layerOrder.set(layer.id, position);
   }
-  const workerSource = new GeoJSONWorkerSource({
-    sendAsync: vi.fn().mockResolvedValue({}),
-  } as unknown as WorkerMessageSender, index, []);
   const data: FeatureCollection = {
     type: 'FeatureCollection',
     features: [
@@ -412,30 +394,9 @@ async function loadTransferredVectors(state: ReturnType<typeof vectorFixture>, p
         : []),
     ],
   };
-  await workerSource.loadData({
-    type: 'geojson',
-    source: 'source',
-    world: mercatorWorld.descriptor,
-    data,
-    geojsonVtOptions: { extent: 8192, tolerance: 0 },
-  });
-  const parameters: WorkerTileParameters = {
-    uid: 'early-lines',
-    type: 'geojson',
-    source: 'source',
-    world: mercatorWorld.descriptor,
-    tileID: state.tile.tileID,
-    zoom: 0,
-    pixelRatio: 1,
-    promoteId: undefined,
-    request: { url: '' },
-    encoding: 'mvt',
-  };
-  const parsed = await workerSource.loadTile(parameters) as WorkerTileWithData;
+  const parsed = await parseGeoJSONTile(index, 'source', data, state.tile.tileID);
   projectWorkerBuckets(parsed.buckets, state.tile.tileID);
-  const transfers: Transferable[] = [];
-  const serialized = createTileTransferRegistry().serialize(parsed, transfers);
-  const restored = createTileTransferRegistry().deserialize(structuredClone(serialized, { transfer: transfers })) as WorkerTileWithData;
+  const restored = transferTile(parsed);
   state.tile.loadVectorData(restored, {
     hasLayer: (id: string) => state.layers.has(id),
     getLayer: (id: string) => state.layers.get(id),
