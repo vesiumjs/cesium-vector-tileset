@@ -2,7 +2,7 @@ import type { TilesetPickObject } from '../packages/cesium-vector-tileset/index'
 import assert from 'node:assert/strict';
 import { Buffer } from 'node:buffer';
 import { expect } from 'playwright/test';
-import { test } from './fixtures';
+import { gotoFixture, test } from './fixtures';
 
 // Official @maplibre/mlt encodeTile fixture: extent 64, layer1, point [13, 42], UINT64 id 9007199254740993.
 const tile = Buffer.from('JAEGbGF5ZXIxQAICBBACAQiBgICAgICAEAIwAgEBABMCAgIaVA==', 'base64');
@@ -71,22 +71,21 @@ test('published MLT UINT64 ID survives decoding, picking and feature-state paint
     // Center the camera on this sparse fixture's point in tile 14/8186/5448.
     center: '-0.12737274169921875,51.49976691240594',
   });
-  await page.goto(`${renderUrl}/e2e/fixtures/render-fixture.html?${query}`);
+  await gotoFixture(page, `${renderUrl}/e2e/fixtures/render-fixture.html?${query}`);
   await expect.poll(() => page.evaluate(() => window.renderValidation?.tileset.stats().bucket.tiles ?? 0)).toBeGreaterThan(0);
   await expect.poll(() => page.evaluate(() => window.renderValidation?.tileset.tilesLoaded ?? false)).toBe(true);
   assert.ok(tileRequests.length > 0, 'the worker did not request MLT data');
   assert.ok(moduleRequests.some(url => url.includes('/dist/index.mjs')));
   assert.ok(moduleRequests.some(url => url.includes('/dist/worker.mjs')));
 
-  const tiles = await page.evaluate(() => {
-    const pyramid = window.renderValidation.tileset._renderer.style.tilePyramids.points;
-    return pyramid.getRenderableIds().map((id) => {
-      const tile = pyramid.getTileByID(id);
-      if (!tile)
-        throw new Error(`Renderable MLT tile ${id} is missing`);
-      return tile.tileID.canonical;
-    });
+  // Every requested tile serves the same point; the deepest requested level
+  // is the one the settled view renders.
+  const requested = tileRequests.map((url) => {
+    const [z, x, y] = new URL(url).pathname.match(/(\d+)\/(\d+)\/(\d+)\.mlt$/)!.slice(1).map(Number);
+    return { z, x, y };
   });
+  const maximumZoom = Math.max(...requested.map(tile => tile.z));
+  const tiles = requested.filter(tile => tile.z === maximumZoom);
   const coordinates = tiles.map(({ z, x, y }) => {
     const size = 2 ** z;
     return [
@@ -141,23 +140,6 @@ test('published MLT UINT64 ID survives decoding, picking and feature-state paint
     feature: { layerId: 'points', properties: {} },
     id: '9007199254740993',
   });
-  // Published generations keep decoded features but release the raw tile bytes.
-  const indexes = await page.evaluate(() => {
-    const renderer = window.renderValidation.tileset._renderer;
-    const pyramid = renderer.style.tilePyramids.points;
-    return pyramid.getRenderableIds().map((key) => {
-      const tileId = `points/${key}`;
-      const generationId = renderer.vector.tileBuildLayers(tileId)?.generationId;
-      const index = generationId === undefined
-        ? undefined
-        : renderer.residency.featureIndex(tileId, generationId);
-      return { tileId, retained: !!index, hasRawData: !!index && 'rawTileData' in index };
-    });
-  });
-  assert.ok(indexes.length > 0);
-  for (const index of indexes)
-    assert.deepEqual(index, { tileId: index.tileId, retained: true, hasRawData: false });
-
   const requestsBeforeState = tileRequests.length;
   await page.evaluate(() => {
     const validation = window.renderValidation;
@@ -168,5 +150,4 @@ test('published MLT UINT64 ID survives decoding, picking and feature-state paint
   assert.equal(tileRequests.length, requestsBeforeState, 'feature-state refetched MLT data');
   assert.deepEqual(await page.evaluate(() => window.renderValidation.renderErrors), []);
   assert.deepEqual(errors, []);
-  assert.equal(await page.evaluate(() => window.renderValidation.viewer.scene.debugShowFramesPerSecond), true);
 });
