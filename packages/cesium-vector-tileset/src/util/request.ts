@@ -17,8 +17,10 @@ export const ResourceType = {
 export type ResourceTypeValue = typeof ResourceType[keyof typeof ResourceType];
 
 /**
- * This function is used to transform a request.
- * It is used just before executing the relevant request.
+ * Rewrites a request before it is sent: called with the URL and resource
+ * type of every style, source, tile, sprite, glyph and image request. Return
+ * the parameters to use, such as a new URL, headers or credentials, or a
+ * promise for them. Returning `undefined` sends the original request.
  */
 export type RequestTransformFunction = (url: string, resourceType?: ResourceTypeValue) => RequestParameters | Promise<RequestParameters> | undefined;
 

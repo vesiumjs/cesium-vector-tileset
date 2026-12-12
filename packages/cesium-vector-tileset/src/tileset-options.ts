@@ -8,8 +8,10 @@ export type TilesetStyleSpecification = Omit<NativeStyleSpecification, 'sources'
   sources: Record<string, AnySourceSpecification>;
 };
 
+/** Style layer types whose features can be picked. */
 export type PickableLayerType = 'fill' | 'line' | 'circle' | 'symbol' | 'fill-extrusion' | 'raster';
 
+/** `true` or `false` for every pickable type, or per-type switches where omitted types stay disabled. */
 export type TilesetPickingOptions = boolean | Partial<Record<PickableLayerType, boolean>>;
 
 export interface CesiumVectorTilesetOptions {
@@ -25,21 +27,23 @@ export interface CesiumVectorTilesetOptions {
   /**
    * Number of zoom levels above a vector source's max zoom for which tiles
    * are re-parsed from the deepest available tile, keeping deep zoom crisp
-   * instead of upscaled (MapLibre default: 4).
+   * instead of upscaled. Defaults to 4.
    */
   zoomLevelsToOverscale?: number;
   /**
    * Font family used to render CJK ideographs locally (client-side SDF)
    * instead of fetching their glyph ranges from the style's glyph server.
-   * MapLibre defaults to 'sans-serif'; pass `false` to force server fonts.
+   * Defaults to `'sans-serif'`; pass `false` to use the glyph server for
+   * every character.
    */
   localIdeographFontFamily?: string | false;
   /**
-   * Drape fill polygons onto terrain / 3D Tiles through the scene's vector
-   * provider (Cesium 1.144+). Defaults to `HeightReference.NONE` (geometry
-   * drawn at ellipsoid heights, as before).
+   * Drapes fill polygons onto terrain or 3D Tiles through the scene's vector
+   * provider when set to `CLAMP_TO_GROUND`, `CLAMP_TO_TERRAIN` or
+   * `CLAMP_TO_3D_TILE`. Draping applies in 3D scene mode only. Defaults to
+   * `HeightReference.NONE`, which draws geometry at ellipsoid height.
    *
-   * Only fill polygons drape: circle points, lines, symbols, extrusions and
+   * Only plain fill polygons drape: circles, lines, symbols, extrusions and
    * patterns keep their ellipsoid heights, because Cesium's vector pipeline
    * only packs polygons and polylines.
    */
