@@ -42,7 +42,7 @@ jobs:
         run: pnpm build:ci
 
       - name: Prepare npm package documentation
-        run: cp README.md LICENSE packages/cesium-vector-tileset/
+        run: cp README.md CHANGELOG.md LICENSE packages/cesium-vector-tileset/
 
       - name: Setup npm with Trusted Publishing support
         run: npm install --global npm@12.2.0

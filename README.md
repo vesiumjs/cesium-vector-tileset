@@ -2,15 +2,13 @@
 
 English | [简体中文](https://github.com/vesiumjs/cesium-vector-tileset/blob/main/README.zh-CN.md)
 
-A vector map for Cesium. Display roads, water, labels, icons and buildings with a MapLibre-style JSON, alongside the other content in your scene.
+Vector maps for Cesium. Draw roads, water, labels, icons and buildings from a MapLibre style, right alongside the rest of your scene, in 3D, 2D or Columbus View.
 
-Use it in 3D, 2D or Columbus View.
+[Live demo](https://vesiumjs.github.io/cesium-vector-tileset/) · [Example styles](https://github.com/vesiumjs/cesium-vector-tileset/tree/main/src/styles) · [GitHub](https://github.com/vesiumjs/cesium-vector-tileset)
 
-[Try the demo](https://vesiumjs.github.io/cesium-vector-tileset/) · [Example styles](https://github.com/vesiumjs/cesium-vector-tileset/tree/main/src/styles) · [GitHub](https://github.com/vesiumjs/cesium-vector-tileset)
+## Examples
 
-## Gallery
-
-Choose a scene, style and view independently. Each image opens one combination in the demo; changing the scene keeps your selected style.
+Each image opens the same scene, style and view in the demo. In the demo you can switch each of them independently.
 
 | Scenes                                                                                                                                                                                                                                       | More scenes                                                                                                                                                                                                                           |
 | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -19,17 +17,19 @@ Choose a scene, style and view independently. Each image opens one combination i
 | [![Amsterdam · Canal district](https://raw.githubusercontent.com/vesiumjs/cesium-vector-tileset/main/docs/images/demo-amsterdam-buildings.jpg)](https://vesiumjs.github.io/cesium-vector-tileset/?preset=amsterdam&source=buildings&mode=3d) | [![Paris · Street network](https://raw.githubusercontent.com/vesiumjs/cesium-vector-tileset/main/docs/images/demo-paris-streets.jpg)](https://vesiumjs.github.io/cesium-vector-tileset/?preset=paris&source=bright&mode=3d)           |
 | [![Shanghai · Riverside](https://raw.githubusercontent.com/vesiumjs/cesium-vector-tileset/main/docs/images/demo-shanghai-river.jpg)](https://vesiumjs.github.io/cesium-vector-tileset/?preset=shanghai&source=liberty&mode=3d)               | [![London · 2D map](https://raw.githubusercontent.com/vesiumjs/cesium-vector-tileset/main/docs/images/demo-london-2d.jpg)](https://vesiumjs.github.io/cesium-vector-tileset/?preset=london&source=positron&mode=2d)                   |
 
-Data: [OpenFreeMap](https://openfreemap.org/), © [OpenStreetMap](https://www.openstreetmap.org/copyright), and [MapLibre demo tiles](https://demotiles.maplibre.org/).
-
 ## Install
 
 ```bash
 pnpm add cesium@^1.146.0 cesium-vector-tileset
 ```
 
-Configure Cesium's static assets as you normally would. For Vite, the demo's [configuration](https://github.com/vesiumjs/cesium-vector-tileset/blob/main/vite.config.ts) uses `unplugin-cesium`. Give your map container a height, for example `<div id="map" style="height: 100vh"></div>`.
+The library needs Cesium 1.146 or later in the 1.x line and is tested with 1.146.0. Use the same Cesium installation for the library and your viewer. Serve Cesium's static assets as usual; with Vite, `unplugin-cesium` does this, as in the demo's [configuration](https://github.com/vesiumjs/cesium-vector-tileset/blob/main/vite.config.ts).
 
-## Add a map
+## Quick start
+
+```html
+<div id="map" style="height: 100vh"></div>
+```
 
 ```ts
 import { Viewer } from 'cesium';
@@ -37,58 +37,117 @@ import { CesiumVectorTileset } from 'cesium-vector-tileset';
 import 'cesium/Build/Cesium/Widgets/widgets.css';
 
 const viewer = new Viewer('map', { baseLayer: false });
-const map = await CesiumVectorTileset.fromUrl(
-  'https://tiles.openfreemap.org/styles/liberty',
-);
+const map = await CesiumVectorTileset.fromUrl('https://tiles.openfreemap.org/styles/liberty');
 viewer.scene.primitives.add(map);
+```
 
+`fromUrl()` loads the style and resolves once the map is ready to add. Tiles then load as the camera moves. The map is an ordinary Cesium primitive: add it to any scene, and the camera stays under your control.
+
+## Styles
+
+Any MapLibre version 8 style works within the [supported features](#supported-features). Load one from a URL with `fromUrl()`, or pass a style object to the constructor and wait for it to load:
+
+```ts
+const map = new CesiumVectorTileset({ style });
+await map.whenReady();
+```
+
+The [example styles](https://github.com/vesiumjs/cesium-vector-tileset/tree/main/src/styles) show complete style definitions. A vector layer's `source-layer` must match a layer name in its tiles. The servers for styles, tiles, sprites and fonts must allow cross-origin requests from your page.
+
+Switch to another style at any time. Sources that did not change keep their loaded tiles:
+
+```ts
+map.setStyle(nextStyle);
+```
+
+## Handling errors
+
+`fromUrl()` and `whenReady()` reject if the style cannot be loaded or initialized. After that, style, source and tile errors arrive on `errorEvent`:
+
+```ts
 map.errorEvent.addEventListener(error => console.error(error));
 ```
 
-Already have a Cesium viewer? Add the map to its `scene.primitives`; the library leaves your camera under your control. `fromUrl()` initializes the style, then the visible tiles load as the camera moves. Catch its rejected promise for initialization errors.
+`setStyle()` reports an invalid style on `errorEvent` and keeps the current one.
 
-Use any compatible version 8 style JSON. For your own data, pass an inline style to `new CesiumVectorTileset({ style })`; [these examples](https://github.com/vesiumjs/cesium-vector-tileset/tree/main/src/styles) show map definitions. A vector layer's `source-layer` must match the layer name in its tile data. Your server needs to allow browser requests for styles, tiles, sprites and fonts.
-
-## Common operations
+## Common tasks
 
 ```ts
 map.show = false; // Hide the map without removing it.
-map.show = true;
-map.setStyle(nextStyle); // Apply a new style JSON object.
-const loading = !map.tilesLoaded;
-const stats = map.stats(); // Tile, rendering and memory counters.
-
-viewer.scene.primitives.remove(map); // Cesium normally destroys removed primitives.
+const loading = !map.tilesLoaded; // True while visible tiles are still loading.
+const stats = map.stats(); // Tile, draw and GPU memory counters.
+map.setGpuMemoryBudgetBytes(512 * 1024 * 1024); // Default: 256 MiB.
 ```
 
-If your primitive collection has `destroyPrimitives: false`, call `map.destroy()` after removal. For authenticated resources, provide `transformRequest` when creating the map. Other options and image methods are documented in the package's TypeScript declarations.
+**Authenticated requests.** `transformRequest` rewrites each style, source, tile, sprite, glyph and image request before it is sent. Return `undefined` to send a request unchanged:
 
-Use `cesium-vector-tileset/min` instead of the default import for the minified build. When copying distributed files, keep the main module and its Worker files together. Use the same Cesium installation for the library and your scene.
+```ts
+const map = await CesiumVectorTileset.fromUrl(styleUrl, {
+  transformRequest: url => url.startsWith('https://tiles.example.com/')
+    ? {
+        url,
+        headers: { Authorization: `Bearer ${token}` }
+      }
+    : undefined,
+});
+```
+
+**Images.** Add icons and patterns that the style refers to by name. Pixels are unpremultiplied RGBA, such as canvas `ImageData`:
+
+```ts
+const { width, height, data } = canvas.getContext('2d')!.getImageData(0, 0, 64, 64);
+map.addImage('marker', { width, height, data }, { pixelRatio: 2 });
+map.updateImage('marker', nextImageData); // Same size as before.
+map.removeImage('marker');
+```
+
+**Removing the map.** `viewer.scene.primitives.remove(map)` destroys the map as well, unless the collection was created with `destroyPrimitives: false`. In that case, call `map.destroy()` yourself.
+
+The TypeScript declarations document every option and method.
 
 ## Picking features
 
-`allowPicking` defaults to `false`. Set it to `true` to enable all pickable layers, or configure individual style layer types; omitted types remain disabled. Set this option when creating the map.
+Picking is off by default. Enable it when you create the map, either for all layers or by style layer type; types you leave out stay off.
 
 ```ts
+import type { TilesetPickObject } from 'cesium-vector-tileset';
+
 const map = await CesiumVectorTileset.fromUrl(styleUrl, {
   allowPicking: { fill: true, line: true, symbol: true },
 });
 viewer.scene.primitives.add(map);
 
-const hit = viewer.scene.pick(windowPosition);
-const feature = hit?.id;
+const feature = viewer.scene.pick(windowPosition)?.id as TilesetPickObject | undefined;
 if (feature?.layerId) {
   console.log(feature.layerId, feature.featureId, feature.properties);
 }
 ```
 
-Use Cesium's `scene.pick` or `scene.drillPick`. Feature metadata is returned in `id` and includes `type`, `layerId`, `source` and `properties`, plus `featureId` and `sourceLayer` when available for vector features. Configurable types are `fill`, `line`, `circle`, `symbol`, `fill-extrusion` and `raster`; fill outlines and patterns follow their style layer's type.
+Use Cesium's own `scene.pick` or `scene.drillPick`; labels and icons are pickable too. The picked object's `id` holds `type`, `layerId`, `source` and `properties`, plus `featureId` and `sourceLayer` when the feature has them. Raster layers return empty `properties`. Pickable types are `fill`, `line`, `circle`, `symbol`, `fill-extrusion` and `raster`. Fill outlines and patterns follow the type of their style layer.
+
+## Draping on terrain and 3D Tiles
+
+In 3D, fill layers can follow terrain or 3D Tiles instead of the ellipsoid surface:
+
+```ts
+import { HeightReference } from 'cesium';
+
+const map = await CesiumVectorTileset.fromUrl(styleUrl, {
+  heightReference: HeightReference.CLAMP_TO_GROUND,
+});
+```
+
+`CLAMP_TO_TERRAIN` and `CLAMP_TO_3D_TILE` are also accepted. Only plain fills drape. Lines, circles, symbols, extrusions and fill patterns stay at ellipsoid height.
 
 ## Tile grids and projections
 
-All sources in one map use the same tile grid, chosen by the style's `projection`. Web Mercator (EPSG:3857) is the default; `mercator`, `globe` and `vertical-perspective` all select it. Style zoom, pixel sizes and expressions keep MapLibre's Web Mercator meaning in every grid; only tile selection and placement change.
+All sources in one map share one tile grid, which the style's `projection` selects. The default is Web Mercator (EPSG:3857), and MapLibre's `mercator`, `globe` and `vertical-perspective` all select it. Only a plain string `projection.type` selects a grid. A projection expression, such as a zoom-based transition, never selects a registered grid: the map logs a warning and uses Web Mercator.
 
-Use the built-in `EPSG:4326` grid for geographic (longitude/latitude) tiles:
+The grid only decides which tiles load and where they go. Style zoom, pixel sizes and expressions keep their Web Mercator meaning in every grid.
+
+### EPSG:4326
+
+Use the built-in `EPSG:4326` grid for longitude/latitude tiles:
 
 ```ts
 const map = new CesiumVectorTileset({
@@ -100,7 +159,7 @@ const map = new CesiumVectorTileset({
         type: 'raster',
         tiles: ['https://example.com/4326/{z}/{x}/{y}.png'],
         tileSize: 256,
-        minzoom: 1
+        minzoom: 1,
       },
     },
     layers: [
@@ -111,9 +170,11 @@ const map = new CesiumVectorTileset({
 await map.whenReady();
 ```
 
-The EPSG:4326 grid follows MapLibre: zoom 0 is one 360° square whose top edge is 90°N, so only its upper half holds data, and the common 2×1 level 0 of plate carrée is zoom 1 here. Set `minzoom: 1` for such services; if the service numbers its 2×1 level as 0, rewrite `z` to `z - 1` in `transformRequest`.
+Zoom 0 of this grid is a single 360° square whose top edge is at 90°N, so only its upper half holds data. This matches MapLibre's tile matrix set `{ origin: [-180, 90], extentAtZoom0: 360 }`. The common 2×1 level 0 of plate carrée services is therefore zoom 1 here: set `minzoom: 1`. If the service numbers that level 0, rewrite `z` to `z - 1` in `transformRequest`.
 
-Register other projected grids once, before creating maps that use them. `projection` converts on the main thread; `definition` is a proj4 string or WKT that the workers use to rebuild the same converter.
+### Other projections
+
+Register any other grid once, before creating maps that use it. The example builds the converter with [proj4](https://www.npmjs.com/package/proj4), which you install yourself (`pnpm add proj4`). The library bundles its own copy for its Workers, but your code needs proj4 to create `projection` on the main thread.
 
 ```ts
 import proj4 from 'proj4';
@@ -123,12 +184,12 @@ const converter = proj4('EPSG:4326', definition);
 
 CesiumVectorTileset.addProjection({
   name: 'EPSG:4547',
-  definition,
+  definition, // proj4 string or WKT; Workers rebuild the converter from it.
   projection: {
     forward: ([lng, lat]) => converter.forward([lng, lat]),
     inverse: ([x, y]) => converter.inverse([x, y]),
   },
-  // Top-left corner and the side length of the square zoom 0 tile, in projected units.
+  // Top-left corner and side length of the square zoom 0 tile, in projected units.
   tileMatrixSet: {
     origin: [-3500000, 8000000],
     extentAtZoom0: 8000000
@@ -139,65 +200,73 @@ const map = new CesiumVectorTileset({
   style: {
     ...style,
     projection: { type: 'EPSG:4547' }
-  }
+  },
 });
 await map.whenReady();
 ```
 
-`CesiumVectorTileset.removeProjection(name)` unregisters a custom grid; the built-in names cannot be added or removed. A style that names an unregistered grid fails to load. To change grids, create a new map; `setStyle` cannot switch an existing map to another grid. Showing Web Mercator and another grid together needs two maps.
+Grid names need a colon, like `EPSG:4547`. `CesiumVectorTileset.removeProjection(name)` unregisters a grid; maps that already use it keep working. Built-in grids cannot be added or removed. A style that names an unregistered grid fails to load.
 
-Notes:
+A map keeps its grid for life: `setStyle()` throws if the new style selects another grid, so create a new map instead. To show Web Mercator and another grid together, use two maps.
 
-- Tile URLs may use `{bbox}`, which expands to the tile bounds in grid units (`minX,minY,maxX,maxY`). For EPSG:4326 the order is longitude, latitude; WMS 1.3.0 expects latitude first for EPSG:4326, so request `CRS:84` instead. `{bbox-epsg-3857}` is only valid in Web Mercator.
-- GeoJSON sources are projected into the grid; segments are straight in the grid plane, as in MapLibre.
-- Custom grids do not wrap across the antimeridian. Data outside the projection's valid area cannot be placed correctly.
-- In 2D and Columbus View, line and outline clipping at curved custom-grid tile edges is approximate on very large tiles.
+Limits:
+
+- Tile URLs may use `{bbox}`, which expands to the tile bounds in grid units as `minX,minY,maxX,maxY`. In EPSG:4326 that is longitude before latitude. WMS 1.3.0 puts latitude first for EPSG:4326, so request `CRS:84` instead. `{bbox-epsg-3857}` works only in Web Mercator.
+- GeoJSON sources are projected into the grid. Segments are straight in the grid plane, as in MapLibre.
+- Custom grids do not wrap across the antimeridian, and data outside the projection's valid area cannot be placed correctly.
+- In 2D and Columbus View, lines and outlines on very large custom-grid tiles are clipped only approximately at curved tile edges.
 
 ## Supported features
 
-The library implements a subset of MapLibre's version 8 style features.
+The library implements a subset of the MapLibre version 8 style specification.
 
-### Data sources
+### Sources
 
-| Source type                | Support         | Details                                                                       |
-| -------------------------- | --------------- | ----------------------------------------------------------------------------- |
-| `vector`                   | Supported       | MVT and MLT vector tiles.                                                     |
-| `geojson`                  | Supported       | Inline GeoJSON or a GeoJSON URL.                                              |
-| `raster`                   | Supported       | Raster image tiles.                                                           |
-| `image`, `video`, `canvas` | Supported       | Georeferenced images, video and canvas content.                               |
-| `raster-dem`               | **Unsupported** | Decode and load elevation data through Cesium's terrain providers; see below. |
+| Source type                | Support         | Notes                                                                                  |
+| -------------------------- | --------------- | -------------------------------------------------------------------------------------- |
+| `vector`                   | Supported       | MVT and MLT vector tiles.                                                              |
+| `geojson`                  | Supported       | Inline GeoJSON or a GeoJSON URL.                                                       |
+| `raster`                   | Supported       | Raster image tiles.                                                                    |
+| `image`, `video`, `canvas` | Supported       | Georeferenced images, video and canvas content.                                        |
+| `raster-dem`               | **Unsupported** | The style fails to load. Load elevation through Cesium; [see below](#terrain-and-dem). |
 
-### Rendering and styles
+### Layers and rendering
 
-| Feature                                | Support     | Details                                                                                                                                                                         |
-| -------------------------------------- | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Scene modes                            | Supported   | 3D globe, 2D and Columbus View.                                                                                                                                                 |
-| Layer types                            | Supported   | `background`, `fill`, `line`, `circle`, `symbol`, `fill-extrusion` and `raster`.                                                                                                |
-| Style expressions and filters          | Supported   | Includes data-driven styling, icons and image patterns.                                                                                                                         |
-| Text                                   | Supported   | Includes bidirectional text; fonts must cover the displayed glyphs.                                                                                                             |
-| Draping                                | Partial     | Ordinary fills can drape onto terrain or 3D Tiles through `heightReference` on compatible Cesium scenes. Other layers, including fill patterns, retain their ellipsoid heights. |
-| Feature picking                        | Supported   | Enable through `allowPicking` and use Cesium's native `scene.pick` / `scene.drillPick`, including labels and icons.                                                             |
-| `heatmap`, `hillshade`, `color-relief` | Unsupported | These layer types are not implemented.                                                                                                                                          |
-| `line-gradient`                        | Unsupported | This line paint property is not implemented.                                                                                                                                    |
-| `*-layer-blend`                        | Ignored     | Values other than `"normal"` draw as `"normal"` and log a warning.                                                                                                              |
+| Feature                                | Support         | Notes                                                                            |
+| -------------------------------------- | --------------- | -------------------------------------------------------------------------------- |
+| Scene modes                            | Supported       | 3D globe, 2D and Columbus View.                                                  |
+| Layer types                            | Supported       | `background`, `fill`, `line`, `circle`, `symbol`, `fill-extrusion` and `raster`. |
+| Expressions and filters                | Supported       | Data-driven styling, icons and image patterns.                                   |
+| Text                                   | Supported       | Includes bidirectional text. Fonts must cover the glyphs you display.            |
+| Draping                                | Partial         | Plain fills in 3D only; [see above](#draping-on-terrain-and-3d-tiles).           |
+| Feature picking                        | Supported       | Through Cesium's `scene.pick` and `scene.drillPick`, including labels and icons. |
+| `heatmap`, `hillshade`, `color-relief` | **Unsupported** | A style with these layer types fails to load.                                    |
+| `line-gradient`                        | **Unsupported** | A style that uses it fails to load.                                              |
+| `*-layer-blend`                        | Ignored         | Values other than `"normal"` draw as `"normal"`, with a console warning.         |
 
-### DEM and terrain
+When a style fails to load, `fromUrl()` and `whenReady()` reject and `errorEvent` reports the reason.
 
-**`raster-dem` is not supported.** Before passing a MapLibre style containing DEM data to this library, remove its `raster-dem` sources, layers that reference those sources, and `terrain` configuration. Configure terrain separately on the Cesium viewer.
+### Terrain and DEM
 
-For raw DEM tiles such as Terrain-RGB or Terrarium, your application must decode the elevation values and provide them through `CustomHeightmapTerrainProvider` or a custom `TerrainProvider`, assigned to `viewer.terrainProvider`. Data already converted to a Cesium terrain format can be loaded with `CesiumTerrainProvider`.
+Remove `raster-dem` sources, the layers that use them and the `terrain` property from a MapLibre style before passing it in, then set up terrain on the Cesium viewer.
 
-The Cesium peer range is `^1.146.0`; rendering integrations are verified with 1.146.0. Display the attribution required by your data provider.
+Cesium loads terrain that is already in a Cesium format through `CesiumTerrainProvider`. For raw DEM tiles such as Terrain-RGB or Terrarium, decode the heights in your application and provide them through `CustomHeightmapTerrainProvider` or your own `TerrainProvider`, assigned to `viewer.terrainProvider`.
 
-## Development and support
+## Bundling
+
+Import `cesium-vector-tileset/min` for the minified build. The library loads its Worker files relative to its main module, so keep them together if you copy the distributed files.
+
+## Development
 
 ```bash
 pnpm install
 pnpm dev
 ```
 
-See [AGENTS.md](https://github.com/vesiumjs/cesium-vector-tileset/blob/main/AGENTS.md) for contribution and validation conventions. Report reproducible problems through [GitHub issues](https://github.com/vesiumjs/cesium-vector-tileset/issues), with the style, view and Cesium version.
+[AGENTS.md](https://github.com/vesiumjs/cesium-vector-tileset/blob/main/AGENTS.md) describes the contribution and validation conventions, and [CHANGELOG.md](https://github.com/vesiumjs/cesium-vector-tileset/blob/main/CHANGELOG.md) lists changes between releases. Report reproducible problems through [GitHub issues](https://github.com/vesiumjs/cesium-vector-tileset/issues), with the style, camera view and Cesium version.
 
-## License
+## License and data
 
-[MIT](https://github.com/vesiumjs/cesium-vector-tileset/blob/main/LICENSE). The project adapts MapLibre GL JS code and uses Cesium for rendering. Distributed builds include third-party notices; map data retains its provider's license.
+[MIT](https://github.com/vesiumjs/cesium-vector-tileset/blob/main/LICENSE). The project adapts code from MapLibre GL JS and renders with Cesium; the distributed build includes the third-party notices.
+
+Map data keeps its provider's license. Show the attribution your data provider requires. The screenshots and the demo use data from [OpenFreeMap](https://openfreemap.org/), [OpenMapTiles](https://openmaptiles.org/), © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors and the [MapLibre demo tiles](https://demotiles.maplibre.org/).

@@ -8,12 +8,19 @@ import { TilesetRenderer } from './render/scene/tileset-renderer';
 import { loadStyle } from './style/load-style';
 
 export type { CRS, TileMatrixSet } from './geo/world-coordinate-helper';
+// RenderFrameState, and the VectorDrapingProvider it references, are exported
+// only so the declarations of the per-frame hooks below are complete. They
+// describe the Cesium frame state the hooks read; applications never build one.
 export type { RenderFrameState } from './render/scene/render-frame';
 export type { CesiumVectorTilesetFromUrlOptions, CesiumVectorTilesetOptions } from './tileset-options';
 
 /** A MapLibre style rendered as a Cesium primitive collection. */
 export class CesiumVectorTileset extends PrimitiveCollection {
-  /** Reports style validation and source loading errors. */
+  /**
+   * Reports errors after construction: style validation, source, tile and sprite
+   * loading, and Worker failures. Initialization errors also reject
+   * {@link CesiumVectorTileset.whenReady}.
+   */
   readonly errorEvent = new Event<(error: Error) => void>();
 
   private readonly _renderer: TilesetRenderer;
@@ -21,7 +28,8 @@ export class CesiumVectorTileset extends PrimitiveCollection {
   /**
    * Registers a planar CRS whose tile grid a style can name in its
    * `projection.type`, for sources cut in that grid. `'EPSG:4326'` is built in.
-   * A style resolves the name when it loads.
+   * Only a plain string `projection.type` selects a registered grid; a style
+   * resolves the name when it loads. Register before creating tilesets that use it.
    * @throws Error if the name has no colon or is taken, or if the tile matrix
    * set or definition is unusable
    */
@@ -38,7 +46,11 @@ export class CesiumVectorTileset extends PrimitiveCollection {
     removeProjection(name);
   }
 
-  /** Loads and initializes a style before returning a scene-ready primitive. */
+  /**
+   * Loads a style from a URL and resolves once it has initialized, ready to
+   * add to `scene.primitives`. Rejects on request or initialization errors,
+   * and with an `AbortError` when `options.signal` aborts first.
+   */
   static async fromUrl(url: string, options?: CesiumVectorTilesetFromUrlOptions): Promise<CesiumVectorTileset> {
     const style = await loadStyle(url, options?.transformRequest, options?.signal);
     options?.signal?.throwIfAborted();
@@ -69,15 +81,20 @@ export class CesiumVectorTileset extends PrimitiveCollection {
     this._renderer = new TilesetRenderer(this, options, this.errorEvent);
   }
 
+  /** The current style, as last passed to the constructor or {@link CesiumVectorTileset.setStyle}. */
   get styleSpec(): StyleSpecification {
     return this._renderer.styleSpec;
   }
 
+  /** Whether the initial style has loaded. */
   get ready(): boolean {
     return this._renderer.ready;
   }
 
-  /** Resolves when the style has loaded. */
+  /**
+   * Resolves when the initial style has loaded, and rejects if it fails to load.
+   * @throws DeveloperError if the tileset was destroyed
+   */
   whenReady(): Promise<void> {
     return this._renderer.whenReady();
   }
@@ -87,20 +104,33 @@ export class CesiumVectorTileset extends PrimitiveCollection {
     return this._renderer.tilesLoaded;
   }
 
-  /** Updates the style while preserving unchanged sources and resident geometry. */
+  /**
+   * Updates the style while preserving unchanged sources and resident geometry.
+   * Validation errors go to {@link CesiumVectorTileset.errorEvent} and leave the
+   * current style in place.
+   * @throws Error if the new style selects a different tile grid through
+   * `projection` (create a new tileset instead), or if the change cannot be
+   * applied in place
+   */
   setStyle(style: StyleSpecification): void {
     this._renderer.setStyle(style);
   }
 
-  /** Adds a named RGBA image for icons or patterns. */
+  /** Adds a named RGBA image for icons or patterns. An existing name is reported on {@link CesiumVectorTileset.errorEvent}. */
   addImage(id: string, image: TilesetImage, options: TilesetImageOptions = {}): void {
     this._renderer.addImage(id, image, options);
   }
 
+  /**
+   * Replaces the pixels of an image added earlier, keeping its stretch and
+   * content metadata. `pixelRatio` and `sdf` keep their previous values when omitted.
+   * @throws Error if no image has this name, or if the new image size differs
+   */
   updateImage(id: string, image: TilesetImage, options: Pick<TilesetImageOptions, 'pixelRatio' | 'sdf'> = {}): void {
     this._renderer.updateImage(id, image, options);
   }
 
+  /** Removes a named image. An unknown name is reported on {@link CesiumVectorTileset.errorEvent}. */
   removeImage(id: string): void {
     this._renderer.removeImage(id);
   }
@@ -115,16 +145,17 @@ export class CesiumVectorTileset extends PrimitiveCollection {
     return this._renderer.stats();
   }
 
-  /** Observes insertion and visibility even when demand rendering skips drawing. */
+  /** Called by Cesium each frame; do not call directly. */
   prePassesUpdate(frameState: RenderFrameState): void {
     this._renderer.prePassesUpdate(frameState);
   }
 
+  /** Called by Cesium each frame; do not call directly. */
   update(frameState: RenderFrameState): void {
     this._renderer.update(frameState);
   }
 
-  /** Advances admitted preparation work after the draw pass. */
+  /** Called by Cesium each frame; do not call directly. */
   postPassesUpdate(frameState: RenderFrameState): void {
     this._renderer.postPassesUpdate(frameState);
   }
