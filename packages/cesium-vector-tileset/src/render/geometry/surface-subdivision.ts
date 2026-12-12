@@ -288,9 +288,9 @@ function subdivideDegenerateTriangle(
 
 /**
  * Cut each source triangle by the same axis-aligned grid used by MapLibre's
- * scanline subdivider. Clipping each triangle to grid cells avoids the
- * unordered vertex reconstruction that was previously used for lines and
- * shares all fill vertices on a grid boundary.
+ * scanline subdivider. Clipping each triangle to grid cells needs no
+ * unordered vertex reconstruction and shares all fill vertices on a grid
+ * boundary.
  */
 export function subdivideTriangles(
   points: TilePoint[],

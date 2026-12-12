@@ -878,7 +878,7 @@ export class TileResidency {
         continue;
       }
       const tile = tilePyramid.getTileByID(tileKey);
-      // Raster texture tiles are published by _syncRasterTiles; only buckets
+      // Raster texture tiles are published by SourceRenderSync; only buckets
       // need the vector hydration pass.
       if (!tile || Object.keys(tile.buckets).length === 0) {
         continue;
@@ -896,7 +896,7 @@ export class TileResidency {
       // and must rebuild instead of hydrating through the vector restore
       // below. Buckets identity gates staleness for symbol (no per-frame
       // revalidation path); pattern revalidates through the begin fast
-      // paths on the next _syncPatternTiles.
+      // paths on the next SourceRenderSync pattern pass.
       let symbolStale = false;
       let restoredOther = false;
       const published = this._tiles.get(tileId);

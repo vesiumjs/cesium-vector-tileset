@@ -148,8 +148,7 @@ export class FillExtrusionBucket extends FillExtrusionBucketRuntime {
     const isPolygon = VectorTileFeature.types[feature.type] === 'Polygon';
     // Surface subdivision is projection-dependent. It belongs to the Cesium
     // renderer, which knows whether the scene is in 2D, Columbus View, or
-    // 3D. Doing a fixed 4x4 split here used to duplicate that work on the
-    // main thread and made 2D tiles unnecessarily large.
+    // 3D. A fixed split here would duplicate that work and enlarge 2D tiles.
     const renderPolygon = polygon;
 
     const segmentReference = {

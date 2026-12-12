@@ -660,8 +660,8 @@ export class VectorTileRenderer {
   }
 
   /**
-   * Rescale the retired pool from the renderable footprint (see
-   * retiredPoolCapacity); shrinking past the new capacity evicts
+   * Rescale the retired pool to the data caches' capacity (see
+   * TileResidency.syncRetiredCapacity); shrinking past the new capacity evicts
    * oldest-first for destruction, grouped by tile for feature-index cleanup.
    */
   setRetiredCapacity(capacity: number): Array<{ tileId: string; collections: VectorCollection[] }> {

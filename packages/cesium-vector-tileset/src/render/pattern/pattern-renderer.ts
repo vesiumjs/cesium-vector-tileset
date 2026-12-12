@@ -597,7 +597,7 @@ export class PatternTileRenderer {
    * Device-pixel scale applied to line widths, refreshed by the tileset before
    * every frame. Cesium's polyline shader multiplies by scene.pixelRatio, so
    * this only compensates for the tileset's devicePixelRatio (see
-   * CesiumVectorTileset._pixelRatioCompensation).
+   * pixelRatioCompensation in frame-preparation.ts).
    */
   pixelRatio = 1;
 
@@ -1801,8 +1801,8 @@ export class PatternTileRenderer {
   }
 
   /**
-   * Rescale the retired pool from the renderable footprint (see
-   * retiredPoolCapacity); shrinking past the new capacity evicts
+   * Rescale the retired pool to the data caches' capacity (see
+   * TileResidency.syncRetiredCapacity); shrinking past the new capacity evicts
    * oldest-first for destruction.
    */
   setRetiredCapacity(capacity: number): PrimitiveTileUpdate {

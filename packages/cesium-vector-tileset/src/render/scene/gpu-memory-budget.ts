@@ -8,9 +8,8 @@
  * Evictability is reported by the tracks, not derived by the tileset: an entry
  * is `pinned` when its tile is live/attached (never an eviction target) and
  * unpinned when it sits in a retired pool. The tracks already know which of
- * their entries are retired, so the tileset no longer builds a protected-key
- * set per frame - that set was a namespaced duplicate of "every live entry"
- * and cost a string build plus a Set clone on every frame.
+ * their entries are retired, so the tileset builds no per-frame protected-key
+ * set.
  *
  * Recency is frame-stamped: pinned entries are touched every frame they are
  * reported, retired entries freeze at their last live frame, so a

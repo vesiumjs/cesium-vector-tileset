@@ -126,8 +126,7 @@ export function beginTileConversion(
   };
   // A worker bucket can be shared by several style-layer ids. Build the
   // reverse index once instead of searching the complete bucket map for every
-  // family. With many shared families the old Object.keys(...).filter(...)
-  // loop turned tile conversion into O(layerCount * familyCount).
+  // family, which would cost O(layerCount * familyCount).
   const bucketLayers = new Map<Bucket, string[]>();
   for (const layerId of Object.keys(buckets)) {
     if (skipLayerIds?.has(layerId)) {

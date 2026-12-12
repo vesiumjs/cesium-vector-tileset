@@ -195,9 +195,8 @@ export function* iterateExtrusionBucketPrimitives(
 
   // Segment indices are local to each segment, while geometry ranges are absolute
   // layout-vertex ranges. Build the ownership table once and classify every
-  // triangle once. The previous implementation repeated the full index scan
-  // for every feature, making a bucket with F features and T triangles cost
-  // O(F*T) before any ECEF conversion was performed.
+  // triangle once, so a bucket with F features and T triangles costs O(F+T)
+  // rather than one index scan per feature.
   const maxVertex = ranges.reduce((max, range) => Math.max(max, range.end), 0);
   const rangeByVertex = new Int32Array(maxVertex);
   rangeByVertex.fill(-1);
