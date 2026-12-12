@@ -1,21 +1,7 @@
 import type { Geometry } from 'cesium';
-import * as Cesium from 'cesium';
+import type { NativeBuffer, NativeVertexArray } from '../../cesium-internals';
 import { ComponentDatatype, IndexDatatype, Geometry as NativeGeometry } from 'cesium';
-
-interface NativeBuffer {
-  readonly sizeInBytes: number;
-  copyFromArrayView: (values: ArrayBufferView, offset: number) => void;
-  isDestroyed: () => boolean;
-  destroy: () => void;
-}
-
-export interface LineVertexArray {
-  readonly numberOfAttributes: number;
-  readonly indexBuffer: NativeBuffer;
-  getAttribute: (index: number) => { vertexBuffer: NativeBuffer };
-  isDestroyed: () => boolean;
-  destroy: () => void;
-}
+import { Buffer, BufferUsage, VertexArray } from '../../cesium-internals';
 
 export interface LineIndexRange {
   index: number;
@@ -23,20 +9,11 @@ export interface LineIndexRange {
   count: number;
 }
 
-const runtime = Cesium as unknown as {
-  Buffer: {
-    createVertexBuffer: (options: object) => NativeBuffer;
-    createIndexBuffer: (options: object) => NativeBuffer;
-  };
-  VertexArray: new (options: object) => LineVertexArray;
-  BufferUsage: { STATIC_DRAW: number };
-};
-
 const uploadBytes = 256 * 1024;
 
 /** One permanent VA per Native geometry; bounded writes never create draw owners. */
 export class LineGeometryUpload {
-  readonly vertexArrays: LineVertexArray[] = [];
+  readonly vertexArrays: NativeVertexArray[] = [];
   readonly counts: number[];
 
   private readonly _buffers: NativeBuffer[] = [];
@@ -55,7 +32,7 @@ export class LineGeometryUpload {
   }
 
   count(vertexArray: unknown): number {
-    const index = this.vertexArrays.indexOf(vertexArray as LineVertexArray);
+    const index = this.vertexArrays.indexOf(vertexArray as NativeVertexArray);
     return index < 0
       ? 0
       : this.counts[index];
@@ -76,7 +53,7 @@ export class LineGeometryUpload {
         if (!ArrayBuffer.isView(values))
           throw new TypeError('prepared line attributes require typed storage');
         const bytes = new Uint8Array(values.buffer, values.byteOffset, values.byteLength);
-        const buffer = runtime.Buffer.createVertexBuffer({ context, sizeInBytes: bytes.byteLength, usage: runtime.BufferUsage.STATIC_DRAW });
+        const buffer = Buffer.createVertexBuffer({ context, sizeInBytes: bytes.byteLength, usage: BufferUsage.STATIC_DRAW });
         this._buffers.push(buffer);
         attributes.push({
           index: locations[name],
@@ -98,14 +75,14 @@ export class LineGeometryUpload {
       const indexDatatype = indexKind === '[object Uint32Array]'
         ? IndexDatatype.UNSIGNED_INT
         : IndexDatatype.UNSIGNED_SHORT;
-      const indexBuffer = runtime.Buffer.createIndexBuffer({
+      const indexBuffer = Buffer.createIndexBuffer({
         context,
         sizeInBytes: indices.byteLength,
         indexDatatype,
-        usage: runtime.BufferUsage.STATIC_DRAW,
+        usage: BufferUsage.STATIC_DRAW,
       });
       this._buffers.push(indexBuffer);
-      this.vertexArrays.push(new runtime.VertexArray({ context, attributes, indexBuffer }));
+      this.vertexArrays.push(new VertexArray({ context, attributes, indexBuffer }));
       const ends = ranges.filter(range => range.index === geometryIndex).map(range => range.offset + range.count);
       if (ends.at(-1) !== indices.length)
         throw new RangeError('line feature ranges must cover every uploaded index');

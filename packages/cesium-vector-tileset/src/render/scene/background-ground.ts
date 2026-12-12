@@ -1,7 +1,7 @@
 import type { StyleImage } from '../../style/style-image';
 import type { RenderFrameState } from './render-frame';
-import * as Cesium from 'cesium';
-import { Cartesian2, Cartesian3, Color, SceneMode, WebMercatorProjection } from 'cesium';
+import { BlendingState, Cartesian2, Cartesian3, Cartographic, Color, DepthFunction, SceneMode, WebMercatorProjection } from 'cesium';
+import { EncodedCartesian3, Pass, RenderState, ShaderSource, Texture } from '../../cesium-internals';
 
 export interface BackgroundPattern {
   from: StyleImage;
@@ -41,20 +41,6 @@ interface BackgroundTexture {
   height: number;
   destroy: () => void;
 }
-
-interface CesiumRuntime {
-  Pass: { OPAQUE: number };
-  RenderState: { fromCache: (options: object) => object };
-  ShaderSource: new (options: { sources: string[]; defines: string[] }) => object;
-  EncodedCartesian3: { fromCartesian: (position: Cartesian3, result: { high: Cartesian3; low: Cartesian3 }) => void };
-  Texture: new (options: { context: BackgroundContext; source: HTMLCanvasElement; preMultiplyAlpha: boolean }) => BackgroundTexture;
-}
-
-const Pass = (Cesium as unknown as CesiumRuntime).Pass;
-const RenderState = (Cesium as unknown as CesiumRuntime).RenderState;
-const ShaderSource = (Cesium as unknown as CesiumRuntime).ShaderSource;
-const EncodedCartesian3 = (Cesium as unknown as CesiumRuntime).EncodedCartesian3;
-const Texture = (Cesium as unknown as CesiumRuntime).Texture;
 
 const MATERIAL_SOURCE = `
 uniform vec4 color;
@@ -307,7 +293,7 @@ export class BackgroundGround {
       this._mercator = projection instanceof WebMercatorProjection;
       this._projectionRadius = ellipsoid.maximumRadius;
       this._worldScale = 512 * 2 ** Math.floor(zoom) / (2 * Math.PI);
-      const cartographic = new Cesium.Cartographic(camera.longitude, camera.latitude, 0);
+      const cartographic = new Cartographic(camera.longitude, camera.latitude, 0);
       const reference = this._planar
         ? projection.project(cartographic)
         : ellipsoid.cartographicToCartesian(cartographic);
@@ -348,9 +334,9 @@ export class BackgroundGround {
         owner: this,
         pass: Pass.OPAQUE,
         renderState: RenderState.fromCache({
-          depthTest: { enabled: true, func: Cesium.DepthFunction.LESS_OR_EQUAL },
+          depthTest: { enabled: true, func: DepthFunction.LESS_OR_EQUAL },
           depthMask: false,
-          blending: Cesium.BlendingState.PRE_MULTIPLIED_ALPHA_BLEND,
+          blending: BlendingState.PRE_MULTIPLIED_ALPHA_BLEND,
         }),
         uniformMap: {
           color: () => this._paint.color,

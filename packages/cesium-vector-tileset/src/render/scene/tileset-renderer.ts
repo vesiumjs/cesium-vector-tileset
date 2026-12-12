@@ -1,5 +1,7 @@
 import type {
   Event,
+
+  PrimitiveCollection,
 } from 'cesium';
 import type { Style } from '../../style/style';
 import type { CesiumVectorTilesetOptions, TilesetStyleSpecification as StyleSpecification } from '../../tileset-options';
@@ -14,9 +16,9 @@ import {
   Cartesian2,
   DeveloperError,
   HeightReference,
-  PrimitiveCollection,
   SceneMode,
 } from 'cesium';
+import { collectionPostPassesUpdate, collectionPrePassesUpdate } from '../../cesium-internals';
 import { Style as StyleClass } from '../../style/style';
 import { isRasterStyleLayer } from '../../style/style-layer/raster-style-layer';
 import { browser } from '../../util/browser';
@@ -44,14 +46,6 @@ import { StyleEvaluation } from './style-evaluation';
 import { TilePublishQueue } from './tile-publish-queue';
 import { TileResidency } from './tile-residency';
 import { viewPriority } from './view-priority';
-
-const prePassesUpdateCollection = (PrimitiveCollection.prototype as unknown as {
-  prePassesUpdate: (state: RenderFrameState) => void;
-}).prePassesUpdate;
-
-const postPassesUpdateCollection = (PrimitiveCollection.prototype as unknown as {
-  postPassesUpdate: (state: RenderFrameState) => void;
-}).postPassesUpdate;
 
 /**
  * Coordinates style evaluation, tile publication and Cesium draw submission.
@@ -599,7 +593,7 @@ export class TilesetRenderer {
     }
     if (idlePreparationsEnabled && frameState.newFrame === false)
       this.preparation.advanceIdle(frameState);
-    Reflect.apply(prePassesUpdateCollection, this.root, [frameState]);
+    collectionPrePassesUpdate.call(this.root, frameState);
   }
 
   private _releaseScene(): void {
@@ -613,7 +607,7 @@ export class TilesetRenderer {
   }
 
   postPassesUpdate(frameState: RenderFrameState): void {
-    Reflect.apply(postPassesUpdateCollection, this.root, [frameState]);
+    collectionPostPassesUpdate.call(this.root, frameState);
     this.preparation.afterPasses(frameState);
   }
 

@@ -29,12 +29,13 @@ import { StyleImages } from '../assets/style-images';
 import { GeoJSONSource } from '../source/geojson-source';
 import { TilePyramid } from '../tile/tile-pyramid';
 import { isAbortError } from '../util/abort-error';
-import { getReferrer } from '../util/ajax';
+import { getReferrer, setRequestAdmission } from '../util/ajax';
 import { browser } from '../util/browser';
 import { ensureError } from '../util/errors';
 import { ErrorEvent, Evented } from '../util/evented';
 import { SourceDataEvent, StyleDataEvent, StyleLoadEvent } from '../util/events';
 import { clone, deepEqual, filterObject } from '../util/objects';
+import { scheduleRequest } from '../util/request-scheduler';
 import { WorkerDispatcher } from '../worker/dispatcher';
 import { MessageType } from '../worker/messages';
 import { getSharedWorkerPool } from '../worker/worker-pool';
@@ -45,6 +46,10 @@ import { renderTransitionFlags, samePaintZoom } from './render-transition';
 import { isRasterStyleLayer } from './style-layer/raster-style-layer';
 import { SPEC_SOURCE_TYPES, validateAndEmit, validateCanvasSource, validateStyle, validateStyleAndEmit } from './validate-style';
 import { ZoomHistory } from './zoom-history';
+
+// Style owns every main-thread network path (sources, sprites, glyphs and
+// worker-forwarded resources); workers never load this module.
+setRequestAdmission(scheduleRequest);
 
 let styleIdCounter = 0;
 

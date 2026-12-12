@@ -2,11 +2,11 @@ import type { Geometry, GeometryAttribute } from 'cesium';
 import type { CanonicalLineInput, LineInput } from './line-input';
 import type { LinePositionRecords, PreparedLinePositionTexture } from './line-position-packing';
 import { BoundingSphere, ComponentDatatype, IndexDatatype, Matrix4 } from 'cesium';
+import { PrimitivePipeline } from '../../cesium-internals';
 import { packExtrusionAttributes } from './extrusion-attributes';
 import { packAttributes, prepareLineInstances } from './geometry-line';
 import { lineInputs } from './line-input';
 import { compileLinePositionTexture } from './line-position-packing';
-import { primitivePipeline } from './primitive-pipeline';
 
 const indexDatatype = IndexDatatype as typeof IndexDatatype & {
   createTypedArray: (vertices: number, indices: number[]) => Uint16Array | Uint32Array;
@@ -59,7 +59,7 @@ export function prepareGeometry(request: GeometryPrepareRequest, transfers: Arra
     || packedInstances.length !== 1 + packedInstances[0] * (Matrix4.packedLength + 3)) {
     throw new RangeError('Unsupported Cesium geometry instance packet');
   }
-  const parameters = primitivePipeline.unpackCombineGeometryParameters(request.parameters);
+  const parameters = PrimitivePipeline.unpackCombineGeometryParameters(request.parameters);
   if (parameters.instances.length !== request.geometries.length)
     throw new RangeError('geometry preparation requires one geometry per instance');
   for (let index = 0; index < parameters.instances.length; index++)
@@ -78,7 +78,7 @@ export function prepareGeometry(request: GeometryPrepareRequest, transfers: Arra
     spheresCV = prepared.spheresCV;
     lineRecords = prepared.records;
   }
-  const combined = primitivePipeline.combineGeometry(parameters);
+  const combined = PrimitivePipeline.combineGeometry(parameters);
   if (combined.geometries?.length) {
     for (const geometry of combined.geometries) {
       prepareTransferStorage(geometry);
@@ -104,7 +104,7 @@ export function prepareGeometry(request: GeometryPrepareRequest, transfers: Arra
     }
   }
   return {
-    combined: primitivePipeline.packCombineGeometryResults(combined, transfers),
+    combined: PrimitivePipeline.packCombineGeometryResults(combined, transfers),
     linePositions,
     lineBoundsCV,
   };

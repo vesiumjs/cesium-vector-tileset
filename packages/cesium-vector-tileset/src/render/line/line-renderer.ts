@@ -17,7 +17,6 @@ import type { DashMaterial } from './dash-material';
 import type { FrozenLineCameraPaint } from './frozen-line-paint';
 import type { LineFamilyLayer } from './line-family';
 import type { LineGeometryOptions } from './line-geometry';
-import * as Cesium from 'cesium';
 import {
   Color as CesiumColor,
   ColorGeometryInstanceAttribute,
@@ -33,6 +32,7 @@ import {
   PrimitiveType,
   ShowGeometryInstanceAttribute,
 } from 'cesium';
+import { ContextLimits } from '../../cesium-internals';
 import { FillBucket, LineBucket } from '../../data/bucket-runtime';
 import { fillCameraPaintOwners } from '../geometry/fill-camera-paint';
 import { FILL_TRANSLATION_SHADER, FillGeometryPrimitive } from '../geometry/fill-geometry-primitive';
@@ -1025,7 +1025,7 @@ function* lineChunks(instances: GeometryInstance[], planar: boolean): Generator<
 
 /** Representation limits, rather than cold work quanta, bound permanent pages. */
 export function* linePages(instances: GeometryInstance[]): Generator<GeometryInstance[]> {
-  const maximumTextureSize = (Cesium as unknown as { ContextLimits: { maximumTextureSize: number } }).ContextLimits.maximumTextureSize;
+  const maximumTextureSize = ContextLimits.maximumTextureSize;
   // Each centerline record occupies twelve uint32 values per track. Planar
   // scenes need both tracks; before a Native context exists, only the FLOAT
   // address limit is known. Do not assume a hardware texture size then.

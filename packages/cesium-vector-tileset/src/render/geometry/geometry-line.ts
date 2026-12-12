@@ -2,12 +2,10 @@ import type { MapProjection } from 'cesium';
 import type { GeometryLayout } from './geometry-preparation';
 import type { CanonicalLineInput, LineInput } from './line-input';
 import type { LinePositionRecords } from './line-position-packing';
-import * as Cesium from 'cesium';
 import { BoundingSphere, Cartesian3, Cartographic, Math as CesiumMath, ComponentDatatype, Geometry, GeometryAttribute, GeometryInstance, Matrix4 } from 'cesium';
+import { EncodedCartesian3 } from '../../cesium-internals';
 import { geometryBoundingSphere } from './geometry-bounds';
 import { lineInputs } from './line-input';
-
-const EncodedCartesian3 = (Cesium as unknown as { EncodedCartesian3: { encode: (value: number, result: { high: number; low: number }) => void } }).EncodedCartesian3;
 
 function* projectedSourceLine(input: LineInput | CanonicalLineInput, projection: MapProjection, records: Float32Array, recordOffset: number, transformed: boolean): Generator<void, Float64Array> {
   const count = input.positions.length / 3;

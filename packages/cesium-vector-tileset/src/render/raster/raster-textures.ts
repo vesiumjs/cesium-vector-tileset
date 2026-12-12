@@ -1,4 +1,6 @@
+import type { NativeTexture } from '../../cesium-internals';
 import * as cesium from 'cesium';
+import { Sampler, Texture } from '../../cesium-internals';
 
 type TextureSource = HTMLImageElement | ImageBitmap | HTMLCanvasElement | HTMLVideoElement | OffscreenCanvas;
 type Resampling = 'linear' | 'nearest';
@@ -21,30 +23,6 @@ export interface RasterTextureSampler {
   isDestroyed: () => boolean;
   destroy: () => void;
 }
-
-interface NativeTexture extends RasterTextureSampler {
-  copyFrom: (options: { source: TextureSource | { arrayBufferView: Uint8Array; width: number; height: number } }) => void;
-}
-
-interface NativeTextureOptions {
-  context: object;
-  width: number;
-  height: number;
-  source: TextureSource | { arrayBufferView: Uint8Array; width: number; height: number };
-  pixelFormat: cesium.PixelFormat;
-  sampler: object;
-}
-
-// Texture and Sampler are exported by Native but omitted from Cesium.d.ts.
-interface CesiumRuntime {
-  Texture: new (options: NativeTextureOptions) => NativeTexture;
-  Sampler: new (options: {
-    minificationFilter: cesium.TextureMinificationFilter;
-    magnificationFilter: cesium.TextureMagnificationFilter;
-  }) => object;
-}
-
-const { Texture, Sampler } = cesium as unknown as CesiumRuntime;
 
 interface RasterTextureRecord {
   source: RasterTextureSource;

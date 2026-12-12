@@ -1,31 +1,9 @@
-import * as cesium from 'cesium';
+import type * as cesium from 'cesium';
+import type { NativeTexture } from '../cesium-internals';
+import { Context, ContextLimits, Texture } from '../cesium-internals';
 
 type Material = cesium.Material;
 type PixelFormat = cesium.PixelFormat;
-
-/**
- * Cesium exports `Texture` at runtime but omits it from `Cesium.d.ts` (the
- * same declaration gap as `Scene.vectorProvider`). Declare the slice this
- * module drives and read the constructor off the module namespace instead of
- * augmenting `cesium` globally: an augmentation would leak into every
- * consumer's type space.
- */
-interface SharedTexture {
-  readonly width: number;
-  readonly height: number;
-  isDestroyed: () => boolean;
-  destroy: () => void;
-}
-
-interface CesiumRuntime {
-  Texture: new (options: unknown) => SharedTexture;
-  Context: new (...args: never[]) => object;
-  ContextLimits: { readonly maximumTextureSize: number };
-}
-
-const Texture = (cesium as unknown as CesiumRuntime).Texture;
-const Context = (cesium as unknown as CesiumRuntime).Context;
-const ContextLimits = (cesium as unknown as CesiumRuntime).ContextLimits;
 
 /**
  * Material.update accepts native Texture instances but Material owns and
@@ -34,12 +12,12 @@ const ContextLimits = (cesium as unknown as CesiumRuntime).ContextLimits;
  * destruction belongs exclusively to the atlas's retained tile entries.
  * Neither the native Texture instance nor its prototype is modified.
  */
-function borrowedTexture(texture: SharedTexture): SharedTexture {
+function borrowedTexture(texture: NativeTexture): NativeTexture {
   return Object.create(texture, {
     destroy: {
       value: (): void => {},
     },
-  }) as SharedTexture;
+  }) as NativeTexture;
 }
 
 export interface AtlasRectLike {
@@ -69,8 +47,8 @@ interface SharedAtlasRecord {
   source: AtlasUploadSource;
   width: number;
   height: number;
-  texture?: SharedTexture;
-  sampler?: SharedTexture;
+  texture?: NativeTexture;
+  sampler?: NativeTexture;
   refs: number;
   pending: Set<AtlasBinding>;
 }

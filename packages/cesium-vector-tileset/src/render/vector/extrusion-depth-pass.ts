@@ -1,12 +1,11 @@
 import type { Camera } from 'cesium';
+import type { NativePassState, NativeTexture } from '../../cesium-internals';
 import type { ReplayDrawCommand } from '../scene/draw-command-replay';
 import type { RenderFrameState } from '../scene/render-frame';
-import * as Cesium from 'cesium';
 import { BlendingState, BoundingRectangle, BoundingSphere, Cartesian2, Cartesian3, Cartesian4, Color, DepthFunction, Matrix4, PixelDatatype, PixelFormat, SceneMode, TextureMagnificationFilter, TextureMinificationFilter } from 'cesium';
+import { ClearCommand, Framebuffer, NativeCamera, Pass, PassState, RenderState, Sampler, Texture } from '../../cesium-internals';
 
-interface NativeTexture { sizeInBytes: number; destroy: () => void }
 interface NativeFramebuffer { destroy: () => void }
-interface NativePassState { framebuffer?: NativeFramebuffer; viewport: BoundingRectangle; blendingEnabled?: boolean; scissorTest?: object }
 interface NativeCommand extends ReplayDrawCommand {
   pass: number;
   execute: (context: NativeContext, state: NativePassState) => void;
@@ -38,21 +37,6 @@ export interface ExtrusionDepthScene {
   _view: { frustumCommandsList: Array<{ near: number; far: number }> };
   camera: Camera;
 }
-interface ClearCommand {
-  pass: number;
-  owner?: object;
-  execute: (context: NativeContext, state: NativePassState) => void;
-}
-const runtime = Cesium as unknown as {
-  Pass: { OPAQUE: number };
-  ClearCommand: new (options?: object) => ClearCommand;
-  PassState: new (context: NativeContext) => NativePassState;
-  Texture: new (options: object) => NativeTexture;
-  Framebuffer: new (options: object) => NativeFramebuffer;
-  Sampler: new (options: object) => object;
-  RenderState: { fromCache: (options: object) => object };
-  Camera: { clone: (camera: Camera, result?: Camera) => Camera & { update: (mode: SceneMode) => void } };
-};
 
 const COMPOSITE = `
 uniform sampler2D u_color;
@@ -99,7 +83,7 @@ void main()
 }
 `;
 
-class LayerCommand extends runtime.ClearCommand {
+class LayerCommand extends ClearCommand<NativeContext, NativePassState> {
   boundingVolume?: BoundingSphere;
   cull = false;
   occlude = false;
@@ -152,10 +136,10 @@ class LayerCommand extends runtime.ClearCommand {
 
   private _camera2D?: Camera;
 
-  private readonly _clear = new runtime.ClearCommand({ color: Color.TRANSPARENT, depth: 1 });
+  private readonly _clear = new ClearCommand<NativeContext, NativePassState>({ color: Color.TRANSPARENT, depth: 1 });
 
   constructor() {
-    super({ pass: runtime.Pass.OPAQUE });
+    super({ pass: Pass.OPAQUE });
   }
 
   update(commands: readonly ReplayDrawCommand[], frame: RenderFrameState, scene: ExtrusionDepthScene): this {
@@ -194,7 +178,7 @@ class LayerCommand extends runtime.ClearCommand {
     };
     const model = Matrix4.clone(uniforms.model);
     const viewport = BoundingRectangle.clone(uniforms.viewport);
-    const offscreen = new runtime.PassState(context);
+    const offscreen = new PassState(context);
     offscreen.framebuffer = this._framebuffer;
     offscreen.viewport = BoundingRectangle.clone(caller.viewport);
     const is2D = this._scene._frameState.mode === SceneMode.SCENE2D;
@@ -214,7 +198,7 @@ class LayerCommand extends runtime.ClearCommand {
       // whole layer under its original physical view, then restore that bin's
       // camera before writing its exact projected scene depth.
       if (is2D) {
-        const camera = runtime.Camera.clone(this._scene.camera, this._camera2D);
+        const camera = NativeCamera.clone(this._scene.camera, this._camera2D);
         camera.update(SceneMode.SCENE2D);
         // update establishes Native's mode/transform; retain the actual
         // viewport's un-clamped wrapped position on this owned camera.
@@ -277,9 +261,9 @@ class LayerCommand extends runtime.ClearCommand {
     this._destroyResources();
     this._textureSize.x = width;
     this._textureSize.y = height;
-    const sampler = new runtime.Sampler({ minificationFilter: TextureMinificationFilter.NEAREST, magnificationFilter: TextureMagnificationFilter.NEAREST });
+    const sampler = new Sampler({ minificationFilter: TextureMinificationFilter.NEAREST, magnificationFilter: TextureMagnificationFilter.NEAREST });
     try {
-      this._color = new runtime.Texture({
+      this._color = new Texture({
         context,
         width,
         height,
@@ -287,7 +271,7 @@ class LayerCommand extends runtime.ClearCommand {
         pixelDatatype: colorDatatype,
         sampler,
       });
-      this._depth = new runtime.Texture({
+      this._depth = new Texture({
         context,
         width,
         height,
@@ -295,14 +279,14 @@ class LayerCommand extends runtime.ClearCommand {
         pixelDatatype: PixelDatatype.UNSIGNED_INT,
         sampler,
       });
-      this._framebuffer = new runtime.Framebuffer({
+      this._framebuffer = new Framebuffer({
         context,
         colorTextures: [this._color],
         depthTexture: this._depth,
       });
       this._composite = context.createViewportQuadCommand(COMPOSITE, {
         owner: this,
-        renderState: runtime.RenderState.fromCache({
+        renderState: RenderState.fromCache({
           depthTest: { enabled: true, func: DepthFunction.LESS_OR_EQUAL },
           depthMask: true,
           blending: BlendingState.ALPHA_BLEND,

@@ -7,6 +7,7 @@ import type { RenderFrameState } from './render-frame';
 import type { TileGeneration } from './tile-generation';
 import type { TilePublishResult } from './tile-publish-queue';
 import { BufferPolygonCollection, PrimitiveCollection as CesiumPrimitiveCollection, Primitive } from 'cesium';
+import { collectionUpdate } from '../../cesium-internals';
 import { GeometryPrimitive, hasRunnableGeometryUpdate, updateGeometryWithBudget } from '../geometry/geometry-primitive';
 import { destroyPatternResources } from '../pattern/pattern-renderer';
 import { destroyRasterResources } from '../raster/raster-renderer';
@@ -44,10 +45,6 @@ interface SceneReplacement {
   retained: RetainedSurface[];
   generation?: TileGeneration;
 }
-
-const updateCollection = (CesiumPrimitiveCollection.prototype as unknown as {
-  update: (state: RenderFrameState) => void;
-}).update;
 
 function isSurface(collection: SceneCollection): boolean {
   return collection instanceof BufferPolygonCollection
@@ -1277,7 +1274,7 @@ export class SceneCollections {
   updateChildren(frameState: RenderFrameState, pumped: readonly SceneCollection[] = []): void {
     if (this.pendingFirstUpdateCount === 0 && pumped.length === 0) {
       // The root is a CesiumVectorTileset, whose update drives this method.
-      Reflect.apply(updateCollection, this._root, [frameState]);
+      collectionUpdate.call(this._root, frameState);
       return;
     }
     if (!this._root.show) {

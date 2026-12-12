@@ -1,6 +1,5 @@
 import type { BoundingSphere, Geometry, GeometryInstance, MapProjection, Matrix4 } from 'cesium';
 import type { LineIndexRange } from './line-geometry-upload';
-import * as Cesium from 'cesium';
 
 interface CreatedGeometry {
   packedData: Float64Array;
@@ -39,19 +38,11 @@ interface CombineResult {
   boundingSpheresCV: Array<BoundingSphere | undefined>;
 }
 
-/** Runtime contracts omitted from Cesium's public TypeScript declarations. */
-interface CesiumGeometryRuntime {
-  ContextLimits: { maximumTextureSize: number };
-  PrimitivePipeline: {
-    packCombineGeometryParameters: (parameters: CombineInput, transfers: ArrayBuffer[]) => object;
-    unpackCombineGeometryParameters: (parameters: object) => UnpackedCombineInput;
-    combineGeometry: (parameters: UnpackedCombineInput) => CombineResult;
-    packCombineGeometryResults: (result: CombineResult, transfers: ArrayBuffer[]) => object;
-    unpackCombineGeometryResults: (result: object) => CombineResult;
-  };
-  PrimitiveState: { CREATING: number; COMBINING: number; COMBINED: number; COMPLETE: number; FAILED: number };
+/** Cesium's internal `PrimitivePipeline`, read through `cesium-internals.ts`. */
+export interface PrimitivePipelineApi {
+  packCombineGeometryParameters: (parameters: CombineInput, transfers: ArrayBuffer[]) => object;
+  unpackCombineGeometryParameters: (parameters: object) => UnpackedCombineInput;
+  combineGeometry: (parameters: UnpackedCombineInput) => CombineResult;
+  packCombineGeometryResults: (result: CombineResult, transfers: ArrayBuffer[]) => object;
+  unpackCombineGeometryResults: (result: object) => CombineResult;
 }
-
-export const primitivePipeline = (Cesium as unknown as CesiumGeometryRuntime).PrimitivePipeline;
-export const primitiveState = (Cesium as unknown as CesiumGeometryRuntime).PrimitiveState;
-export const geometryContextLimits = (Cesium as unknown as CesiumGeometryRuntime).ContextLimits;

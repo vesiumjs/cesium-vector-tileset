@@ -1,4 +1,5 @@
 import type { Color, GeometryInstance } from 'cesium';
+import type * as Cesium from 'cesium';
 import type { LineBucket } from '../../data/bucket-runtime';
 import type { FeatureIndex } from '../../data/feature-index';
 import type { LineStyleLayer } from '../../style/style-layer/line-style-layer';
@@ -8,8 +9,8 @@ import type { ReplayDrawCommand } from '../scene/draw-command-replay';
 import type { LineFeatureStyle } from '../vector/feature-attributes';
 import type { FrozenLineCameraPaint } from './frozen-line-paint';
 import type { LineTileClip } from './line-tile-clip';
-import * as Cesium from 'cesium';
 import { Cartesian3, Cartesian4, Color as CesiumColor, ColorGeometryInstanceAttribute } from 'cesium';
+import { BatchTable } from '../../cesium-internals';
 import { GeometryPrimitive } from '../geometry/geometry-primitive';
 import { registerDrawBatch, registerLinePaint, registerUniformLineExtent } from '../scene/draw-batch';
 import { DrawCommandReplay } from '../scene/draw-command-replay';
@@ -20,20 +21,10 @@ import { freezeLineCameraPaint, freezeLineFeaturePaint } from './frozen-line-pai
 import { lineAppearanceForMode } from './line-appearance-mode';
 import { lineGroundScale } from './line-ground-scale';
 
-interface BatchAttribute {
-  functionName: string;
-}
-
 interface LineFrame {
   commandList?: ReplayDrawCommand[];
   context?: { createPickId: (object: object) => { color: Color; destroy: () => void } };
 }
-
-interface CesiumRuntime {
-  BatchTable: new (context: unknown, attributes: BatchAttribute[], instances: number) => GeometryBatchTable;
-}
-
-const BatchTable = (Cesium as unknown as CesiumRuntime).BatchTable;
 
 interface UniformLineStyle {
   paint: LineStyleLayer['paint'];

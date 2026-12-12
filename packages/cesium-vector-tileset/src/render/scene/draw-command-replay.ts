@@ -1,5 +1,5 @@
 import type { BoundingSphere } from 'cesium';
-import * as Cesium from 'cesium';
+import { DrawCommand } from '../../cesium-internals';
 
 /** Cesium DrawCommand fields retained by Native shallowClone. */
 export interface ReplayDrawCommand {
@@ -32,10 +32,6 @@ export interface ReplayDrawCommand {
   _pickMetadataAllowed?: boolean;
   dirty?: boolean;
 }
-
-const DrawCommand = (Cesium as unknown as {
-  DrawCommand: { shallowClone: (source: ReplayDrawCommand) => ReplayDrawCommand };
-}).DrawCommand;
 
 /** A submitted command owns its final paint state; Native owns the source. */
 export class DrawCommandReplay {
