@@ -179,7 +179,7 @@ export class TilesetRenderer {
     this.vector = new VectorTileRenderer(1, this.style.dashAtlas, picking);
     this.raster = new RasterTileRenderer(picking);
     this.pattern = new PatternTileRenderer(picking);
-    this.symbol = new SymbolTileRenderer(picking);
+    this.symbol = new SymbolTileRenderer(picking, this.terrain);
     this.publishQueue = new TilePublishQueue({
       vector: this.vector,
       raster: this.raster,
@@ -232,7 +232,7 @@ export class TilesetRenderer {
 
     this.wake = new SceneRenderWake(this.root, () => !this._destroyed, () => this.root.show && this._ready, () => this.preparation.frameRecord, () => this.symbol, () => this._releaseScene());
     this.preparation = new FramePreparation(this.root, this.style, this.vector, this.collections, this.publishQueue, this.symbol, this.wake);
-    this.placement = new SceneSymbolPlacement(this.symbol, this.covering, this.collections, this.wake, this.terrain);
+    this.placement = new SceneSymbolPlacement(this.symbol, this.covering, this.collections, this.wake);
     this._initStyle(options.style);
   }
 

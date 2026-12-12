@@ -1660,7 +1660,13 @@ describe('variable anchor labels', () => {
       renderer.update(view, true, undefined, operation => operation(UNBOUNDED_BUDGET));
       expect(text.opacities.filter(value => value > 0)).toHaveLength(12);
       const owner = merged.primitives[0];
-      const actualFrame = { ...frame, commandList: commands, pixelRatio: 1, useLogDepth: false, context: { ...frame.context, defaultTexture: {}, uniformState: {} } };
+      const actualFrame = {
+        ...frame,
+        commandList: commands,
+        pixelRatio: 1,
+        useLogDepth: false,
+        context: { ...frame.context, defaultTexture: {}, uniformState: {} },
+      };
       owner.update(actualFrame);
       expect(commands).toHaveLength(1);
       expect(volume.computeVisibility(commands[0].boundingVolume)).not.toBe(Intersect.OUTSIDE);

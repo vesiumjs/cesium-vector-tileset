@@ -731,6 +731,8 @@ export interface SymbolBuildState {
   entry?: SymbolTileEntry;
   retainedMaterials: Set<Material>;
   resourceOwner: 'build' | 'entry' | 'released';
+  /** Terrain sampling resumed across build steps before the entry exists. */
+  heights?: SymbolHeightSampling;
 }
 
 export function beginSymbolBuild(
@@ -752,6 +754,73 @@ export function beginSymbolBuild(
   };
 }
 
+/**
+ * Resumable height writes over one generation's symbols: terrain under each
+ * anchor (exaggerated as Cesium draws it) plus the height offset, or the
+ * offsets alone without terrain. The budget is checked every 64 anchors, so
+ * a dense tile spreads its first sampling over build steps or frames. A
+ * terrain mesh's first lookup builds its index and cannot be split.
+ */
+class SymbolHeightSampling {
+  readonly sources = new TerrainSampleSources();
+  readonly exaggeration: string | undefined;
+  changed = false;
+  private _batch = 0;
+  private _part = 0;
+  private _instance = 0;
+  private _reach = 0;
+  private _partChanged = false;
+
+  private readonly _batches: readonly SymbolTileGeometry[];
+  private readonly _terrain: TerrainHeights | undefined;
+
+  constructor(batches: readonly SymbolTileGeometry[], terrain: TerrainHeights | undefined) {
+    this._batches = batches;
+    this._terrain = terrain;
+    this.exaggeration = terrain?.exaggerationKey;
+  }
+
+  /** Returns true once every symbol is written. */
+  step(exhausted: () => boolean): boolean {
+    const terrain = this._terrain;
+    let count = 0;
+    while (this._batch < this._batches.length) {
+      const batch = this._batches[this._batch];
+      const part = this._part === 0
+        ? batch.text
+        : batch.icon;
+      if (part) {
+        while (this._instance < part.instances.length) {
+          if (++count % 64 === 0 && exhausted())
+            return false;
+          const instance = part.instances[this._instance++];
+          const ground = terrain && part.heightAnchorGround
+            ? terrain.exaggerate(terrain.sample(instance.anchor.longitude, instance.anchor.latitude, this.sources))
+            : 0;
+          const height = Math.fround(ground + instance.heightOffset);
+          this._reach = Math.max(this._reach, Math.abs(height));
+          if (part.heights[instance.vertexStart] !== height) {
+            part.heights.fill(height, instance.vertexStart, instance.vertexStart + instance.vertexCount);
+            this._partChanged = true;
+          }
+        }
+        part.heightReach = this._reach;
+        if (this._partChanged)
+          part.heightDirty = true;
+        this.changed ||= this._partChanged;
+      }
+      this._instance = 0;
+      this._reach = 0;
+      this._partChanged = false;
+      if (++this._part === 2) {
+        this._part = 0;
+        this._batch++;
+      }
+    }
+    return true;
+  }
+}
+
 const EMPTY_SYMBOL_COLLECTIONS: readonly PrimitiveCollection[] = [];
 
 /**
@@ -765,8 +834,12 @@ const EMPTY_SYMBOL_COLLECTIONS: readonly PrimitiveCollection[] = [];
 export class SymbolTileRenderer {
   private readonly _picking: FeaturePicking;
 
-  constructor(picking = new FeaturePicking()) {
+  /** The scene's drawn terrain; absent in tests that place without a scene. */
+  private readonly _terrain: TerrainHeights | undefined;
+
+  constructor(picking = new FeaturePicking(), terrain?: TerrainHeights) {
     this._picking = picking;
+    this._terrain = terrain;
   }
 
   private _tiles: Map<SceneTileId, SymbolTileEntry> = new Map();
@@ -864,6 +937,9 @@ export class SymbolTileRenderer {
 
   /** Entries of the current refinement round, sampled within a frame budget. */
   private _heightQueue: SymbolTileEntry[] = [];
+
+  /** The queue head being sampled, resumed in the next frame when its budget ends. */
+  private _heightCursor: { entry: SymbolTileEntry; sampling: SymbolHeightSampling } | undefined;
 
   private _heightRoundStart = Number.NEGATIVE_INFINITY;
 
@@ -1547,6 +1623,13 @@ export class SymbolTileRenderer {
         state.halves.push(...halves);
       }
     }
+    // Sample terrain before the entry exists, under the publish budget, so
+    // its first placement and draw already stand on the ground.
+    if (this._terrain?.enabled) {
+      state.heights ??= new SymbolHeightSampling(state.batches, this._terrain);
+      if (!state.heights.step(() => budget.exhausted))
+        return false;
+    }
     const merged = mergeSymbolHalves(input.tileId, state.halves);
     state.entry = {
       input,
@@ -1572,6 +1655,8 @@ export class SymbolTileRenderer {
       ],
       bytes: 0,
     };
+    if (state.heights)
+      this._finishHeights(state.entry, state.heights);
     state.entry.materials = SymbolTileRenderer._entryMaterials(state.entry);
     state.entry.bytes = symbolEntryBytes(state.entry);
     return true;
@@ -1607,51 +1692,21 @@ export class SymbolTileRenderer {
     else this._pendingHeightHalves.delete(half);
   }
 
-  /**
-   * Write one entry's heights: terrain under each anchor (exaggerated as
-   * Cesium draws it) plus its height offset, or the offsets alone without
-   * terrain. Returns whether any value changed.
-   */
-  private _writeHeights(entry: SymbolTileEntry, terrain: TerrainHeights | undefined): boolean {
-    const sources = new TerrainSampleSources();
-    let changed = false;
-    for (const batch of entry.batches) {
-      for (const part of [batch.text, batch.icon]) {
-        if (!part)
-          continue;
-        let reach = 0;
-        let partChanged = false;
-        for (const instance of part.instances) {
-          const ground = terrain && part.heightAnchorGround
-            ? terrain.exaggerate(terrain.sample(instance.anchor.longitude, instance.anchor.latitude, sources))
-            : 0;
-          const height = Math.fround(ground + instance.heightOffset);
-          reach = Math.max(reach, Math.abs(height));
-          if (part.heights[instance.vertexStart] !== height) {
-            part.heights.fill(height, instance.vertexStart, instance.vertexStart + instance.vertexCount);
-            partChanged = true;
-          }
-        }
-        part.heightReach = reach;
-        if (partChanged)
-          part.heightDirty = true;
-        changed ||= partChanged;
-      }
-    }
-    if (terrain)
-      this._heightSamples.set(entry, { sources, exaggeration: terrain.exaggerationKey });
-    else this._heightSamples.delete(entry);
-    if (changed) {
+  /** Publish a finished sampling: record its sources and upload changed heights. */
+  private _finishHeights(entry: SymbolTileEntry, sampling: SymbolHeightSampling): void {
+    if (sampling.exaggeration === undefined)
+      this._heightSamples.delete(entry);
+    else this._heightSamples.set(entry, { sources: sampling.sources, exaggeration: sampling.exaggeration });
+    if (sampling.changed) {
       for (const half of entry.halves)
         this._syncHeight(half);
       this._placedHeightsChanged ||= entry.placed;
     }
-    return changed;
   }
 
   /**
-   * New generations sample terrain before their first placement. Placed
-   * generations re-sample when finer terrain draws under them or the
+   * Generations normally arrive sampled by their build (see stepBuild).
+   * Placed generations re-sample when finer terrain draws under them or the
    * exaggeration changes, in rounds at most every HEIGHT_ROUND_MS whose
    * sampling is spread over frames; the round's height changes reach
    * collision together, so streaming terrain cannot restart placement
@@ -1666,19 +1721,24 @@ export class SymbolTileRenderer {
     if (!terrain.enabled) {
       // Terrain removed: return to the offsets the generation started with.
       for (const entry of entries) {
-        if (this._heightSamples.has(entry))
-          this._writeHeights(entry, undefined);
+        if (this._heightSamples.has(entry)) {
+          const sampling = new SymbolHeightSampling(entry.batches, undefined);
+          sampling.step(() => false);
+          this._finishHeights(entry, sampling);
+        }
       }
       this._heightQueue.length = 0;
+      this._heightCursor = undefined;
     }
     else {
-      for (const entry of entries) {
-        if (!this._heightSamples.has(entry))
-          this._writeHeights(entry, terrain);
-      }
       const now = performance.now();
-      if (this._heightQueue.length === 0) {
-        const exaggeration = terrain.exaggerationKey;
+      const exaggeration = terrain.exaggerationKey;
+      // Built while terrain was off: sample first, ahead of any round.
+      for (const entry of entries) {
+        if (!this._heightSamples.has(entry) && this._heightCursor?.entry !== entry && !this._heightQueue.includes(entry))
+          this._heightQueue.unshift(entry);
+      }
+      if (this._heightQueue.length === 0 && !this._heightCursor) {
         const stale = [...entries].filter((entry) => {
           const sample = this._heightSamples.get(entry)!;
           return sample.exaggeration !== exaggeration || sample.sources.refined;
@@ -1694,13 +1754,27 @@ export class SymbolTileRenderer {
         }
       }
       const deadline = now + SymbolTileRenderer.HEIGHT_BUDGET_MS;
-      for (let first = true; this._heightQueue.length > 0 && (first || performance.now() < deadline); first = false) {
-        const entry = this._heightQueue.shift()!;
-        if (entries.has(entry))
-          this._writeHeights(entry, terrain);
+      const exhausted = () => performance.now() >= deadline;
+      while (this._heightCursor || this._heightQueue.length > 0) {
+        if (!this._heightCursor) {
+          const entry = this._heightQueue.shift()!;
+          if (!entries.has(entry))
+            continue;
+          this._heightCursor = {
+            entry,
+            sampling: new SymbolHeightSampling(entry.batches, terrain),
+          };
+        }
+        const { entry, sampling } = this._heightCursor;
+        if (!sampling.step(exhausted))
+          break;
+        this._heightCursor = undefined;
+        this._finishHeights(entry, sampling);
+        if (exhausted())
+          break;
       }
     }
-    if (this._heightQueue.length === 0 && this._placedHeightsChanged) {
+    if (this._heightQueue.length === 0 && !this._heightCursor && this._placedHeightsChanged) {
       this._placedHeightsChanged = false;
       this._invalidatePlacementInputs();
     }
@@ -2206,8 +2280,8 @@ export class SymbolTileRenderer {
     viewChanged: boolean,
     context?: unknown,
     placementWork: SymbolPlacementWork = operation => operation(new MinimumProgressBudget(SymbolTileRenderer.PLACEMENT_BUDGET_MS)),
-    terrain?: TerrainHeights,
   ): void {
+    const terrain = this._terrain;
     const projections = new SymbolProjectionContext();
     this._shared.adopt(context as { [key: string]: unknown } | undefined);
     this._updatePaint(view.cameraZoom);
@@ -2337,7 +2411,7 @@ export class SymbolTileRenderer {
   /** Completion includes recency waits and writes awaiting their Native VBO. */
   get hasPendingWork(): boolean {
     return this._pendingDynamicHalves.size > 0 || this._pendingOpacityHalves.size > 0 || this._pendingPaintHalves.size > 0
-      || this._pendingHeightHalves.size > 0 || this._heightQueue.length > 0 || this._heightRoundDue !== undefined
+      || this._pendingHeightHalves.size > 0 || this._heightQueue.length > 0 || !!this._heightCursor || this._heightRoundDue !== undefined
       || this._targetPlacement.pending || this._visiblePlacement.pending
       || (this._hasSeparateHandoffScope && this._handoffPlacement.pending)
       || this.hasRunnableWork;
@@ -2376,7 +2450,7 @@ export class SymbolTileRenderer {
     if (this._targetPlacement.runnable || this._visiblePlacement.runnable
       || (this._hasSeparateHandoffScope && this._handoffPlacement.runnable) || this._visibleInputsDirty
       || (this._fullReplaceNeeded && this._tiles.size > 0)
-      || this._pendingImageEntries.size > 0 || this._heightQueue.length > 0
+      || this._pendingImageEntries.size > 0 || this._heightQueue.length > 0 || !!this._heightCursor
       || (this._heightRoundDue !== undefined && performance.now() >= this._heightRoundDue)) {
       return true;
     }
@@ -2729,6 +2803,7 @@ export class SymbolTileRenderer {
     this._pendingOpacityHalves.clear();
     this._pendingHeightHalves.clear();
     this._heightQueue.length = 0;
+    this._heightCursor = undefined;
     this._pendingImageEntries.clear();
     this._invalidatePlacementInputs();
     this._destroyAllMaterials();
