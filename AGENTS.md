@@ -6,14 +6,19 @@
 
 ```bash
 pnpm dev                    # Vite 开发服务器（demo）
+pnpm lint                   # lint:eslint 后接 lint:tsc
+pnpm lint:eslint            # eslint . --fix，同时格式化 Markdown
+pnpm lint:tsc               # vue-tsc --build --force，包含单测与 e2e 的 tsconfig
 pnpm test                   # vitest run（jsdom，配置见 vitest.config.ts）
-pnpm lint:eslint            # eslint . --fix
-pnpm lint:tsc               # vue-tsc --build --force
+pnpm test:e2e               # build:ci → build → playwright test
+pnpm test:e2e:install       # 安装 Playwright 的 Chromium
 pnpm build                  # 构建 demo
-pnpm build:ci               # tsdown 构建库、Worker、类型声明及发布文件
+pnpm build:ci               # tsdown 构建库、Worker、类型声明及第三方声明
 pnpm codegen                # 生成样式属性与 struct array
 pnpm generate-unicode-data  # 生成 Unicode 属性表
 ```
+
+e2e 默认使用 SwiftShader 软件渲染；设置 `E2E_GPU=hardware` 改用硬件 GPU（见 `playwright.config.ts`），部分画面对比用例只在硬件模式下运行。
 
 修改后先运行 `lint:eslint` → `lint:tsc`，再按实际风险运行相关测试；脚本细节以 `package.json` 为准。
 
@@ -23,7 +28,7 @@ TypeScript 保持 `6.0.x`：`vue-tsc` 依赖 `typescript/lib/tsc`，`@typescript
 
 ## 工作方式
 
-1. 先定位用户问题及负责它的模块，沿调用链核对公开入口、Worker 消息、资源所有权和已有约束。涉及术语时读取 `CONTEXT.md`；涉及历史渲染差异时读取 `docs/comprehensive-audit.md` 对应记录。对照上游实现时按 `docs/upstream-file-map.md` 查找改名或移动的文件。
+1. 先定位用户问题及负责它的模块，沿调用链核对公开入口、Worker 消息、资源所有权和已有约束。涉及术语时读取 `CONTEXT.md`；涉及与 MapLibre 的渲染差异、保留设计或待优化项时读取 `docs/known-differences.md`，更早的记录用 `git log -- docs/` 查。对照上游实现时按 `docs/upstream-file-map.md` 查找改名或移动的文件。
 2. 说明改变哪个行为或消除哪项实际复杂度，然后在负责该行为的模块内完成修改。已有设计在契约成立时继续沿用；推翻设计须指出新的证据或已经改变的需求。
 3. 根据改动风险选择验证方式。完成后说明结果、验证范围及仍然存在的限制；源码修改同步核对受影响的公开导出、调用方和文档。
 
@@ -37,6 +42,7 @@ TypeScript 保持 `6.0.x`：`vue-tsc` 依赖 `typescript/lib/tsc`，`@typescript
 - 外部输入、取消、异步竞争、失效资源和 Worker 消息边界保留必要检查。内部已成立的类型和生命周期约束直接使用；缺少必要数据时明确失败，避免默认零值、静默跳过和猜测式回退掩盖错误。
 - 文件名使用 `kebab-case`，命名表达职责，使用 `value` 等完整常用词。注释解释单位、坐标系、所有权、上游差异及选择原因，不复述代码。
 - 依赖保持原版：不修改 `node_modules`、不创建 `patches`、不添加运行时猴子补丁或复制依赖接口的本地兼容层。上游限制说明事实及影响，在本项目既有职责内处理。
+  - Cesium 未写入类型声明的运行时导出（`Texture`、`DrawCommand`、`PrimitivePipeline` 等）只在 `packages/cesium-vector-tileset/src/cesium-internals.ts` 声明和读取，模块加载时逐项检查。升级 Cesium 时先核对这个文件。
   - 唯一例外：`render/scene/draped-surface-pass.ts` 的 `SceneHub` 在单个 scene 实例上替换 `VectorProvider.markForFrame` 与 `Globe.render`，因为 Cesium 没有让外部 primitive 参与贴地表面渲染的公开入口。它不改原型，最后一个使用者释放时恢复原方法。升级 Cesium 时须核对这两个方法的签名与调用时机；不得新增同类改写。
 
 ## 验证与测试取舍
@@ -49,8 +55,10 @@ TypeScript 保持 `6.0.x`：`vue-tsc` 依赖 `typescript/lib/tsc`，`@typescript
 - 修改涉及的测试中，删除已被更高层代表验证覆盖的重复测试、失效接口测试和无长期价值的探针。模块接口收敛后替换旧测试，避免新旧两套叠加。
 - 命名、注释、文档、配置常量、简单转调及低风险整理通常只需静态检查。日常验证限受影响范围；全套测试仅在具体跨模块风险或用户明确要求时运行。
 - 性能与画面验证使用代表性实际场景，先校准输入、相机和渲染分支，记录必要原始证据。局部采样不能代替完整场景性能，扩大参数矩阵不能代替定位根因。
-- 发布流程只构建、打包和发布，不运行测试。永久单测放在实现同级 `__test__/`；临时脚本放 `node_modules/.cache/temp/`，运行产物放 `node_modules/.cache/playwright/`。
+- 发布流程只构建、打包和发布，不运行测试。永久单测放在实现同级 `__test__/`，浏览器端到端用例放在 `e2e/`；临时脚本放 `node_modules/.cache/temp/`，运行产物放 `node_modules/.cache/playwright/`。
 
-## Demo 与使用文档
+## README 与 Demo
 
-Demo（`src/`）的场景/样式约定、截图与性能面板要求，以及 README 的写作范围见 `src/AGENTS.md`。
+`README.md`（英文）与 `README.zh-CN.md`（中文）面向使用者，两者内容保持一致：安装、接入、常用操作、示例场景链接与截图、支持范围。审计、内部算法和性能诊断写在 `docs/`。发布流程会把 README 复制进 npm 包，因此链接一律写完整 GitHub 地址：文件用 `blob/main`，目录用 `tree/main`，图片用 `raw.githubusercontent.com`（`blob` 地址不返回图片字节），不用相对路径。
+
+Demo（`src/`）的约定见 `src/AGENTS.md`。
