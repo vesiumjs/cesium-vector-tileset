@@ -549,7 +549,8 @@ export interface SymbolHalf {
   pickInstances?: Array<{
     vertexStart: number;
     vertexCount: number;
-    id: TilesetPickObject & { tileId: string; generationId?: number; part: 'text' | 'icon'; symbolIndex: number; featureIndex: number };
+    /** One object per symbol: Native keys instance attributes by id identity. */
+    id: TilesetPickObject;
   }>;
   opacity?: {
     geometry: SymbolPrimitiveGeometry;

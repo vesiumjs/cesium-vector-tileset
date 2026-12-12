@@ -7,7 +7,7 @@ import type { FeatureIndex } from '../../data/feature-index';
 import type { FillExtrusionStyleLayer } from '../../style/style-layer/fill-extrusion-style-layer';
 import type { FillStyleLayer } from '../../style/style-layer/fill-style-layer';
 import type { CanonicalTileID, OverscaledTileID } from '../../tile/tile-id';
-import type { PatternPickObject } from '../../tileset-types';
+import type { PickableLayerType } from '../../tileset-options';
 import type { FrozenLineCameraPaint } from '../line/frozen-line-paint';
 
 import type { Budget } from '../scene/frame-budget';
@@ -54,7 +54,7 @@ import { lineGroundScale } from '../line/line-ground-scale';
 import { linePages } from '../line/line-renderer';
 import { LineTileClip, SURFACE_TILE_CLIP_FRAGMENT } from '../line/line-tile-clip';
 import { linePaintForOwner, registerDrawBatch, registerLinePaint, registerTileClip } from '../scene/draw-batch';
-import { FeaturePicking } from '../scene/feature-picking';
+import { FeaturePicking, instanceFeatureIndex } from '../scene/feature-picking';
 import { LayerCollections } from '../scene/layer-collections';
 import { destroyPrimitiveResources } from '../scene/primitive-tile-update';
 import { RetiredPool } from '../scene/retired-pool';
@@ -80,11 +80,6 @@ import {
 
 type TileID = CanonicalTileID | OverscaledTileID;
 
-/** Required by paint refresh and Native instance attributes without picking. */
-interface PatternFeatureID {
-  featureIndex: number;
-}
-
 interface PatternPrimitiveEntry {
   primitive: Primitive;
   /** Paint visibility before the tileset temporarily hides this tile. */
@@ -101,7 +96,8 @@ interface PatternPrimitiveEntry {
   atlasVersion: string;
   tileId: string;
   collection: PrimitiveCollection;
-  id: PatternFeatureID;
+  /** Geometry instance id; see {@link FeaturePicking.instanceId}. */
+  id: object;
   layer: PatternStyleLayer;
   styleZoom: number | undefined;
   styleRevision: number;
@@ -147,7 +143,8 @@ interface PendingPatternEntry {
   material: Material;
   materialKey: string;
   opacity: number;
-  id: PatternFeatureID;
+  /** Geometry instance id; see {@link FeaturePicking.instanceId}. */
+  id: object;
   styleSignature: string;
 }
 
@@ -1078,7 +1075,7 @@ export class PatternTileRenderer {
             return true;
           }
         }
-        return entry.styleSignature === patternStyleSignature(bucket, layer, entry.id.featureIndex, atlas, styleZoom);
+        return entry.styleSignature === patternStyleSignature(bucket, layer, instanceFeatureIndex(entry.id), atlas, styleZoom);
       })) {
       this._thawPaint(existing, layers);
       for (const entry of existing) {
@@ -1414,13 +1411,9 @@ export class PatternTileRenderer {
       group.geometryInstances.push(entry.geometryInstance);
       group.entries.push(entry);
     };
-    const allowPicking = this._picking.enabled(layer.type as PatternPickObject['type']);
-    const makeId = (featureIndex: number): PatternFeatureID => allowPicking
-      ? {
-          ...this._picking.feature(layer, tileFeatureIndex, featureIndex),
-          featureIndex,
-        }
-      : { featureIndex };
+    const pickType = layer.type as PickableLayerType;
+    const allowPicking = this._picking.enabled(pickType);
+    const makeId = (featureIndex: number): object => this._picking.instanceId(pickType, layer, tileFeatureIndex, featureIndex);
 
     if (bucket instanceof FillBucket) {
       // The fill branch dominates pattern build time (pattern-space UV
@@ -1661,7 +1654,7 @@ export class PatternTileRenderer {
         if (bucket instanceof LineBucket && shapeUsesZoom) {
           this._linePaint.set(primitive, {
             instances,
-            evaluate: freezeLineFeaturePaint(bucket, layer.id, instances.map(instance => (instance.id as PatternFeatureID).featureIndex)),
+            evaluate: freezeLineFeaturePaint(bucket, layer.id, instances.map(instance => instanceFeatureIndex(instance.id))),
             zoom: styleZoom ?? bucket.zoom,
           });
         }
@@ -1968,7 +1961,7 @@ export class PatternTileRenderer {
         const line = this._linePaint.get(primitive);
         if (line && line.zoom !== zoom) {
           for (const instance of line.instances) {
-            const style = line.evaluate.get((instance.id as PatternFeatureID).featureIndex)!(zoom);
+            const style = line.evaluate.get(instanceFeatureIndex(instance.id))!(zoom);
             const value = [
               Math.max(0, style.widthPx),
               style.gapWidthPx,

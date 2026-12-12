@@ -520,12 +520,6 @@ describe('detached vector preparation on idle ticks', () => {
       const geometry = instances[0].geometry;
       const cachedPositions = geometry.attributes.position!.values as Float64Array;
       const positionsBeforeAdmission = new Float64Array(cachedPositions);
-      expect(instances[0].id).toMatchObject({
-        type: 'line',
-        layerId: 'roads',
-        tileId,
-        generationId: build.generationId,
-      });
       expect(build.entries.some(([kind]) => kind === 'extrusions')).toBe(false);
       expect(state.queue.hasPendingSurfaces(tileId)).toBe(true);
       expect(state.published.some(result => result.progress.vector === 'complete')).toBe(false);

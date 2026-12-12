@@ -17,6 +17,7 @@ import { DashMaterial, dashRowsForFeature } from '../../line/dash-material';
 import { createLineGeometry, LineGeometryCache } from '../../line/line-geometry';
 import { beginLineBuild, captureUniformLinePaint, commitLineBuild, discardLineBuild, stepLineBuild } from '../../line/line-renderer';
 import * as preparedGeometry from '../../line/prepared-line-geometry';
+import { instanceFeatureIndex } from '../../scene/feature-picking';
 import { UNBOUNDED_BUDGET } from '../../scene/frame-budget';
 import { projectWorkerBuckets } from '../bucket-geometry';
 import { advanceTileConversion, beginTileConversion } from '../tile-conversion';
@@ -176,9 +177,9 @@ describe('worker solid line compilation', () => {
         4,
       ],
     });
-    const conversion = beginTileConversion(tile.buckets, tileID, 7, 'roads', undefined, 0.25, SceneMode.SCENE3D);
+    const conversion = beginTileConversion(tile.buckets, tileID, undefined, 0.25, SceneMode.SCENE3D);
     advanceTileConversion(conversion, UNBOUNDED_BUDGET);
-    const build = beginLineBuild(conversion.result.linePrimitives, tile.buckets, 'roads/0', tileID, 7, 0.25);
+    const build = beginLineBuild(conversion.result.linePrimitives, tile.buckets, 'roads/0', tileID, 0.25);
     stepLineBuild(build, UNBOUNDED_BUDGET);
     const collection = commitLineBuild(build)!;
     try {
@@ -212,9 +213,9 @@ describe('worker solid line compilation', () => {
     const compiler = vi.spyOn(LineGeometryCache.prototype, 'compile');
     const firstGeometries: object[] = [];
     for (let publication = 0; publication < 2; publication++) {
-      const conversion = beginTileConversion(tile.buckets, tileID, 7, 'roads', undefined, publication * 2, SceneMode.SCENE3D);
+      const conversion = beginTileConversion(tile.buckets, tileID, undefined, publication * 2, SceneMode.SCENE3D);
       expect(advanceTileConversion(conversion, UNBOUNDED_BUDGET)).toBe(true);
-      const build = beginLineBuild(conversion.result.linePrimitives, tile.buckets, 'roads/0', tileID, 7, publication * 2);
+      const build = beginLineBuild(conversion.result.linePrimitives, tile.buckets, 'roads/0', tileID, publication * 2);
       expect(stepLineBuild(build, UNBOUNDED_BUDGET)).toBe(true);
       expect(compiler).not.toHaveBeenCalled();
       let geometryIndex = 0;
@@ -236,13 +237,9 @@ describe('worker solid line compilation', () => {
           expect(Array.from(indices)).toEqual(Array.from(expectedIndices));
           expect(instance.geometry.boundingSphere).toEqual(references[index].geometry.boundingSphere);
           expect(sourceRecords(instance.geometry)).toEqual(references[index].input);
-          expect(instance.id).toEqual({
-            type: 'line',
-            tileId: 'roads/0',
-            layerId: layer.layerId,
-            featureIndex: references[index].featureIndex,
-            generationId: 7,
-          });
+          // Picking is off: the Native id is an empty key that still maps to its feature.
+          expect(instance.id).toEqual({});
+          expect(instanceFeatureIndex(instance.id)).toBe(references[index].featureIndex);
           if (publication === 0)
             firstGeometries.push(instance.geometry);
           else expect(instance.geometry).toBe(firstGeometries[geometryIndex]);
@@ -257,9 +254,9 @@ describe('worker solid line compilation', () => {
   it('preserves wide strip indices through the same packed Worker transport', async () => {
     const { tile, tileID, expected } = await workerLines(false, true);
     const compiler = vi.spyOn(LineGeometryCache.prototype, 'compile');
-    const conversion = beginTileConversion(tile.buckets, tileID, 7, 'roads', undefined, 0, SceneMode.SCENE3D);
+    const conversion = beginTileConversion(tile.buckets, tileID, undefined, 0, SceneMode.SCENE3D);
     advanceTileConversion(conversion, UNBOUNDED_BUDGET);
-    const build = beginLineBuild(conversion.result.linePrimitives, tile.buckets, 'roads/0', tileID, 7, 0);
+    const build = beginLineBuild(conversion.result.linePrimitives, tile.buckets, 'roads/0', tileID, 0);
     expect(stepLineBuild(build, UNBOUNDED_BUDGET)).toBe(true);
     expect(compiler).not.toHaveBeenCalled();
     const actual = build.byLayer.find(layer => layer.layerId === 'round')!.instances!.at(-1)!.geometry;
@@ -274,9 +271,9 @@ describe('worker solid line compilation', () => {
   it.each([SceneMode.SCENE2D, SceneMode.COLUMBUS_VIEW])('retains the scene-specific planar compiler (mode %s)', async (mode) => {
     const { tile, tileID } = await workerLines();
     const compiler = vi.spyOn(LineGeometryCache.prototype, 'compile');
-    const conversion = beginTileConversion(tile.buckets, tileID, 7, 'roads', undefined, 0, mode);
+    const conversion = beginTileConversion(tile.buckets, tileID, undefined, 0, mode);
     advanceTileConversion(conversion, UNBOUNDED_BUDGET);
-    const build = beginLineBuild(conversion.result.linePrimitives, tile.buckets, 'roads/0', tileID, 7, 0, true);
+    const build = beginLineBuild(conversion.result.linePrimitives, tile.buckets, 'roads/0', tileID, 0, true);
     expect(stepLineBuild(build, UNBOUNDED_BUDGET)).toBe(true);
     expect(compiler.mock.calls).toHaveLength(conversion.result.linePrimitives.length);
     for (const layer of build.byLayer) {
@@ -296,14 +293,14 @@ describe('worker solid line compilation', () => {
 
   it('recompiles only a changed layout or replaced source owner', async () => {
     const { tile, tileID } = await workerLines();
-    const conversion = beginTileConversion(tile.buckets, tileID, 7, 'roads', undefined, 0, SceneMode.SCENE3D);
+    const conversion = beginTileConversion(tile.buckets, tileID, undefined, 0, SceneMode.SCENE3D);
     advanceTileConversion(conversion, UNBOUNDED_BUDGET);
     const source = conversion.result.linePrimitives[0];
     const bucket = tile.buckets[source.layerId] as LineBucket;
     const original = bucket.featureLineJoinCaps[source.featureIndex] ?? bucket.lineJoinCap;
     bucket.featureLineJoinCaps[source.featureIndex] = { ...original, join: 'bevel' };
     const compiler = vi.spyOn(LineGeometryCache.prototype, 'compile');
-    const changed = beginLineBuild([source], tile.buckets, 'roads/0', tileID, 7, 0);
+    const changed = beginLineBuild([source], tile.buckets, 'roads/0', tileID, 0);
     expect(stepLineBuild(changed, UNBOUNDED_BUDGET)).toBe(true);
     expect(compiler).toHaveBeenCalledTimes(1);
     const expected = createLineGeometry(source.positions, { ...original, join: 'bevel', widthPx: 255 }, false, { tileID: tileID.canonical, tilePositions: source.tilePositions })!;
@@ -316,7 +313,7 @@ describe('worker solid line compilation', () => {
         ...source,
         positions: source.positions.slice(),
       },
-    ], tile.buckets, 'roads/0', tileID, 7, 0);
+    ], tile.buckets, 'roads/0', tileID, 0);
     expect(stepLineBuild(replaced, UNBOUNDED_BUDGET)).toBe(true);
     expect(compiler).toHaveBeenCalledTimes(1);
     discardLineBuild(replaced);
@@ -331,10 +328,10 @@ describe('worker solid line compilation', () => {
       material: new DashMaterial(new DashAtlas(256, 64)),
     };
     const compiler = vi.spyOn(LineGeometryCache.prototype, 'compile');
-    const conversion = beginTileConversion(tile.buckets, tileID, 7, 'roads', undefined, 0, SceneMode.SCENE3D);
+    const conversion = beginTileConversion(tile.buckets, tileID, undefined, 0, SceneMode.SCENE3D);
     advanceTileConversion(conversion, UNBOUNDED_BUDGET);
     expect(conversion.result.linePrimitives.every(source => source.prepared === undefined)).toBe(true);
-    const build = beginLineBuild(conversion.result.linePrimitives, tile.buckets, 'roads/0', tileID, 7, 0, false, dash);
+    const build = beginLineBuild(conversion.result.linePrimitives, tile.buckets, 'roads/0', tileID, 0, false, dash);
     expect(stepLineBuild(build, UNBOUNDED_BUDGET)).toBe(true);
     expect(compiler.mock.calls).toHaveLength(conversion.result.linePrimitives.length);
     for (const layer of build.byLayer) {

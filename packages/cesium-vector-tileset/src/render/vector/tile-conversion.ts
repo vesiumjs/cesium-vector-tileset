@@ -3,7 +3,6 @@ import type { Bucket } from '../../data/bucket';
 import type { FeatureIndex } from '../../data/feature-index';
 import type { CirclePrimitiveGeometry, FillPrimitiveGeometry, LinePrimitiveGeometry, ProjectedGeometryList } from '../../data/projected-geometry';
 import type { CanonicalTileID, OverscaledTileID } from '../../tile/tile-id';
-import type { TilePickObject } from '../../tileset-types';
 import type { Budget } from '../scene/frame-budget';
 import type { CircleFeatureStyle } from './feature-attributes';
 import { BufferPolygonMaterial, Cartesian3, Color } from 'cesium';
@@ -38,13 +37,19 @@ export interface PolygonRenderPrimitive {
   holes: number[];
   triangles: Uint32Array;
   material: BufferPolygonMaterial;
-  pickObject: TilePickObject;
+  layerId: string;
+  featureIndex: number;
+  /** Geometry instance id from {@link FeaturePicking.instanceId}. */
+  pickId: object;
 }
 
 export interface PointRenderPrimitive {
   position: Cartesian3;
   style: CircleFeatureStyle;
-  pickObject: TilePickObject;
+  layerId: string;
+  featureIndex: number;
+  /** Geometry instance id from {@link FeaturePicking.instanceId}. */
+  pickId: object;
 }
 
 export interface TileRenderResult {
@@ -67,15 +72,6 @@ function toColor(r: number, g: number, b: number, a: number): Color {
   return new Color(clamp(r), clamp(g), clamp(b), clamp(a));
 }
 
-function pickObject(tileId: string, layerId: string, featureIndex: number, generationId: number): TilePickObject {
-  return {
-    tileId,
-    layerId,
-    featureIndex,
-    generationId,
-  };
-}
-
 /**
  * Convert a tile's buckets into per-primitive rendering inputs for the
  * Buffer collection track (fill / line / circle).
@@ -86,7 +82,6 @@ interface ConvertFamily {
   bucket: Bucket;
   renderLayerIds: string[];
   branch: ConvertBranch;
-  tileId: string;
   workerGeometry?: import('../../data/projected-geometry').ProjectedBucketGeometry;
   fill?: import('../../data/projected-geometry').ProjectedBucketGeometry['fill'] | FillPrimitiveGeometry[];
   line?: import('../../data/projected-geometry').ProjectedBucketGeometry['lines'];
@@ -99,7 +94,6 @@ interface ConvertFamily {
  * coordinates remain shared with each published layer.
  */
 export interface TileConversionState {
-  generationId: number;
   picking: FeaturePicking;
   featureIndex?: FeatureIndex;
   families: ConvertFamily[];
@@ -117,8 +111,6 @@ export interface TileConversionState {
 export function beginTileConversion(
   buckets: { [layerId: string]: Bucket },
   tileID: TileID,
-  generationId: number,
-  sourceId?: string,
   skipLayerIds?: ReadonlySet<string>,
   styleZoom?: number,
   mode?: SceneMode,
@@ -188,9 +180,6 @@ export function beginTileConversion(
       bucket,
       renderLayerIds,
       branch,
-      tileId: sourceId
-        ? `${sourceId}/${tileID.key}`
-        : tileID.key,
       // Geometry conversion is independent of the family member's paint. Keep
       // one ECEF extraction per bucket and reuse it for every mapped layer.
       // The worker precomputes extraction when it parses the tile. Look up
@@ -208,7 +197,6 @@ export function beginTileConversion(
     styleZoom,
     mode,
     draped,
-    generationId,
     picking,
     featureIndex,
     result,
@@ -313,7 +301,6 @@ function* convertOneFeature(
 ): Generator<void, number> {
   const { bucket } = family;
   const { result } = state;
-  const tileId = family.tileId;
   const styleZoom = state.styleZoom;
 
   if (family.branch === 'fill' && bucket instanceof FillBucket) {
@@ -327,12 +314,9 @@ function* convertOneFeature(
       material: new BufferPolygonMaterial({
         color: toColor(style.color.red, style.color.green, style.color.blue, style.color.alpha),
       }),
-      pickObject: {
-        ...pickObject(tileId, layerId, primitive.featureIndex, state.generationId),
-        ...(state.picking.enabled('fill')
-          ? state.picking.feature(layerFor(bucket, layerId), state.featureIndex, primitive.featureIndex)
-          : {}),
-      },
+      layerId,
+      featureIndex: primitive.featureIndex,
+      pickId: state.picking.instanceId('fill', layerFor(bucket, layerId), state.featureIndex, primitive.featureIndex),
     });
   }
   else if (family.branch === 'line' && bucket instanceof LineBucket) {
@@ -359,12 +343,9 @@ function* convertOneFeature(
         primitive.position[2],
       ),
       style,
-      pickObject: {
-        ...pickObject(tileId, layerId, primitive.featureIndex, state.generationId),
-        ...(state.picking.enabled('circle')
-          ? state.picking.feature(layerFor(bucket, layerId), state.featureIndex, primitive.featureIndex)
-          : {}),
-      },
+      layerId,
+      featureIndex: primitive.featureIndex,
+      pickId: state.picking.instanceId('circle', layerFor(bucket, layerId), state.featureIndex, primitive.featureIndex),
     });
   }
   return state.primIndex + 1;

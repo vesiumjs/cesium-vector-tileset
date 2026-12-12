@@ -37,6 +37,7 @@ TypeScript 保持 `6.0.x`：`vue-tsc` 依赖 `typescript/lib/tsc`，`@typescript
 - 外部输入、取消、异步竞争、失效资源和 Worker 消息边界保留必要检查。内部已成立的类型和生命周期约束直接使用；缺少必要数据时明确失败，避免默认零值、静默跳过和猜测式回退掩盖错误。
 - 文件名使用 `kebab-case`，命名表达职责，使用 `value` 等完整常用词。注释解释单位、坐标系、所有权、上游差异及选择原因，不复述代码。
 - 依赖保持原版：不修改 `node_modules`、不创建 `patches`、不添加运行时猴子补丁或复制依赖接口的本地兼容层。上游限制说明事实及影响，在本项目既有职责内处理。
+  - 唯一例外：`render/scene/draped-surface-pass.ts` 的 `SceneHub` 在单个 scene 实例上替换 `VectorProvider.markForFrame` 与 `Globe.render`，因为 Cesium 没有让外部 primitive 参与贴地表面渲染的公开入口。它不改原型，最后一个使用者释放时恢复原方法。升级 Cesium 时须核对这两个方法的签名与调用时机；不得新增同类改写。
 
 ## 验证与测试取舍
 

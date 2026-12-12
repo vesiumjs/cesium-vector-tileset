@@ -37,7 +37,7 @@ import { GeometryPrimitive } from '../geometry/geometry-primitive';
 import { lineInputs } from '../geometry/line-input';
 import { isPatternStyleLayer } from '../pattern/pattern-layer';
 import { registerDrawBatch, registerLinePaint } from '../scene/draw-batch';
-import { FeaturePicking } from '../scene/feature-picking';
+import { FeaturePicking, instanceFeatureIndex } from '../scene/feature-picking';
 import { MAX_LINE_INSTANCES } from '../scene/frame-budget';
 import { constantValue, fillStyleForFeature, hasExplicitFillOutline, layerFor, lineStyleForFeature } from '../vector/feature-attributes';
 import { dashRowsForFeature } from './dash-material';
@@ -174,7 +174,6 @@ export interface LineBuildState {
   }>;
   buckets: { [layerId: string]: Bucket };
   tileId: string;
-  generationId: number;
   zoom: number;
   planar: boolean;
   dash?: LineDashResources;
@@ -190,7 +189,6 @@ export function beginLineBuild(
   buckets: { [layerId: string]: Bucket },
   tileId: string,
   tileID: CanonicalTileID | OverscaledTileID,
-  generationId: number,
   zoom: number,
   planar = false,
   dash?: LineDashResources,
@@ -205,7 +203,6 @@ export function beginLineBuild(
     byLayer: [],
     buckets,
     tileId,
-    generationId,
     zoom,
     planar,
     dash,
@@ -314,11 +311,11 @@ function* compileLineBuild(state: LineBuildState, sources: LinePrimitiveSourceLi
         const source = layer.sources[state.sourceIndex];
         if (bucket instanceof FillBucket) {
           layer.outlineInstances ??= [];
-          yield* appendFillOutlineInstances(layer.outlineInstances, source, bucket, state.tileId, state.generationId, layerId, state.zoom, state.picking, state.featureIndex);
+          yield* appendFillOutlineInstances(layer.outlineInstances, source, bucket, layerId, state.zoom, state.picking, state.featureIndex);
         }
         else {
           layer.instances ??= [];
-          const miterLimit = yield* appendLineLayerInstances(layer.instances, source, bucket, state.tileId, state.generationId, layerId, state.zoom, state.planar, layer.paintMode, state.geometryCache!, state.dash, layer.dash, layer.instanceCameraPaint ??= new Map(), state.picking, state.featureIndex);
+          const miterLimit = yield* appendLineLayerInstances(layer.instances, source, bucket, layerId, state.zoom, state.planar, layer.paintMode, state.geometryCache!, state.dash, layer.dash, layer.instanceCameraPaint ??= new Map(), state.picking, state.featureIndex);
           if (miterLimit !== undefined)
             layer.maximumMiterLimit = Math.max(layer.maximumMiterLimit ?? 0, miterLimit);
         }
@@ -418,12 +415,9 @@ export function* linePages(instances: GeometryInstance[]): Generator<GeometryIns
   }
 }
 
-interface LineInstanceId {
-  layerId: string;
-  featureIndex: number;
-}
 type LineGroup = {
-  instanceIds: LineInstanceId[];
+  /** Geometry instance ids; see {@link FeaturePicking.instanceId}. */
+  instanceIds: object[];
   zoomDependent: boolean;
   layerId: string;
 } & ({ kind: 'outline'; batch: Extract<DrawBatch, { kind: 'fill-outline' }> } | {
@@ -530,7 +524,7 @@ function* assembleLineCollection(state: LineBuildState): Generator<void> {
       lineGroups.set(primitive, {
         kind: 'outline',
         batch,
-        instanceIds: instances.map(instance => instance.id as LineInstanceId),
+        instanceIds: instances.map(instance => instance.id as object),
         zoomDependent: layer.zoomDependent,
         layerId: layer.layerId,
       });
@@ -556,7 +550,6 @@ function* assembleLineCollection(state: LineBuildState): Generator<void> {
           instances,
           layers,
           state.tileId,
-          state.generationId,
           state.zoom,
           translucentLineAppearance,
           state.clip,
@@ -583,10 +576,10 @@ function* assembleLineCollection(state: LineBuildState): Generator<void> {
         tileId: state.tileId,
         kind: layer.dash ? 'dash' : 'line',
       });
-      const first = instances[0].id as LineInstanceId;
+      const firstFeatureIndex = instanceFeatureIndex(instances[0].id);
       const bucket = state.buckets[layer.layerId];
       const style = layer.paintMode === 'uniform' && bucket
-        ? lineFeatureStyle(bucket, first.featureIndex, layer.layerId, state.zoom)
+        ? lineFeatureStyle(bucket, firstFeatureIndex, layer.layerId, state.zoom)
         : undefined;
       const uniforms = linePaintUniforms(
         state.clip,
@@ -606,9 +599,9 @@ function* assembleLineCollection(state: LineBuildState): Generator<void> {
         : undefined);
       lineGroups.set(primitive, {
         kind: 'line',
-        firstFeatureIndex: first.featureIndex,
+        firstFeatureIndex,
         instanceIds: layer.paintMode === 'instance'
-          ? instances.map(instance => instance.id as LineInstanceId)
+          ? instances.map(instance => instance.id as object)
           : [],
         paintMode: layer.paintMode,
         zoomDependent: layer.zoomDependent,
@@ -635,8 +628,6 @@ function* appendFillOutlineInstances(
   instances: GeometryInstance[],
   source: LinePrimitiveSource,
   bucket: FillBucket,
-  tileId: string,
-  generationId: number,
   layerId: string,
   zoom: number,
   picking: FeaturePicking,
@@ -672,16 +663,7 @@ function* appendFillOutlineInstances(
   });
   instances.push(new GeometryInstance({
     geometry,
-    id: {
-      type: 'line',
-      tileId,
-      layerId,
-      featureIndex: source.featureIndex,
-      generationId,
-      ...(picking.enabled('fill')
-        ? picking.feature(layerFor(bucket, layerId), featureIndex, source.featureIndex)
-        : {}),
-    },
+    id: picking.instanceId('fill', layerFor(bucket, layerId), featureIndex, source.featureIndex),
     attributes: {
       color: ColorGeometryInstanceAttribute.fromColor(style.outlineColor),
       ...(picking.enabled('fill')
@@ -701,8 +683,6 @@ function* appendLineLayerInstances(
   instances: GeometryInstance[],
   source: LinePrimitiveSource,
   bucket: Bucket | undefined,
-  tileId: string,
-  generationId: number,
   layerId: string,
   zoom: number,
   planar: boolean,
@@ -739,18 +719,9 @@ function* appendLineLayerInstances(
       : options.miterLimit);
     instances.push(new GeometryInstance({
       geometry,
-      id: {
-        type: 'line',
-        tileId,
-        layerId,
-        featureIndex: source.featureIndex,
-        generationId,
-        ...(picking.enabled(bucket instanceof FillBucket
-          ? 'fill'
-          : 'line')
-          ? picking.feature(layerFor(bucket, layerId), featureIndex, source.featureIndex)
-          : {}),
-      },
+      id: picking.instanceId(bucket instanceof FillBucket
+        ? 'fill'
+        : 'line', layerFor(bucket, layerId), featureIndex, source.featureIndex),
       attributes: {
         ...(picking.enabled(bucket instanceof FillBucket
           ? 'fill'
@@ -951,7 +922,7 @@ export function captureUniformLinePaint(collection: PrimitiveCollection, buckets
           return;
         appliedZoom = zoom;
         for (const [index, id] of group.instanceIds.entries()) {
-          const style = committed!.get(id.featureIndex)!(zoom);
+          const style = committed!.get(instanceFeatureIndex(id))!(zoom);
           const value = [
             lineWidth(style.widthPx),
             style.gapWidthPx,
@@ -1062,17 +1033,17 @@ export function updateLinePaint(
       continue;
     }
     if (group.kind === 'line' && buckets[group.layerId] instanceof LineBucket)
-      group.committedPaint = freezeLineFeaturePaint(buckets[group.layerId] as LineBucket, group.layerId, group.instanceIds.map(id => id.featureIndex));
+      group.committedPaint = freezeLineFeaturePaint(buckets[group.layerId] as LineBucket, group.layerId, group.instanceIds.map(instanceFeatureIndex));
     const styles = new Map<number, LineFeatureStyle>();
-    for (const id of group.instanceIds) {
-      const bucket = buckets[id.layerId];
-      if (!bucket) {
-        continue;
-      }
-      let style = styles.get(id.featureIndex);
+    const bucket = buckets[group.layerId];
+    for (const id of bucket
+      ? group.instanceIds
+      : []) {
+      const featureIndex = instanceFeatureIndex(id);
+      let style = styles.get(featureIndex);
       if (!style) {
-        style = lineFeatureStyle(bucket, id.featureIndex, id.layerId, zoom);
-        styles.set(id.featureIndex, style);
+        style = lineFeatureStyle(bucket!, featureIndex, group.layerId, zoom);
+        styles.set(featureIndex, style);
       }
       const attributes = primitive.getGeometryInstanceAttributes(id);
       if (group.kind === 'line') {

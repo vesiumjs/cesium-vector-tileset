@@ -395,17 +395,15 @@ export class CircleCollection extends RuntimeCircleCollection {
           }
         : {}),
     };
-    const entry = {
-      position: point.position,
-      style: point.style,
-      pickObject: point.pickObject,
+    const entry: CircleEntry = {
+      ...point,
       attributes,
       index: this._pending.length,
     };
     this.entries.push(entry);
     this._pending.push(entry);
     this._instances.push(new GeometryInstance({
-      id: point.pickObject,
+      id: point.pickId,
       attributes,
       geometry: circleGeometry(point.position, this._subdivided),
     }));
@@ -496,7 +494,7 @@ export class CircleCollection extends RuntimeCircleCollection {
 
   updatePaint(bucket: CircleBucket, zoom: number): void {
     for (const entry of this.entries) {
-      const style = circleStyleForFeature(bucket, entry.pickObject.featureIndex, this.layerId, zoom);
+      const style = circleStyleForFeature(bucket, entry.featureIndex, this.layerId, zoom);
       const previous = entry.style;
       if (previous.color.toRgba() !== style.color.toRgba())
         entry.primitive!.setAttribute(entry, 'color', ColorGeometryInstanceAttribute.toValue(style.color));

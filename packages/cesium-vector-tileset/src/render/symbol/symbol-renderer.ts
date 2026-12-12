@@ -557,7 +557,6 @@ function updateSymbolAttributePaint(paint: NonNullable<SymbolHalf['paint']>): vo
 /** Main-thread inputs for one tile's symbol batches. */
 export interface SymbolTileInput {
   tileId: string;
-  generationId?: number;
   featureIndex?: FeatureIndex;
   /** Cache key for the geometry extraction (stable per tile bucket instance). */
   tileKey: string;
@@ -1230,14 +1229,7 @@ export class SymbolTileRenderer {
           return {
             vertexStart: instance.vertexStart,
             vertexCount: instance.vertexCount,
-            id: {
-              ...this._picking.feature(layer, input.featureIndex, range.index),
-              tileId: input.tileId,
-              generationId: input.generationId,
-              part: half.part,
-              symbolIndex,
-              featureIndex: range.index,
-            },
+            id: this._picking.feature(layer, input.featureIndex, range.index),
           };
         });
       }

@@ -13,22 +13,8 @@ export interface TilesetPickObject {
   properties: Record<string, unknown>;
 }
 
-/** Picked fill, line or extrusion pattern feature. */
-export interface PatternPickObject extends TilesetPickObject {
-  type: 'fill' | 'line' | 'fill-extrusion';
-  featureIndex: number;
-}
-
 /** Picked raster tile; raster layers carry no feature properties. */
 export type RasterPickObject = TilesetPickObject & { type: 'raster' };
-
-/** Tile feature identity that vector buffer and extrusion ids also carry. */
-export interface TilePickObject {
-  tileId: string;
-  layerId: string;
-  featureIndex: number;
-  generationId: number;
-}
 
 /** Unpremultiplied RGBA pixels for a named style image. */
 export interface TilesetImage {

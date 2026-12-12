@@ -505,7 +505,7 @@ export class VectorPaintUpdater {
         if (!record.paint.lineBuild || !canResumeLineBuild(record.paint.lineBuild)) {
           if (record.paint.lineBuild)
             discardLineBuild(record.paint.lineBuild);
-          record.paint.lineBuild = beginLineBuild(record.linePrimitives, record.buckets, tileId, record.tileID, record.generationId, zoom, record.mode !== SceneMode.SCENE3D, dash, this._options.picking, record.featureIndex);
+          record.paint.lineBuild = beginLineBuild(record.linePrimitives, record.buckets, tileId, record.tileID, zoom, record.mode !== SceneMode.SCENE3D, dash, this._options.picking, record.featureIndex);
         }
         const build = record.paint.lineBuild;
         build.zoom = zoom;
@@ -675,7 +675,7 @@ export class VectorPaintUpdater {
       }
     }
     if (rebuild) {
-      const replacement = buildExtrusionCollection(record.buckets, record.tileID, tileId, record.generationId, zoom, lighting, this._options.picking, record.featureIndex)
+      const replacement = buildExtrusionCollection(record.buckets, record.tileID, tileId, zoom, lighting, this._options.picking, record.featureIndex)
         ?? new PrimitiveCollection();
       this._options.replace(tileId, 'extrusions', extrusions, replacement, replacements);
     }
@@ -781,7 +781,7 @@ function updateStandardRenderEntries(record: VectorTileRecord, zoom: number): vo
     return;
   }
   for (const entry of standard.polygons) {
-    const { layerId, featureIndex } = entry.id;
+    const { layerId, featureIndex } = entry;
     const bucket = record.buckets[layerId];
     if (!(bucket instanceof FillBucket)) {
       continue;
@@ -792,7 +792,7 @@ function updateStandardRenderEntries(record: VectorTileRecord, zoom: number): vo
     if (entry.rgba !== rgba || entry.show !== show) {
       const attributes = entry.primitive.getGeometryInstanceAttributes(entry.id);
       if (!attributes) {
-        throw new Error(`Missing Cesium geometry instance ${entry.id.layerId}/${entry.id.featureIndex} in ${entry.id.tileId}`);
+        throw new Error(`Missing Cesium geometry instance ${layerId}/${featureIndex}`);
       }
       if (entry.rgba !== rgba) {
         attributes.color = ColorGeometryInstanceAttribute.toValue(style.color, colorValue);

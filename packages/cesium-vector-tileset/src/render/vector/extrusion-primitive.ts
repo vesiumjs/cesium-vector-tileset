@@ -1,10 +1,10 @@
 import type { GeometryInstance, PrimitiveCollection } from 'cesium';
 import type { FillExtrusionBucket } from '../../data/bucket-runtime';
-import type { TilePickObject } from '../../tileset-types';
 import type { ExtrusionLighting } from './extrusion-geometry';
 import { Cartesian2, Cartesian3, CullFace } from 'cesium';
 import { ExtrusionAppearance } from '../geometry/extrusion-appearance';
 import { ExtrusionGeometryPrimitive } from '../geometry/geometry-primitive';
+import { instanceFeatureIndex } from '../scene/feature-picking';
 import { EXTRUSION_LIGHT_ROTATION_SHADER, freezeExtrusionTranslation } from './extrusion-geometry';
 import { constantValue, extrusionStyleForFeature, layerFor } from './feature-attributes';
 
@@ -70,7 +70,9 @@ export const deferredExtrusionLayers = new WeakMap<PrimitiveCollection, string[]
 
 /** Native geometry owns shape; its instance table and Appearance own live paint. */
 export class ExtrusionPrimitive extends ExtrusionGeometryPrimitive {
-  private readonly _ids: TilePickObject[];
+  private readonly _ids: object[];
+
+  private readonly _featureIndices: number[];
 
   private readonly _heights: Float64Array;
 
@@ -101,7 +103,8 @@ export class ExtrusionPrimitive extends ExtrusionGeometryPrimitive {
     };
     super({ geometryInstances: instances, appearance, allowPicking });
     this._paintAppearance = appearance;
-    this._ids = instances.map(instance => instance.id as TilePickObject);
+    this._ids = instances.map(instance => instance.id as object);
+    this._featureIndices = this._ids.map(instanceFeatureIndex);
     this._heights = new Float64Array(instances.length * 2);
     let visible = false;
     for (const [index, instance] of instances.entries()) {
@@ -148,16 +151,16 @@ export class ExtrusionPrimitive extends ExtrusionGeometryPrimitive {
   updatePaint(bucket: FillExtrusionBucket, layerId: string, zoom: number): boolean {
     // Validate shape before changing any Native paint, so a replacement keeps
     // the complete predecessor while its new geometry is prepared.
-    for (const [index, id] of this._ids.entries()) {
-      const style = extrusionStyleForFeature(bucket, id.featureIndex, layerId, zoom);
+    for (const [index, featureIndex] of this._featureIndices.entries()) {
+      const style = extrusionStyleForFeature(bucket, featureIndex, layerId, zoom);
       if (style.base !== this._heights[index * 2] || style.height !== this._heights[index * 2 + 1]) {
         return false;
       }
     }
     let translucent = false;
     let visible = false;
-    for (const id of this._ids) {
-      const style = extrusionStyleForFeature(bucket, id.featureIndex, layerId, zoom);
+    for (const [index, id] of this._ids.entries()) {
+      const style = extrusionStyleForFeature(bucket, this._featureIndices[index], layerId, zoom);
       const attributes = this.getGeometryInstanceAttributes(id);
       const color = style.color;
       colorValue[0] = color.red;

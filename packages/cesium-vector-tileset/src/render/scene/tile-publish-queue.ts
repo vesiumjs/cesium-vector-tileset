@@ -887,7 +887,6 @@ export class TilePublishQueue {
       job.symbolBuild ??= symbol.beginBuild({
         tileId: job.tileId,
         featureIndex: job.generation.featureIndex,
-        generationId: job.generation.id,
         tileKey: job.generation.data.tileID.key,
         tileID: job.generation.data.tileID,
         buckets: job.generation.data.buckets,
