@@ -59,9 +59,6 @@ export class TransferRegistry {
     return this.constructors.has(constructor);
   }
 
-  /**
-   * @internal
-   */
   private registrationFor(input: object): Registration | undefined {
     const prototype = Object.getPrototypeOf(input);
     if (prototype === null)
@@ -78,9 +75,6 @@ export class TransferRegistry {
     return undefined;
   }
 
-  /**
-   * @internal
-   */
   private isBuiltin(input: unknown, registration?: Registration): boolean {
     if (input === null || input === undefined || typeof input !== 'object') {
       return typeof input !== 'function' && typeof input !== 'symbol' && typeof input !== 'bigint';

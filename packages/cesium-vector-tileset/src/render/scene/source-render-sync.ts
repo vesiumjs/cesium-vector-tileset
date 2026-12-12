@@ -124,9 +124,6 @@ export class SourceRenderSync {
     };
   }
 
-  /**
-   * @internal
-   */
   private _syncRaster(
     sourceId: string,
     tilePyramid: TilePyramid,
@@ -171,9 +168,6 @@ export class SourceRenderSync {
     return { ready, memoryChanged };
   }
 
-  /**
-   * @internal
-   */
   private _syncPattern(
     sourceId: string,
     tilePyramid: TilePyramid,

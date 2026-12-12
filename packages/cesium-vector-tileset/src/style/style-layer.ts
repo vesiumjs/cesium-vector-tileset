@@ -360,9 +360,6 @@ export abstract class StyleLayer<
     }) as LayerSpecification;
   }
 
-  /**
-   * @internal
-   */
   private _validate(validate: Validator, key: string, name: string, value: unknown, options: StyleSetterOptions = {}): boolean {
     return validateAndEmit(this, validate, {
       key,

@@ -291,9 +291,6 @@ export class SceneCollections {
     }
   }
 
-  /**
-   * @internal
-   */
   private _syncDrapedCollection(collection: BufferPolygonCollection): void {
     let tileVisible = this._vectorVisibility.get(collection);
     if (tileVisible === undefined) {
@@ -388,9 +385,6 @@ export class SceneCollections {
     }
   }
 
-  /**
-   * @internal
-   */
   private _contains(collection: SceneCollection): boolean {
     const parent = this._parents.get(collection);
     return parent
@@ -398,16 +392,10 @@ export class SceneCollections {
       : this._root.contains(collection);
   }
 
-  /**
-   * @internal
-   */
   private _visible(collection: SceneCollection): boolean {
     return this._root.show && collection.show && this._parents.get(collection)?.show !== false;
   }
 
-  /**
-   * @internal
-   */
   private _applyPrimitivePublication(update: PrimitiveTileUpdate): void {
     for (const [primitive, parent] of update.parents ?? []) {
       this._parents.set(primitive, parent);
@@ -459,9 +447,6 @@ export class SceneCollections {
     this.queueFirstUpdate(update.added, false);
   }
 
-  /**
-   * @internal
-   */
   private _applySymbolPublication(tileId: string, symbol: SymbolPublication): void {
     const firstUpdates = symbol.added.filter(collection => !readyPrimitives(collection));
     const old = new Set<PrimitiveCollection>();
@@ -508,9 +493,6 @@ export class SceneCollections {
     this.queueFirstUpdate(firstUpdates, false);
   }
 
-  /**
-   * @internal
-   */
   private _applyVectorPublication(result: TilePublishResult, vector: VectorPublication): void {
     // Detail stages append to the committed generation. They must join its
     // pending handoff instead of retiring the surface the renderer still owns.
@@ -591,9 +573,6 @@ export class SceneCollections {
     this.queueFirstUpdate(vector.added);
   }
 
-  /**
-   * @internal
-   */
   private _bindReplacement(collection: SceneCollection, replacement: SceneReplacement): void {
     let replacements = this._replacementForCollection.get(collection);
     if (!replacements) {
@@ -603,9 +582,6 @@ export class SceneCollections {
     replacements.add(replacement);
   }
 
-  /**
-   * @internal
-   */
   private _unbindReplacement(collection: SceneCollection, replacement: SceneReplacement): void {
     const replacements = this._replacementForCollection.get(collection);
     replacements?.delete(replacement);
@@ -613,9 +589,6 @@ export class SceneCollections {
       this._replacementForCollection.delete(collection);
   }
 
-  /**
-   * @internal
-   */
   private _beginReplacement(
     kind: SceneReplacement['kind'],
     tileId: string,
@@ -891,9 +864,6 @@ export class SceneCollections {
     return { units, renderNeeded };
   }
 
-  /**
-   * @internal
-   */
   private _hasRenderFirstUpdates(): boolean {
     for (const queue of this._firstUpdates) {
       for (const collection of queue.keys()) {
@@ -907,9 +877,6 @@ export class SceneCollections {
     return false;
   }
 
-  /**
-   * @internal
-   */
   private _requestFirstUpdateContinuation(): void {
     if (!this.idlePreparationsEnabled || this._hasRenderFirstUpdates())
       this._requestRender();
@@ -948,9 +915,6 @@ export class SceneCollections {
     };
   }
 
-  /**
-   * @internal
-   */
   private _removeFirstUpdate(collection: SceneCollection): void {
     for (const queue of this._firstUpdates) {
       queue.delete(collection);
@@ -1178,9 +1142,6 @@ export class SceneCollections {
     }
   }
 
-  /**
-   * @internal
-   */
   private _finishReplacement(replacement: SceneReplacement, readyToDraw?: Set<SceneCollection>, budget?: Budget): void {
     if ((replacement.generation && !replacement.generation.complete) || replacement.waiting.size > 0
       || (replacement.kind === 'symbol' && !this._isSymbolPlaced(replacement.tileId))) {
@@ -1220,9 +1181,6 @@ export class SceneCollections {
     this._requestRender();
   }
 
-  /**
-   * @internal
-   */
   private _forgetReplacement(replacement: SceneReplacement): void {
     this._replacements.delete(replacement);
     for (const collection of replacement.next) {
@@ -1234,9 +1192,6 @@ export class SceneCollections {
     }
   }
 
-  /**
-   * @internal
-   */
   private _cancelReplacement(replacement: SceneReplacement): void {
     this._forgetReplacement(replacement);
     for (const collection of replacement.old) {

@@ -247,9 +247,6 @@ class LayerCommand extends ClearCommand<NativeContext, NativePassState> {
     }
   };
 
-  /**
-   * @internal
-   */
   private _resources(context: NativeContext): void {
     const width = context.drawingBufferWidth;
     const height = context.drawingBufferHeight;
@@ -315,9 +312,6 @@ class LayerCommand extends ClearCommand<NativeContext, NativePassState> {
     }
   }
 
-  /**
-   * @internal
-   */
   private _destroyResources(): void {
     if (this._framebuffer) {
       this._framebuffer.destroy();

@@ -323,7 +323,6 @@ export class CRSWorld implements WorldCoordinateHelper {
    * The inverse at a world position, or `null` without a finite answer that
    * `forward` takes back to the position, as proj4 gives past the edge of a
    * world projection.
-   * @internal
    */
   private _inverse(x: number, y: number): number[] | null {
     const position = this._finiteInverse(x, y);
@@ -342,7 +341,6 @@ export class CRSWorld implements WorldCoordinateHelper {
    * edge of some projections. Unlike {@link _inverse} it skips the round trip,
    * so it is the last answer for a converter that never leads back within
    * {@link ROUND_TRIP_TOLERANCE}.
-   * @internal
    */
   private _finiteInverse(x: number, y: number): number[] | null {
     const { origin: [originX, originY], extentAtZoom0: extent } = this.tileMatrixSet;
@@ -360,7 +358,6 @@ export class CRSWorld implements WorldCoordinateHelper {
 
   /**
    * Walks the meridian through the centre a degree at a time towards `pole`.
-   * @internal
    */
   private _latitudeLimit(pole: number): number {
     const center = this.lngLatFromWorld(0.5, 0.5);
@@ -377,7 +374,6 @@ export class CRSWorld implements WorldCoordinateHelper {
 
   /**
    * CRS distance between a position and the one a hundredth of a degree from it towards the equator.
-   * @internal
    */
   private _meridianStretch(lng: number, lat: number): number {
     const [x, y] = this._projection.forward([lng, lat]);
@@ -390,9 +386,6 @@ export class CRSWorld implements WorldCoordinateHelper {
     return Math.hypot(towardX - x, towardY - y);
   }
 
-  /**
-   * @internal
-   */
   private _inverseTowardCenter(x: number, y: number): number[] | null {
     let answered = 0;
     let unanswered = 1;

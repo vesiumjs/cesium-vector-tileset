@@ -392,9 +392,6 @@ export class LineTileClip {
     return this.uniforms;
   }
 
-  /**
-   * @internal
-   */
   private _longitudePlane(edge: number, dimension: number): Cartesian4 {
     const index = edge % dimension;
     // Canonical edges share one angle, including +/-pi. Quadrants use exact
@@ -411,9 +408,6 @@ export class LineTileClip {
     return new Cartesian4(-Math.sin(longitude), Math.cos(longitude), 0, 0);
   }
 
-  /**
-   * @internal
-   */
   private _updateView(): void {
     if (this._mode !== 'none' && this._projectedWith !== this._projection) {
       const projection = this._projection!;

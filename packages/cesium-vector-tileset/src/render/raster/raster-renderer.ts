@@ -605,9 +605,6 @@ export class RasterTileRenderer {
     return false;
   }
 
-  /**
-   * @internal
-   */
   private _retainTile(tileId: string): RasterTileUpdate['retained'] {
     const entries = this._tiles.get(tileId);
     if (!entries)
@@ -701,9 +698,6 @@ export class RasterTileRenderer {
     return this._retainTile(tileId);
   }
 
-  /**
-   * @internal
-   */
   private _dynamicBatchKey(image: RasterMaterialImage, layerId: string, mode?: SceneMode): string {
     let imageId = this._dynamicImageIds.get(image);
     if (imageId === undefined) {
@@ -830,9 +824,6 @@ export class RasterTileRenderer {
     };
   }
 
-  /**
-   * @internal
-   */
   private _addDynamicTile(
     tileId: string,
     tileID: TileID,
@@ -945,9 +936,6 @@ export class RasterTileRenderer {
     return update;
   }
 
-  /**
-   * @internal
-   */
   private _rebuildDynamicBatch(batch: DynamicRasterBatch): RasterTileUpdate {
     const update: RasterTileUpdate = {
       removed: [],
@@ -1297,9 +1285,6 @@ export class RasterTileRenderer {
       entry.material.setCoverage(entry.tileID, children);
   }
 
-  /**
-   * @internal
-   */
   private _rebuildTile(tileId: string, entries: StaticRasterEntry[]): RasterTileUpdate {
     const first = entries[0];
     const removed = this.removeTile(tileId);

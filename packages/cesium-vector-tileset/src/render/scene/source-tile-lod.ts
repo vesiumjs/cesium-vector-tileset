@@ -299,7 +299,6 @@ export class SourceTileLod {
   /**
    * A candidate resolved into the source's own zoom limits, in the copy
    * `_desiredZoom` expects.
-   * @internal
    */
   private _clampedID(id: OverscaledTileID): { canonicalZoom: number; overscaledZoom: number; x: number; y: number } {
     const capped = (this._reparse ? id.canonical.z : id.overscaledZ) > this._maxZoom;
@@ -314,9 +313,6 @@ export class SourceTileLod {
     };
   }
 
-  /**
-   * @internal
-   */
   private _desiredZoom(zoom: number, tileX: number, tileY: number, wrap: number): number {
     const camera = this._camera;
     let desired = this._centerZoom;

@@ -163,9 +163,6 @@ export class CanvasSource extends ImageSource {
     return this._playing;
   }
 
-  /**
-   * @internal
-   */
   private _hasInvalidDimensions(): boolean {
     const canvas = this.canvas;
     if (!canvas)
@@ -178,9 +175,6 @@ export class CanvasSource extends ImageSource {
     return false;
   }
 
-  /**
-   * @internal
-   */
   private _getCanvas(): HTMLCanvasElement | undefined {
     const configuredCanvas = this.options.canvas;
     if (configuredCanvas instanceof HTMLCanvasElement) {

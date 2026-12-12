@@ -372,9 +372,6 @@ export class VectorPaintUpdater {
     return { replacements, ready };
   }
 
-  /**
-   * @internal
-   */
   private _updateFillCameraPaint(record: VectorTileRecord, frame: VectorPaintFrame): void {
     for (const collection of record.collections.values()) {
       const owners = fillCameraPaintOwners.get(collection);
@@ -623,7 +620,6 @@ export class VectorPaintUpdater {
    * Apply extrusion paint through Native attributes and uniforms, rebuilding
    * only changed height/base or a layer's deferred first upload. Validate its
    * own revisions even when surface paint is cached.
-   * @internal
    */
   private _refreshExtrusions(
     tileId: string,

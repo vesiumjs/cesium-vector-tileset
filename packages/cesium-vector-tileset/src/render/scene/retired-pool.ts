@@ -85,9 +85,6 @@ export class RetiredPool<T> {
     return this._trim();
   }
 
-  /**
-   * @internal
-   */
   private _trim(): Array<{ key: string; value: T }> {
     const evicted: Array<{ key: string; value: T }> = [];
     while (this._entries.size > this._capacity) {

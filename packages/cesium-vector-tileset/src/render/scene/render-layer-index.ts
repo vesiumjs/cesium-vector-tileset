@@ -141,9 +141,6 @@ export class RenderLayerIndex {
     return this._visibility;
   }
 
-  /**
-   * @internal
-   */
   private _sourceLayers(sourceId: string): SourceLayers {
     const revision = this._style.renderRevision;
     const cached = this._sourceCache.get(sourceId);

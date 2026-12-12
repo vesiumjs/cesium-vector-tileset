@@ -421,7 +421,6 @@ export class Layout<Props> {
 
   /**
    * rootKey of a property, e.g. `layers[3].layout.line-cap`.
-   * @internal
    */
   private _propertyRootKey(name: keyof Props): string {
     return `${this._rootKey}.${String(name)}`;

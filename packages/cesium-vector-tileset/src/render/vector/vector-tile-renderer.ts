@@ -202,9 +202,6 @@ export class VectorTileRenderer {
     this._heightReference = heightReference;
   }
 
-  /**
-   * @internal
-   */
   private _isDraping(): boolean {
     return this._vectorProvider !== undefined && isClampHeightReference(this._heightReference);
   }
@@ -282,9 +279,6 @@ export class VectorTileRenderer {
     this._vectorProvider = undefined;
   }
 
-  /**
-   * @internal
-   */
   private _undrapeAll(provider: VectorDrapingProvider | undefined): void {
     this._drapeOrder = [];
     this._drapeOrderDirty = false;
@@ -307,9 +301,6 @@ export class VectorTileRenderer {
     this._drapeHolds.clear();
   }
 
-  /**
-   * @internal
-   */
   private _undrape(provider: VectorDrapingProvider | undefined, collection: VectorCollection): void {
     if (collection instanceof BufferPolygonCollection && this._drapeOrder.includes(collection)) {
       this._drapeOrder = this._drapeOrder.filter(owned => owned !== collection);
@@ -749,7 +740,6 @@ export class VectorTileRenderer {
    * contents but a different blend option. The Buffer*Collection classes only
    * accept a blend option at construction, so a material alpha crossing the
    * opaque boundary requires a rebuild.
-   * @internal
    */
   private _replaceCollection(
     tileId: string,
@@ -781,9 +771,6 @@ export class VectorTileRenderer {
       this._heldCollections.set(collection, ++this._nextHeldId);
   }
 
-  /**
-   * @internal
-   */
   private _registerDrawLayers(kind: string, collection: VectorCollection, linePrimitives: TileRenderResult['linePrimitives'], tileId: string): void {
     this._tileForCollection.set(collection, tileId);
     if (kind === 'lines') {

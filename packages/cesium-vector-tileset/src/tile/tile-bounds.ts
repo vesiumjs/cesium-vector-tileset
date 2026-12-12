@@ -52,7 +52,6 @@ export class TileBounds {
   /**
    * Bounds against the lng/lat rectangle of a tile in another world. Either
    * interval may cross the antimeridian.
-   * @internal
    */
   private _intersects(tileID: CanonicalTileID): boolean {
     const [west, south, east, north] = this.bounds;

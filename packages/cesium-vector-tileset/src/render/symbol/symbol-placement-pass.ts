@@ -177,9 +177,6 @@ export class SymbolPlacementScope<Batch extends SymbolPlacementBatch> {
     return this._observeRecency(this._currentZoom);
   }
 
-  /**
-   * @internal
-   */
   private _observeRecency(zoom: number | undefined): boolean {
     const placedZoom = this._view?.cameraZoom;
     // MapLibre Placement.stillRecent reduces recency only once zoom stops.
@@ -193,9 +190,6 @@ export class SymbolPlacementScope<Batch extends SymbolPlacementBatch> {
     return changed;
   }
 
-  /**
-   * @internal
-   */
   private _commitRecency(view: PlacementView, current: PlacementView): void {
     this._lastCommitMs = performance.now();
     this._recencyDeadline = this._lastCommitMs + this._recencyMs;

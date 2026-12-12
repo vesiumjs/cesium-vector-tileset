@@ -115,9 +115,6 @@ export class GlyphSource {
     return await this._downloadAndCacheRangePromise(stack, id, url);
   }
 
-  /**
-   * @internal
-   */
   private async _downloadAndCacheRangePromise(stack: string, id: string, url: string): Promise<GlyphResult> {
     // Try to get the glyph from the cache of server-side glyphs by PBF range.
     const entry = this.entries[stack];
@@ -166,7 +163,6 @@ export class GlyphSource {
 
   /**
    * Tiles share a font's pending draw while retaining independent response bitmaps.
-   * @internal
    */
   private _loadLocalGlyph(entry: Entry, stack: string, id: string): Promise<StyleGlyph> {
     const glyph = entry.glyphs[id];
@@ -181,9 +177,6 @@ export class GlyphSource {
     });
   }
 
-  /**
-   * @internal
-   */
   private _warnOnMissingGlyphRange(range: number, id: number, err: Error): void {
     const begin = range * 256;
     const end = begin + 255;
@@ -193,7 +186,6 @@ export class GlyphSource {
 
   /**
    * Returns whether the given codepoint should be rendered locally.
-   * @internal
    */
   private _charUsesLocalIdeographFontFamily(id: number): boolean {
     return !!this.localIdeographFontFamily && codePointUsesLocalIdeographFontFamily(id);
@@ -201,7 +193,6 @@ export class GlyphSource {
 
   /**
    * Draws a glyph offscreen using TinySDF, creating a TinySDF instance lazily.
-   * @internal
    */
   private async _drawGlyph(entry: Entry, stack: string, id: string): Promise<StyleGlyph> {
     // The CJK fallback font specified by the developer takes precedence over the last resort fontstack in the style specification.
@@ -252,9 +243,6 @@ export class GlyphSource {
     };
   }
 
-  /**
-   * @internal
-   */
   private async _createTinySDF(stack: string | false, emsWide: number = 1): Promise<TinySDF> {
     // Escape and quote the font family list for use in CSS.
     const fontFamilies = stack
@@ -300,7 +288,6 @@ export class GlyphSource {
 
   /**
    * Sniffs the font style out of a font family name.
-   * @internal
    */
   private _fontStyle(fontFamily: string): string {
     if (/italic/i.test(fontFamily)) {
@@ -314,7 +301,6 @@ export class GlyphSource {
 
   /**
    * Sniffs the font weight out of a font family name.
-   * @internal
    */
   private _fontWeight(fontFamily: string): string | undefined {
     // Based on the OpenType specification

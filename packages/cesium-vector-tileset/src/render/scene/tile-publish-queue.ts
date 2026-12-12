@@ -217,9 +217,6 @@ export class TilePublishQueue {
     return { steps, ready, renderNeeded: renderNeeded || ready > 0 };
   }
 
-  /**
-   * @internal
-   */
   private _inspectBuilds(): { jobs: PublishJob[]; renderNeeded: boolean } {
     if (this.size === 0)
       return { jobs: [], renderNeeded: false };
@@ -287,9 +284,6 @@ export class TilePublishQueue {
     return { jobs, renderNeeded };
   }
 
-  /**
-   * @internal
-   */
   private _requestBuildContinuation(): void {
     if (this.size > 0 && (!this.idlePreparationsEnabled || this.inspectBuilds().renderNeeded))
       this._options.requestRender();
@@ -378,9 +372,6 @@ export class TilePublishQueue {
     }
   }
 
-  /**
-   * @internal
-   */
   private _enqueue(sourceId: string, tile: Tile, generation?: TileGeneration): void {
     // A structural style change reparses the worker payload. Its old buckets
     // and atlas still cover the scene, but must not publish as the new style.
@@ -551,7 +542,6 @@ export class TilePublishQueue {
 
   /**
    * Spend one Scene admission quota fairly; only its first unit may start spent.
-   * @internal
    */
   private _drainMinimum(budget: Budget, maxCommits: number): number {
     const minimum = budget.takeMinimumProgress?.() ?? false;
@@ -601,9 +591,6 @@ export class TilePublishQueue {
     return committed;
   }
 
-  /**
-   * @internal
-   */
   private _stepTrack(job: PublishJob, track: PublishTrack, budget: Budget): number {
     this._begin(job);
     if (track === 'symbols') {
@@ -643,9 +630,6 @@ export class TilePublishQueue {
     return 1;
   }
 
-  /**
-   * @internal
-   */
   private _drainPatternRefreshes(budget: Budget, viewpoint?: Viewpoint): void {
     for (const [tileId, refresh] of prioritize(this._patternRefreshes, ([, job]) => job.tileID, viewpoint)) {
       if (budget.exhausted) {
@@ -665,9 +649,6 @@ export class TilePublishQueue {
     }
   }
 
-  /**
-   * @internal
-   */
   private _discard(job: PublishJob): void {
     if (job.vectorBuild)
       this._options.vector.discardTileBuild(job.vectorBuild);
@@ -679,9 +660,6 @@ export class TilePublishQueue {
     }
   }
 
-  /**
-   * @internal
-   */
   private _excludedLayers(data: TileGenerationData): Set<string> {
     const style = this._options.style();
     const excluded = new Set<string>();
@@ -694,9 +672,6 @@ export class TilePublishQueue {
     return excluded;
   }
 
-  /**
-   * @internal
-   */
   private _isCurrent(job: PublishJob): boolean {
     return job.tile.state !== 'reloading'
       && this._options.isRenderable(job.sourceId, job.generation.data.tileID.key)
@@ -705,7 +680,6 @@ export class TilePublishQueue {
 
   /**
    * Reserve the shared generation without advancing geometry conversion.
-   * @internal
    */
   private _begin(job: PublishJob): void {
     if (job.symbols === 'pending' && !job.symbolBuild && this._options.symbolLayers(job.sourceId).length === 0) {
@@ -742,9 +716,6 @@ export class TilePublishQueue {
     job.generation.reserve(job.vectorBuild.generationId);
   }
 
-  /**
-   * @internal
-   */
   private _vectorBuild(job: PublishJob): VectorTileBuildState {
     // _begin starts the build for every surface phase before 'pattern'.
     if (!job.vectorBuild)
@@ -752,9 +723,6 @@ export class TilePublishQueue {
     return job.vectorBuild;
   }
 
-  /**
-   * @internal
-   */
   private _buildVector(job: PublishJob, build: VectorTileBuildState, budget: Budget): SurfacePhase {
     if (!this._options.vector.advanceTileBuild(build, budget)) {
       if (job.surfaces === 'surface' && build.phase === 'details') {
@@ -771,9 +739,6 @@ export class TilePublishQueue {
     return job.surfaces;
   }
 
-  /**
-   * @internal
-   */
   private _commitVector(job: PublishJob, build: VectorTileBuildState, stage: 'surface' | 'lines' | 'vector'): void {
     const { vector } = this._options;
     const { sourceId, tileId } = job;
@@ -822,9 +787,6 @@ export class TilePublishQueue {
       job.vectorBuild = undefined;
   }
 
-  /**
-   * @internal
-   */
   private _addRaster(job: PublishJob): RasterTileUpdate {
     const layers = this._options.rasterLayers(job.sourceId);
     if (layers.length === 0)
@@ -843,9 +805,6 @@ export class TilePublishQueue {
     );
   }
 
-  /**
-   * @internal
-   */
   private _stepPattern(job: PublishJob, budget: Budget): boolean {
     const { pattern } = this._options;
     const style = this._options.style();
@@ -881,9 +840,6 @@ export class TilePublishQueue {
     return true;
   }
 
-  /**
-   * @internal
-   */
   private _stepSymbol(job: PublishJob, budget: Budget): boolean {
     if (job.symbols === 'ready')
       return true;
@@ -912,9 +868,6 @@ export class TilePublishQueue {
     return true;
   }
 
-  /**
-   * @internal
-   */
   private _commitSymbol(job: PublishJob): void {
     const { symbol } = this._options;
     const built = job.symbolBuild
@@ -931,9 +884,6 @@ export class TilePublishQueue {
     });
   }
 
-  /**
-   * @internal
-   */
   private _publish(job: PublishJob, stage: TilePublishResult['stage'], tracks: TrackPublications = {}): void {
     if (job.surfaces === 'done' && job.symbols === 'done')
       stage = 'complete';
@@ -957,9 +907,6 @@ export class TilePublishQueue {
     });
   }
 
-  /**
-   * @internal
-   */
   private _removeUnusedSymbols(sourceId: string, tileId: string): readonly PrimitiveCollection[] {
     const style = this._options.style();
     // The visible-layer plan can be empty solely because of min/maxzoom.

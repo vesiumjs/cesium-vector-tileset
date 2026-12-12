@@ -116,9 +116,6 @@ export class GeometryPrepareQueue {
     this.fail(abortError());
   }
 
-  /**
-   * @internal
-   */
   private flush(): void {
     this.flushScheduled = false;
     if (this.failure !== undefined)
@@ -158,9 +155,6 @@ export class GeometryPrepareQueue {
     }
   }
 
-  /**
-   * @internal
-   */
   private complete(batch: Batch, result: GeometryPrepareBatchResult): void {
     if (this.failure !== undefined)
       return;
@@ -202,9 +196,6 @@ export class GeometryPrepareQueue {
     }
   }
 
-  /**
-   * @internal
-   */
   private release(batch: Batch): void {
     const index = this.batches.indexOf(batch);
     if (index !== -1)

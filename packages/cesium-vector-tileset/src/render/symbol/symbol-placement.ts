@@ -550,9 +550,6 @@ export class SymbolTilePlacement {
     return this._cursor - start;
   }
 
-  /**
-   * @internal
-   */
   private _placePair(pair: SymbolTileGeometry['pairs'][number], projections: SymbolProjectionContext): void {
     const text = pair.text === -1
       ? undefined

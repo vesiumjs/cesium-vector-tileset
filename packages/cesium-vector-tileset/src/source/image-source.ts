@@ -349,7 +349,6 @@ export class ImageSource extends Evented<SourceEventType> implements Source {
   /**
    * Given a list of coordinates, determine overlapping tile ranges for all zoom levels.
    * @returns Overlapping tile ranges for all zoom levels.
-   * @internal
    */
   private _getOverlappingTileRanges(
     coords: Array<{ x: number; y: number }>,

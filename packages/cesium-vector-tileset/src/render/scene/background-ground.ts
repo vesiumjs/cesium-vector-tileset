@@ -382,9 +382,6 @@ export class BackgroundGround {
     this._destroyImages();
   }
 
-  /**
-   * @internal
-   */
   private _texture(image: StyleImage, context: BackgroundContext): BackgroundTexture {
     let cached = this._images.get(image);
     if (!cached || cached.version !== image.version) {
@@ -402,9 +399,6 @@ export class BackgroundGround {
     return cached.texture;
   }
 
-  /**
-   * @internal
-   */
   private _destroyImages(): void {
     for (const cached of this._images.values()) {
       cached.texture.destroy();

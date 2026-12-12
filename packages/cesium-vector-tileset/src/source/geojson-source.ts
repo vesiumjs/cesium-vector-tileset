@@ -174,23 +174,14 @@ export class GeoJSONSource extends Evented<SourceEventType> implements Source {
     };
   }
 
-  /**
-   * @internal
-   */
   private _hasPendingWorkerUpdate(): boolean {
     return this._pendingWorkerUpdate.data !== undefined;
   }
 
-  /**
-   * @internal
-   */
   private _pixelsToTileUnits(pixelValue: number): number {
     return pixelValue * (EXTENT / this.tileSize);
   }
 
-  /**
-   * @internal
-   */
   private _getClusterMaxZoom(clusterMaxZoom?: number): number {
     const effectiveClusterMaxZoom = clusterMaxZoom !== undefined
       ? Math.round(clusterMaxZoom)
@@ -226,7 +217,6 @@ export class GeoJSONSource extends Evented<SourceEventType> implements Source {
    * Responsible for invoking WorkerSource's geojson.loadData target, which
    * handles loading the geojson data and preparing to serve it up as tiles,
    * using geojson-vt or supercluster as appropriate.
-   * @internal
    */
   private async _updateWorkerData(): Promise<void> {
     if (this._removed)
@@ -250,7 +240,6 @@ export class GeoJSONSource extends Evented<SourceEventType> implements Source {
 
   /**
    * Create the parameters object that will be sent to the worker and used to load GeoJSON.
-   * @internal
    */
   private async _getLoadGeoJSONParameters(data?: string | GeoJSON.GeoJSON<GeoJSON.Geometry>): Promise<LoadGeoJSONParameters> {
     if (!this.style)
@@ -278,7 +267,6 @@ export class GeoJSONSource extends Evented<SourceEventType> implements Source {
 
   /**
    * Send the worker update data from the main thread to the worker
-   * @internal
    */
   private async _dispatchWorkerUpdate(optionsPromise: Promise<LoadGeoJSONParameters>) {
     this._isUpdatingWorker = true;
@@ -331,7 +319,6 @@ export class GeoJSONSource extends Evented<SourceEventType> implements Source {
 
   /**
    * Apply resource timing data to the event object.
-   * @internal
    */
   private _applyResourceTiming(eventData: { resourceTiming?: PerformanceEntryList }, result: GeoJSONWorkerSourceLoadDataResult) {
     if (!this._collectResourceTiming)
@@ -377,9 +364,6 @@ export class GeoJSONSource extends Evented<SourceEventType> implements Source {
     return request.promise;
   }
 
-  /**
-   * @internal
-   */
   private async _loadTile(tile: Tile, request: TileLoadRequest<void>): Promise<void> {
     while (!this._removed && !tile.aborted && !request.controller.signal.aborted) {
       const version = request.version;

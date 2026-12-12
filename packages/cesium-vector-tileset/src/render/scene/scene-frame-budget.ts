@@ -295,9 +295,6 @@ export class SceneFrameWork {
     return new MinimumProgressBudget(Math.max(frame.continuationMs, minimumMs ?? 0));
   }
 
-  /**
-   * @internal
-   */
   private _selectedStage(runnable: RunnableStages): Stage | undefined {
     const stages = ([
       'upload',

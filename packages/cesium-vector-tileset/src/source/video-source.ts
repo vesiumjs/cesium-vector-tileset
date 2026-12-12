@@ -24,9 +24,6 @@ export class VideoSource extends ImageSource {
   video?: HTMLVideoElement;
   private _loadGeneration = 0;
 
-  /**
-   * @internal
-   */
   private _onPlayingHandler = () => {
     this.style.triggerRepaint();
   };

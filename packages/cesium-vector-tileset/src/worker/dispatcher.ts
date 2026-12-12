@@ -37,9 +37,6 @@ export class WorkerDispatcher {
     }
   }
 
-  /**
-   * @internal
-   */
   private async initializeChannels(mapId: string | number): Promise<WorkerChannel[]> {
     const workers = await this.workerPool.acquire(mapId);
     if (this.removed)

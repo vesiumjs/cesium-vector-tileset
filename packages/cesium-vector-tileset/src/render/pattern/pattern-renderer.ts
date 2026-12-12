@@ -783,7 +783,6 @@ export class PatternTileRenderer {
 
   /**
    * Transfer replaced entries to the scene handoff without detaching them.
-   * @internal
    */
   private _retainEntries(entries: PatternPrimitiveEntry[]): PrimitiveTileUpdate['retained'] {
     if (entries.length === 0)
@@ -853,9 +852,6 @@ export class PatternTileRenderer {
     return false;
   }
 
-  /**
-   * @internal
-   */
   private _createTileState(
     tileFeatureIndex: FeatureIndex | undefined,
     buckets: { [layerId: string]: Bucket },
@@ -900,9 +896,6 @@ export class PatternTileRenderer {
     };
   }
 
-  /**
-   * @internal
-   */
   private _patternGeometryInputs(buckets: { [layerId: string]: Bucket }, layers: readonly PatternStyleLayer[], zoom: number | undefined): Map<string, string> {
     const inputs = new Map<string, string>();
     for (const layer of layers) {
@@ -942,9 +935,6 @@ export class PatternTileRenderer {
     return inputs;
   }
 
-  /**
-   * @internal
-   */
   private _sameTileInputs(
     state: PatternTileState,
     tileFeatureIndex: FeatureIndex | undefined,
@@ -982,9 +972,6 @@ export class PatternTileRenderer {
       && zoomDependentPaint === state.zoomDependentPaint;
   }
 
-  /**
-   * @internal
-   */
   private _updateTileState(
     state: PatternTileState | undefined,
     styleRevision: number,
@@ -1328,9 +1315,6 @@ export class PatternTileRenderer {
     this._builds.delete(state);
   }
 
-  /**
-   * @internal
-   */
   private _renderLayer(
     tileId: string,
     tileID: TileID,
@@ -1727,7 +1711,6 @@ export class PatternTileRenderer {
 
   /**
    * Take a retired entry, releasing and destroying it like an eviction.
-   * @internal
    */
   private _evictRetiredEntry(tileId: string): Material[] {
     const retired = this._retired.take(tileId);
@@ -1736,9 +1719,6 @@ export class PatternTileRenderer {
       : [];
   }
 
-  /**
-   * @internal
-   */
   private _evictRetiredEntries(tileId: string, entries: PatternPrimitiveEntry[]): Material[] {
     // A completed state is owned by its live or pooled entries, including
     // legitimate empty tiles. Replacing a pooled owner must preserve the
@@ -1837,7 +1817,6 @@ export class PatternTileRenderer {
    * Release a retired entry for good: detach (no-op when already detached),
    * release shared refs, destroy the orphaned primitives, and return
    * orphaned materials for tileset destruction.
-   * @internal
    */
   private _evictEntries(entries: PatternPrimitiveEntry[]): Material[] {
     const released = this._retireEntries(entries);
@@ -1856,7 +1835,6 @@ export class PatternTileRenderer {
    * tile maps). Atlas refs are released only for committed tiles: an
    * abandoned build never converted its build hold into per-primitive refs,
    * so releasing per entry would drive the shared count negative.
-   * @internal
    */
   private _retireEntries(entries: PatternPrimitiveEntry[], releaseAtlasRefs = true): { removed: Primitive[]; removedMaterials: Material[] } {
     const removed: Primitive[] = [];
