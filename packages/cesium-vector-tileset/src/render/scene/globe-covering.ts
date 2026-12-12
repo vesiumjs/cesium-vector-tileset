@@ -83,6 +83,23 @@ function tilesForRectangle(
   return result;
 }
 
+/** The world-square bounds of a terrain rectangle and the unclamped source level matching its size. */
+interface CrsRectangleBounds {
+  minX: number;
+  maxX: number;
+  minY: number;
+  maxY: number;
+  level: number;
+}
+
+/**
+ * Projected bounds per world and terrain rectangle. Cesium keeps one rectangle
+ * object per quadtree tile for the tile's lifetime, and a CRS world never
+ * changes its projection, so the 81 proj4 samples of a rectangle are taken once
+ * instead of every frame. `null` records a rectangle outside the CRS square.
+ */
+const crsRectangleBounds = new WeakMap<WorldCoordinateHelper, WeakMap<object, CrsRectangleBounds | null>>();
+
 /**
  * A terrain rectangle in a bounded CRS square: the tiles under samples of
  * the rectangle, at the level whose tiles match the terrain tile's size.
@@ -95,6 +112,39 @@ function crsTilesForRectangle(
   maxZoom: number,
   world: WorldCoordinateHelper,
 ): OverscaledTileID[] {
+  let byRectangle = crsRectangleBounds.get(world);
+  if (!byRectangle) {
+    byRectangle = new WeakMap();
+    crsRectangleBounds.set(world, byRectangle);
+  }
+  let bounds = byRectangle.get(rectangle);
+  if (bounds === undefined) {
+    bounds = measureCrsRectangle(rectangle, longitudeSpan, terrainZoom, world);
+    byRectangle.set(rectangle, bounds);
+  }
+  if (!bounds)
+    return [];
+  const { minX, maxX, minY, maxY, level } = bounds;
+  const zoom = Math.max(0, Math.min(maxZoom, level));
+  const dimension = 2 ** zoom;
+  const x0 = Math.max(0, Math.floor(minX * dimension + TILE_EDGE_EPSILON));
+  const x1 = Math.min(dimension - 1, Math.ceil(maxX * dimension - TILE_EDGE_EPSILON) - 1);
+  const y0 = Math.max(0, Math.floor(minY * dimension + TILE_EDGE_EPSILON));
+  const y1 = Math.min(dimension - 1, Math.ceil(maxY * dimension - TILE_EDGE_EPSILON) - 1);
+  const result: OverscaledTileID[] = [];
+  for (let x = x0; x <= x1; x++) {
+    for (let y = y0; y <= y1; y++)
+      result.push(new OverscaledTileID(zoom, 0, zoom, x, y, world));
+  }
+  return result;
+}
+
+function measureCrsRectangle(
+  rectangle: GlobeQuadtreeTileLike['rectangle'],
+  longitudeSpan: number,
+  terrainZoom: number,
+  world: WorldCoordinateHelper,
+): CrsRectangleBounds | null {
   let minX = Infinity;
   let maxX = -Infinity;
   let minY = Infinity;
@@ -119,26 +169,16 @@ function crsTilesForRectangle(
     }
   }
   if (!(maxX > 0 && minX < 1 && maxY > 0 && minY < 1))
-    return [];
+    return null;
   const centerLng = (rectangle.west + longitudeSpan / 2) * 180 / Math.PI;
   const centerLat = (rectangle.south + rectangle.north) / 2 * 180 / Math.PI;
   // The CRS may not answer at the centre of a rectangle it only partly covers;
   // the terrain level then still bounds the node the LOD refines.
   const levelOffset = Math.log2(world.mercatorScale(centerLng, centerLat));
-  const zoom = Math.max(0, Math.min(maxZoom, Math.round(terrainZoom - (Number.isFinite(levelOffset)
+  const level = Math.round(terrainZoom - (Number.isFinite(levelOffset)
     ? levelOffset
-    : 0))));
-  const dimension = 2 ** zoom;
-  const x0 = Math.max(0, Math.floor(minX * dimension + TILE_EDGE_EPSILON));
-  const x1 = Math.min(dimension - 1, Math.ceil(maxX * dimension - TILE_EDGE_EPSILON) - 1);
-  const y0 = Math.max(0, Math.floor(minY * dimension + TILE_EDGE_EPSILON));
-  const y1 = Math.min(dimension - 1, Math.ceil(maxY * dimension - TILE_EDGE_EPSILON) - 1);
-  const result: OverscaledTileID[] = [];
-  for (let x = x0; x <= x1; x++) {
-    for (let y = y0; y <= y1; y++)
-      result.push(new OverscaledTileID(zoom, 0, zoom, x, y, world));
-  }
-  return result;
+    : 0));
+  return { minX, maxX, minY, maxY, level };
 }
 
 /**
