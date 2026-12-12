@@ -15,7 +15,24 @@ interface NativeTexture {
   isDestroyed: () => boolean;
 }
 
+/**
+ * Rewritten vertex shaders by source text. Every line primitive builds its own
+ * appearance, but the source text comes from a few shared shaders; keying by
+ * text runs the rewrite once per distinct shader and keeps one copy of each
+ * result instead of one per primitive.
+ */
+const positionShaders = new Map<string, string>();
+
 function positionShader(source: string): string {
+  let shader = positionShaders.get(source);
+  if (shader === undefined) {
+    shader = rewritePositionShader(source);
+    positionShaders.set(source, shader);
+  }
+  return shader;
+}
+
+function rewritePositionShader(source: string): string {
   for (const track of ['3D', '2D']) {
     for (const name of [
       `position${track}High`,

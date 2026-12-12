@@ -32,9 +32,33 @@ export class ExtrusionAppearance<Uniforms extends object = object> extends PerIn
     const hasCV = attributes.a_extrusionHigh2D !== undefined;
     if (hasCV !== (attributes.a_extrusionLow2D !== undefined))
       throw new TypeError('Extrusion appearance requires a complete CV position pair');
-    // Names avoid Native's *3DHigh declaration regex. RTE and morph expressions
-    // retain Primitive._modifyShaderPosition's original evaluation order.
-    const positionShader = `
+    // Native's public getter reads this backing field. Configure it before
+    // Native creates the program, retaining the authoritative live Appearance.
+    Object.assign(this, {
+      _vertexShaderSource: extrusionVertexShader(this._sourceVertexShader, hasCV),
+    });
+  }
+}
+
+/**
+ * Extrusion vertex shaders keyed by source text and CV track. Every extrusion
+ * primitive owns an appearance for its translate uniforms, but the shader text
+ * comes from a few shared sources; keep one copy of each variant.
+ */
+const extrusionShaders = new Map<string, [string?, string?]>();
+
+function extrusionVertexShader(source: string, hasCV: boolean): string {
+  let variants = extrusionShaders.get(source);
+  if (!variants)
+    extrusionShaders.set(source, variants = []);
+  const index = hasCV ? 1 : 0;
+  return variants[index] ??= positionShader(hasCV) + source;
+}
+
+function positionShader(hasCV: boolean): string {
+  // Names avoid Native's *3DHigh declaration regex. RTE and morph expressions
+  // retain Primitive._modifyShaderPosition's original evaluation order.
+  return `
 in vec3 a_extrusionHigh3D;
 in vec3 a_extrusionLow3D;
 ${hasCV ? 'in vec3 a_extrusionHigh2D;\nin vec3 a_extrusionLow2D;' : ''}
@@ -87,8 +111,4 @@ ${hasCV
   : '    return czm_translateRelativeToEye(a_extrusionHigh3D * 65536.0, a_extrusionLow3D);'}
 }
 `;
-    // Native's public getter reads this backing field. Configure it before
-    // Native creates the program, retaining the authoritative live Appearance.
-    Object.assign(this, { _vertexShaderSource: positionShader + this._sourceVertexShader });
-  }
 }
