@@ -44,7 +44,7 @@ import { dashRowsForFeature } from './dash-material';
 import { freezeLineCameraPaint, freezeLineFeaturePaint } from './frozen-line-paint';
 import { lineAppearanceForMode } from './line-appearance-mode';
 import { DashLineAppearance, FillOutlineAppearance, LineAAAppearance } from './line-appearances';
-import { LineFamilyChunk, linePaintUniforms, updateLineUniforms } from './line-family';
+import { LineFamilyChunk, linePaintUniforms, lineShapeAttribute, updateLineUniforms, writeLineUniforms } from './line-family';
 import { LineGeometryCache, lineLayoutKey } from './line-geometry';
 import { lineGroundScale } from './line-ground-scale';
 import { LineTileClip } from './line-tile-clip';
@@ -481,10 +481,6 @@ function linePaintMode(bucket: Bucket | undefined, layerId: string): 'uniform' |
     : 'uniform';
 }
 
-function lineWidth(width: number): number {
-  return Math.max(0, width);
-}
-
 /**
  * Each upload chunk belongs to one style layer, preserving painter order
  * while bounding Native upload preparation.
@@ -578,22 +574,9 @@ function* assembleLineCollection(state: LineBuildState): Generator<void> {
       });
       const firstFeatureIndex = instanceFeatureIndex(instances[0].id);
       const bucket = state.buckets[layer.layerId];
-      const style = layer.paintMode === 'uniform' && bucket
-        ? lineFeatureStyle(bucket, firstFeatureIndex, layer.layerId, state.zoom)
-        : undefined;
-      const uniforms = linePaintUniforms(
-        state.clip,
-        style
-          ? lineWidth(style.widthPx)
-          : 1,
-        style?.color,
-        state.zoom,
-      );
-      if (style) {
-        uniforms.shape.x = style.gapWidthPx;
-        uniforms.shape.y = style.offsetPx;
-        uniforms.shape.z = style.blurPx;
-      }
+      const uniforms = linePaintUniforms(state.clip, 1, undefined, state.zoom);
+      if (layer.paintMode === 'uniform' && bucket)
+        writeLineUniforms(uniforms, lineFeatureStyle(bucket, firstFeatureIndex, layer.layerId, state.zoom));
       registerLinePaint(primitive, uniforms, layer.paintMode === 'uniform' && layer.maximumMiterLimit !== undefined
         ? { widthFactor: 1, miterLimit: layer.maximumMiterLimit }
         : undefined);
@@ -735,12 +718,7 @@ function* appendLineLayerInstances(
           componentDatatype: ComponentDatatype.FLOAT,
           componentsPerAttribute: 4,
           value: style
-            ? [
-                lineWidth(style.widthPx),
-                style.gapWidthPx,
-                style.offsetPx,
-                style.blurPx,
-              ]
+            ? lineShapeAttribute(style)
             : [1, 0, 0, 0],
         }),
         lineMiterLimit: new GeometryInstanceAttribute({
@@ -923,12 +901,7 @@ export function captureUniformLinePaint(collection: PrimitiveCollection, buckets
         appliedZoom = zoom;
         for (const [index, id] of group.instanceIds.entries()) {
           const style = committed!.get(instanceFeatureIndex(id))!(zoom);
-          const value = [
-            lineWidth(style.widthPx),
-            style.gapWidthPx,
-            style.offsetPx,
-            style.blurPx,
-          ];
+          const value = lineShapeAttribute(style);
           if (child.ready) {
             const attributes = child.getGeometryInstanceAttributes(id);
             attributes.lineWidth = value;
@@ -945,14 +918,7 @@ export function captureUniformLinePaint(collection: PrimitiveCollection, buckets
     if (!(bucket instanceof LineBucket))
       continue;
     const evaluate = freezeLineCameraPaint(bucket.layers.find(layer => layer.id === group.layerId)!);
-    updates.push((zoom) => {
-      const style = evaluate(zoom);
-      group.uniforms.width = lineWidth(style.widthPx);
-      group.uniforms.shape.x = style.gapWidthPx;
-      group.uniforms.shape.y = style.offsetPx;
-      group.uniforms.shape.z = style.blurPx;
-      CesiumColor.clone(style.color, group.uniforms.color);
-    });
+    updates.push(zoom => writeLineUniforms(group.uniforms, evaluate(zoom)));
   }
   return (zoom) => {
     for (const update of updates) update(zoom);
@@ -978,12 +944,7 @@ export function updateUniformLinePaint(collection: PrimitiveCollection, buckets:
       updateLineUniforms(group.uniforms, bucket, group.firstFeatureIndex, group.layerId, zoom);
     }
     else if (bucket) {
-      const style = lineFeatureStyle(bucket, group.firstFeatureIndex, group.layerId, zoom);
-      group.uniforms.width = lineWidth(style.widthPx);
-      group.uniforms.shape.x = style.gapWidthPx;
-      group.uniforms.shape.y = style.offsetPx;
-      group.uniforms.shape.z = style.blurPx;
-      CesiumColor.clone(style.color, group.uniforms.color);
+      writeLineUniforms(group.uniforms, lineFeatureStyle(bucket, group.firstFeatureIndex, group.layerId, zoom));
     }
   }
 }
@@ -1026,9 +987,8 @@ export function updateLinePaint(
         updateLineUniforms(group.uniforms, bucket, group.firstFeatureIndex, group.layerId, zoom);
       }
       else if (bucket) {
-        const style = lineFeatureStyle(bucket, group.firstFeatureIndex, group.layerId, zoom);
-        group.uniforms.width = lineWidth(style.widthPx);
-        CesiumColor.clone(style.color, group.uniforms.color);
+        // Fill outlines have no gap, offset or blur.
+        writeLineUniforms(group.uniforms, lineFeatureStyle(bucket, group.firstFeatureIndex, group.layerId, zoom));
       }
       continue;
     }
@@ -1047,12 +1007,7 @@ export function updateLinePaint(
       }
       const attributes = primitive.getGeometryInstanceAttributes(id);
       if (group.kind === 'line') {
-        const next = [
-          lineWidth(style.widthPx),
-          style.gapWidthPx,
-          style.offsetPx,
-          style.blurPx,
-        ].map(Math.fround);
+        const next = lineShapeAttribute(style).map(Math.fround);
         if (next.some((value, index) => attributes.lineWidth[index] !== value)) {
           attributes.lineWidth = next;
         }

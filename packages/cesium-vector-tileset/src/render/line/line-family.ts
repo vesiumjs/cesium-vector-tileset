@@ -53,12 +53,27 @@ export function updateLineUniforms(uniforms: LinePaintUniforms, bucket: LineBuck
   }
   if (appliedUniformStyles.get(uniforms) === cached.style)
     return;
-  uniforms.width = Math.max(0, cached.style.widthPx);
-  uniforms.shape.x = cached.style.gapWidthPx;
-  uniforms.shape.y = cached.style.offsetPx;
-  uniforms.shape.z = cached.style.blurPx;
-  CesiumColor.clone(cached.style.color, uniforms.color);
+  writeLineUniforms(uniforms, cached.style);
   appliedUniformStyles.set(uniforms, cached.style);
+}
+
+/** Write one evaluated style into a uniform owner; negative widths draw nothing. */
+export function writeLineUniforms(uniforms: LinePaintUniforms, style: LineFeatureStyle): void {
+  uniforms.width = Math.max(0, style.widthPx);
+  uniforms.shape.x = style.gapWidthPx;
+  uniforms.shape.y = style.offsetPx;
+  uniforms.shape.z = style.blurPx;
+  CesiumColor.clone(style.color, uniforms.color);
+}
+
+/** Per-instance `lineWidth` attribute: width, gap width, offset and blur in CSS pixels. */
+export function lineShapeAttribute(style: LineFeatureStyle): [number, number, number, number] {
+  return [
+    Math.max(0, style.widthPx),
+    style.gapWidthPx,
+    style.offsetPx,
+    style.blurPx,
+  ];
 }
 
 export interface LineFamilyLayer {
@@ -459,11 +474,7 @@ export class LineFamilyChunk {
     for (let index = 0; index < this._featureIndices.length; index++) {
       const featureIndex = this._featureIndices[index];
       const style = styles.get(featureIndex)!;
-      shape.x = Math.max(0, style.widthPx);
-      shape.y = style.gapWidthPx;
-      shape.z = style.offsetPx;
-      shape.w = style.blurPx;
-      table.setBatchedAttribute(index, widthAttribute, shape);
+      table.setBatchedAttribute(index, widthAttribute, Cartesian4.unpack(lineShapeAttribute(style), 0, shape));
       setColor(table, index, colorAttribute, style.color, bytes, color);
     }
     paint.committedInstances = styles;
@@ -477,12 +488,7 @@ export class LineFamilyChunk {
       return;
     if (paint.held) {
       if (paint.held.zoom !== this._zoom) {
-        const style = paint.held.evaluate(this._zoom);
-        paint.uniforms.width = Math.max(0, style.widthPx);
-        paint.uniforms.shape.x = style.gapWidthPx;
-        paint.uniforms.shape.y = style.offsetPx;
-        paint.uniforms.shape.z = style.blurPx;
-        CesiumColor.clone(style.color, paint.uniforms.color);
+        writeLineUniforms(paint.uniforms, paint.held.evaluate(this._zoom));
         paint.held.zoom = this._zoom;
       }
       return;
