@@ -1,7 +1,7 @@
 import type { TilesetPickingOptions } from '../../packages/cesium-vector-tileset/src/tileset-options';
 import type { TestTileset, TestViewer } from './browser-types';
 import * as Cesium from 'cesium';
-import { Camera, Cartesian3, HeightReference, Rectangle, SceneMode, SceneTransforms, Viewer, WebMercatorProjection } from 'cesium';
+import { Camera, Cartesian3, GeographicProjection, HeightReference, Rectangle, SceneMode, SceneTransforms, Viewer, WebMercatorProjection } from 'cesium';
 import { countGlResources } from './gl-counters';
 import 'cesium/Build/Cesium/Widgets/widgets.css';
 
@@ -40,7 +40,11 @@ async function createValidation() {
         }
       : {}),
     maximumRenderTimeChange: Infinity,
-    mapProjection: new WebMercatorProjection(),
+    // 2D and Columbus View of an EPSG:4326 grid are checked on Cesium's own
+    // geographic map, where the poles are map edges.
+    mapProjection: query.get('mapProjection') === 'geographic'
+      ? new GeographicProjection()
+      : new WebMercatorProjection(),
     sceneMode: query.get('mode') === '2d'
       ? SceneMode.SCENE2D
       : query.get('mode') === 'cv'
@@ -76,6 +80,9 @@ async function createValidation() {
       : HeightReference.NONE,
     allowPicking,
   }) as unknown as TestTileset;
+  // A source that fails to load settles as loaded without tiles; keep the cause.
+  const tilesetErrors: string[] = [];
+  tileset.errorEvent.addEventListener(error => tilesetErrors.push(error.stack ?? error.message));
   viewer.scene.primitives.add(tileset);
 
   let renderedFrames = 0;
@@ -119,6 +126,7 @@ async function createValidation() {
     viewer,
     tileset,
     renderErrors,
+    tilesetErrors,
     cesium: Cesium,
     readCoverage,
     readPixelSamples() {
