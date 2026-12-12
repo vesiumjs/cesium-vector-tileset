@@ -23,10 +23,6 @@ import {
   Material,
   PixelFormat,
 } from 'cesium';
-import {
-  atlasLayoutKey,
-  SharedAtlasTextures,
-} from '../../assets/shared-atlas-textures';
 import { SymbolBucket } from '../../data/bucket-runtime';
 import { GEOJSON_TILE_LAYER_NAME } from '../../data/feature-index';
 import { samePaintZoom } from '../../style/render-transition';
@@ -34,6 +30,10 @@ import { geometryBytes } from '../geometry/geometry-bytes';
 import { FeaturePicking } from '../scene/feature-picking';
 import { RetiredPool } from '../scene/retired-pool';
 import { MinimumProgressBudget } from '../scene/scene-frame-budget';
+import {
+  atlasLayoutKey,
+  SharedAtlasTextures,
+} from '../shared-atlas-textures';
 import { constantValue, straightAlphaColor } from '../vector/feature-attributes';
 import { freezeSymbolCameraPaint } from './frozen-symbol-paint';
 import { SymbolCameraFilter } from './symbol-camera-filter';

@@ -37,10 +37,6 @@ import {
   TextureMagnificationFilter,
   TextureMinificationFilter,
 } from 'cesium';
-import {
-  atlasLayoutKey,
-  SharedAtlasTextures,
-} from '../../assets/shared-atlas-textures';
 import { FillBucket, FillExtrusionBucket, LineBucket } from '../../data/bucket-runtime';
 import { FILL_TRANSLATION_SHADER, FillGeometryPrimitive } from '../geometry/fill-geometry-primitive';
 import { geometryBytes } from '../geometry/geometry-bytes';
@@ -58,6 +54,10 @@ import { FeaturePicking, instanceFeatureIndex } from '../scene/feature-picking';
 import { LayerCollections } from '../scene/layer-collections';
 import { destroyPrimitiveResources } from '../scene/primitive-tile-update';
 import { RetiredPool } from '../scene/retired-pool';
+import {
+  atlasLayoutKey,
+  SharedAtlasTextures,
+} from '../shared-atlas-textures';
 import { fillBucketPrimitives, lineBucketPrimitives } from '../vector/bucket-geometry';
 import { extrusionBucketPrimitives, freezeExtrusionTranslation } from '../vector/extrusion-geometry';
 import {
