@@ -11,6 +11,7 @@ import {
 
 export interface RasterPaintProps {
   'raster-opacity': DataConstantProperty<number>;
+  'raster-layer-blend': DataConstantProperty<'normal' | 'multiply' | 'color' | 'luminosity' | 'plus-lighter' | 'screen' | 'overlay' | 'difference' | 'exclusion' | 'soft-light' | 'hard-light' | 'darken' | 'lighten' | 'color-dodge' | 'color-burn' | 'hue' | 'saturation'>;
   'raster-hue-rotate': DataConstantProperty<number>;
   'raster-brightness-min': DataConstantProperty<number>;
   'raster-brightness-max': DataConstantProperty<number>;
@@ -23,6 +24,7 @@ export interface RasterPaintProps {
 
 export interface RasterPaintPropsPossiblyEvaluated {
   'raster-opacity': number;
+  'raster-layer-blend': 'normal' | 'multiply' | 'color' | 'luminosity' | 'plus-lighter' | 'screen' | 'overlay' | 'difference' | 'exclusion' | 'soft-light' | 'hard-light' | 'darken' | 'lighten' | 'color-dodge' | 'color-burn' | 'hue' | 'saturation';
   'raster-hue-rotate': number;
   'raster-brightness-min': number;
   'raster-brightness-max': number;
@@ -37,6 +39,7 @@ let paint: Properties<RasterPaintProps>;
 function getPaint(): Properties<RasterPaintProps> {
   return paint = paint || new Properties({
     'raster-opacity': new DataConstantProperty(styleSpec.paint_raster['raster-opacity'] as any as StylePropertySpecification, 'raster-opacity'),
+    'raster-layer-blend': new DataConstantProperty(styleSpec.paint_raster['raster-layer-blend'] as any as StylePropertySpecification, 'raster-layer-blend'),
     'raster-hue-rotate': new DataConstantProperty(styleSpec.paint_raster['raster-hue-rotate'] as any as StylePropertySpecification, 'raster-hue-rotate'),
     'raster-brightness-min': new DataConstantProperty(styleSpec.paint_raster['raster-brightness-min'] as any as StylePropertySpecification, 'raster-brightness-min'),
     'raster-brightness-max': new DataConstantProperty(styleSpec.paint_raster['raster-brightness-max'] as any as StylePropertySpecification, 'raster-brightness-max'),

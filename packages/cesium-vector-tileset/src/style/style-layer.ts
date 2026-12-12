@@ -84,6 +84,7 @@ export abstract class StyleLayer<
     this._featureFilter = {
       filter: () => true,
       needGeometry: false,
+      needCamera: false,
       getGlobalStateRefs: () => new Set<string>(),
     };
     this._visibilityExpression = createVisibilityExpression(this.visibility, `layers[${this.id}].layout.visibility`, globalState);
