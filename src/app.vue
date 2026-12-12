@@ -1,17 +1,21 @@
 <script setup lang="ts">
-import { CesiumWidget, Credit } from 'cesium';
+import type { Cartesian2 } from 'cesium';
+import type { TilesetPickObject } from 'cesium-vector-tileset';
+import { CesiumWidget, Credit, ScreenSpaceEventType } from 'cesium';
 import { CesiumVectorTileset } from 'cesium-vector-tileset';
 import { computed, onBeforeUnmount, onMounted, onUnmounted, ref, shallowRef, useTemplateRef, watch } from 'vue';
 import CameraReadout from './demo/camera-readout.vue';
 import ConfigPanel from './demo/config-panel.vue';
 import { demoMapConfig, demoSearchParameters, readDemoSelection } from './demo/demo-selection';
 import PerformanceReadout from './demo/performance-readout.vue';
+import PickReadout from './demo/pick-readout.vue';
 import { demoCameraConfig, widgetOptions } from './demo/scene-config';
 
 const container = useTemplateRef<HTMLDivElement>('container');
 const selection = ref(readDemoSelection(new URLSearchParams(location.search)));
 const widget = shallowRef<CesiumWidget>();
 const tileset = shallowRef<CesiumVectorTileset>();
+const picked = shallowRef<TilesetPickObject>();
 const error = ref('');
 const loading = ref(false);
 const mapConfig = computed(() => demoMapConfig(selection.value));
@@ -21,14 +25,23 @@ let credit: Credit | undefined;
 let removeError: (() => void) | undefined;
 let removeFrame: (() => void) | undefined;
 
-function removeTileset(): void {
+function message(cause: unknown): string {
+  return cause instanceof Error
+    ? cause.message
+    : String(cause);
+}
+
+/** Cancels a pending load and removes the shown tileset with its credit. */
+function releaseTileset(): void {
   loadController?.abort();
   loadController = undefined;
   removeError?.();
   removeError = undefined;
+  // scene.primitives destroys removed primitives (destroyPrimitives: true).
   if (tileset.value)
     widget.value!.scene.primitives.remove(tileset.value);
   tileset.value = undefined;
+  picked.value = undefined;
   if (credit)
     widget.value!.creditDisplay.removeStaticCredit(credit);
   credit = undefined;
@@ -36,9 +49,11 @@ function removeTileset(): void {
   error.value = '';
 }
 
-async function addTileset(): Promise<void> {
+async function loadTileset(): Promise<void> {
   if (!widget.value)
     return;
+  // A newer selection supersedes this load; aborting makes fromUrl destroy
+  // its unfinished tileset and reject.
   loadController?.abort();
   const controller = loadController = new AbortController();
   const config = mapConfig.value;
@@ -46,15 +61,19 @@ async function addTileset(): Promise<void> {
   error.value = '';
   let candidate: CesiumVectorTileset | undefined;
   try {
-    // Pass cancellation to the SDK; superseded loads must stop their own work.
-    candidate = await CesiumVectorTileset.fromUrl(config.url, { signal: controller.signal });
+    candidate = await CesiumVectorTileset.fromUrl(config.url, {
+      signal: controller.signal,
+      // Picking is opt-in per style layer type; `true` enables every type.
+      allowPicking: true,
+    });
     controller.signal.throwIfAborted();
     loadController = undefined;
-    removeTileset();
+    // Keep the previous map on screen until the replacement is ready.
+    releaseTileset();
     tileset.value = widget.value.scene.primitives.add(candidate);
+    // Tile, sprite and glyph failures after the style loaded arrive here.
     removeError = candidate.errorEvent.addEventListener((cause) => {
-      error.value = cause.message;
-      loading.value = false;
+      error.value = `资源加载失败：${cause.message}`;
     });
     if (config.credit) {
       credit = new Credit(config.credit, true);
@@ -64,9 +83,9 @@ async function addTileset(): Promise<void> {
   }
   catch (cause) {
     if (!controller.signal.aborted) {
-      error.value = cause instanceof Error
-        ? cause.message
-        : String(cause);
+      error.value = tileset.value
+        ? `样式加载失败，仍显示上一个样式：${message(cause)}`
+        : `样式加载失败：${message(cause)}`;
       loading.value = false;
     }
   }
@@ -80,7 +99,7 @@ async function addTileset(): Promise<void> {
 
 // Style and camera depend on separate selection fields: changing a scene
 // moves only the camera; changing a style replaces only the tileset.
-watch([widget, mapConfig], () => void addTileset());
+watch([widget, mapConfig], () => void loadTileset());
 watch([widget, cameraConfig], ([current, config], previous) => {
   if (!current)
     return;
@@ -100,6 +119,7 @@ watch([
 ], ([current, ratio, highDpi]) => {
   if (!current)
     return;
+  // false renders at the device pixel ratio; true lets Cesium cap it.
   current.useBrowserRecommendedResolution = !highDpi;
   current.resolutionScale = ratio;
   current.resize();
@@ -119,46 +139,55 @@ onMounted(() => {
       useBrowserRecommendedResolution: !selection.value.highDpi,
     });
     current.scene.debugShowFramesPerSecond = true;
+    // Picked features carry their style layer, source and properties in `id`.
+    // Other primitives in a scene can return other ids, so check the shape.
+    current.screenSpaceEventHandler.setInputAction(({ position }: { position: Cartesian2 }) => {
+      const id: unknown = current.scene.pick(position)?.id;
+      picked.value = typeof id === 'object' && id !== null && 'layerId' in id
+        ? id as TilesetPickObject
+        : undefined;
+    }, ScreenSpaceEventType.LEFT_CLICK);
     widget.value = current;
     removeFrame = current.scene.postRender.addEventListener(() => {
-      if (!loadController && !error.value && tileset.value)
+      if (!loadController && tileset.value)
         loading.value = !tileset.value.tilesLoaded;
     });
   }
   catch (cause) {
-    error.value = cause instanceof Error
-      ? cause.message
-      : String(cause);
+    error.value = `无法创建 Cesium 场景：${message(cause)}`;
   }
 });
 onBeforeUnmount(() => {
-  removeTileset();
+  releaseTileset();
   removeFrame?.();
 });
+// Also destroys the widget's screenSpaceEventHandler and its input actions.
 onUnmounted(() => widget.value?.destroy());
 </script>
 
 <template>
   <div ref="container" class="map" />
   <ConfigPanel v-model="selection">
-    <template #camera>
-      <CameraReadout v-if="widget" :scene="widget.scene" />
-    </template>
-    <PerformanceReadout v-if="widget" :scene="widget.scene" :tileset="tileset" />
     <p v-if="loading" class="loading" role="status">
-      正在加载…
+      正在加载瓦片…
     </p>
     <p v-if="error" role="alert">
       {{ error }}
     </p>
+    <template v-if="widget">
+      <CameraReadout :scene="widget.scene" />
+      <PickReadout :feature="picked" />
+      <PerformanceReadout :scene="widget.scene" :tileset="tileset" />
+    </template>
   </ConfigPanel>
 </template>
 
 <style>
 :root {
   color-scheme: dark;
-  --demo-surface: #202830;
-  --demo-border: #56606a;
+  --demo-surface: rgb(24 31 38 / 96%);
+  --demo-field: #26303a;
+  --demo-border: #4a5560;
   --demo-text: #eef0f2;
   --demo-muted: #b7bec5;
   --demo-accent: #abd4fb;
@@ -182,8 +211,52 @@ select,
 input {
   font: inherit;
 }
+@media (max-width: 720px) {
+  /* Cesium's FPS readout sits under the settings panel's top-right corner on
+     phones; keep it visible just above the credits instead. The #app prefix
+     outranks Cesium's stylesheet, which main.ts imports after this one. */
+  #app .cesium-performanceDisplay-defaultContainer {
+    top: auto;
+    bottom: 44px;
+  }
+}
 * {
   box-sizing: border-box;
+}
+/* Shared by the panel sections: a small heading over a label/value grid. */
+.readout {
+  padding: 10px 0;
+  border-top: 1px solid var(--demo-border);
+}
+.readout:first-child {
+  padding-top: 0;
+  border-top: 0;
+}
+.readout h2 {
+  margin: 0 0 6px;
+  color: var(--demo-muted);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+}
+.readout dl,
+.readout p {
+  margin: 0;
+  font-size: 11px;
+}
+.readout dt,
+.readout .muted {
+  color: var(--demo-muted);
+}
+.readout dd {
+  margin: 0;
+}
+.readout .grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 </style>
 
@@ -194,7 +267,7 @@ input {
 }
 .loading,
 [role='alert'] {
-  margin: 8px 0 0;
+  margin: 0 0 8px;
   font-size: 12px;
 }
 .loading {
