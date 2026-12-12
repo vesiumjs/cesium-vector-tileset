@@ -1218,7 +1218,6 @@ export class PatternTileRenderer {
    * frame the build completes.
    */
   commitPatternBuild(state: PatternBuildState): PrimitiveTileUpdate {
-    const wasHidden = this._hiddenTiles.has(state.tileId);
     const update: PrimitiveTileUpdate = {
       tileId: state.tileId,
       removed: [],
@@ -1226,19 +1225,12 @@ export class PatternTileRenderer {
       removedMaterials: this._evictRetiredEntry(state.tileId),
       retained: this._retainEntries(this._tiles.get(state.tileId) ?? []),
     };
-    if (wasHidden) {
-      this._hiddenTiles.add(state.tileId);
-    }
     for (const staged of state.staged) {
+      // collectUnusedLayerCollections retains every layer parent of a build
+      // in `_builds`, so a staged layer always still has its parent here.
       const collection = this._layerCollections.collections.get(staged.layerId);
-      if (!collection) {
-        // The layer left the style mid-build: release its staged primitives.
-        for (let i = 0; i < staged.staging.length; i++) {
-          (staged.staging.get(i) as Primitive).destroy();
-        }
-        staged.staging.destroy();
-        continue;
-      }
+      if (!collection)
+        throw new Error(`Pattern build for tile ${state.tileId} lost the layer collection of "${staged.layerId}" before commit.`);
       // Drain from the head: removing by index while iterating would skip
       // every other primitive as the remainder shifts down.
       while (staged.staging.length > 0) {

@@ -345,8 +345,8 @@ export function* iterateExtrusionBucketPrimitives(
         // those vertices independently while keeping all grid cuts exact.
         shareVertices: false,
         dropOutsideTileX: canonical.z === 0,
-        northPole: canonical.y === 0,
-        southPole: canonical.y === (2 ** canonical.z) - 1,
+        northPole: canonical.world.polarCaps && canonical.y === 0,
+        southPole: canonical.world.polarCaps && canonical.y === (2 ** canonical.z) - 1,
       });
       const subdividedVertexCount = subdivided.vertices.length;
       primitivePositions = new Float64Array(subdividedVertexCount * 3);

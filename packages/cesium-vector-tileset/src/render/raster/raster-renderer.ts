@@ -32,7 +32,7 @@ import { FeaturePicking } from '../scene/feature-picking';
 import { LayerCollections } from '../scene/layer-collections';
 import { destroyPrimitiveResources } from '../scene/primitive-tile-update';
 import { collectionGpuBytes } from '../scene/resource-memory';
-import { RasterCoverage, rasterParentTransform } from './raster-coverage';
+import { RasterCoverage, rasterParentTransform, tilePosition, tilePositionKey } from './raster-coverage';
 import {
   rasterGeometryKey,
   rasterPrimitiveGeometry,
@@ -1206,22 +1206,70 @@ export class RasterTileRenderer {
     };
   }
 
-  /** Bind only this source/style's actual scene-ready generation snapshots. */
+  /**
+   * Bind only this source/style's actual scene-ready generation snapshots.
+   * Entries are indexed once per call by their crossfade group (source,
+   * layer, style and geometry), so parent and descendant lookups stay linear
+   * in the number of entries.
+   */
   private _updateCrossfades(frameOf?: (tileId: string) => RasterFrame | undefined): void {
-    const entries = [
-      ...this._tiles.values(),
-    ].flat().filter((entry): entry is StaticRasterEntry => entry.type === 'static');
-    const current = entries.filter(entry => !frameOf || frameOf(entry.tileId)?.source === entry.source);
-    for (const entry of entries) {
-      const frame = frameOf?.(entry.tileId);
-      if (frameOf && frame?.source !== entry.source)
-        continue;
+    interface CrossfadeGroup {
+      /** The first scene-ready entry for each tile key, a fade parent candidate. */
+      readyByKey: Map<string, StaticRasterEntry>;
+      /** Current entries by canonical position and wrap, to find ancestors. */
+      currentByPosition: Map<string, CurrentEntry[]>;
+    }
+    interface CurrentEntry {
+      entry: StaticRasterEntry;
+      group: CrossfadeGroup;
+      frame: RasterFrame | undefined;
+      children: TileID[];
+    }
+    const groups = new Map<object, Map<RasterStyleLayer, Map<string, CrossfadeGroup>>>();
+    const groupOf = (entry: StaticRasterEntry): CrossfadeGroup => {
+      let byLayer = groups.get(entry.source);
+      if (!byLayer)
+        groups.set(entry.source, byLayer = new Map());
+      let byKey = byLayer.get(entry.layer);
+      if (!byKey)
+        byLayer.set(entry.layer, byKey = new Map());
+      const key = `${entry.styleKey}\n${entry.geometryKey}`;
+      let group = byKey.get(key);
+      if (!group) {
+        byKey.set(key, group = {
+          readyByKey: new Map(),
+          currentByPosition: new Map(),
+        });
+      }
+      return group;
+    };
+    const isReady = (entry: StaticRasterEntry) => entry.primitive.ready && entry.primitive.show;
+    const current: CurrentEntry[] = [];
+    for (const tileEntries of this._tiles.values()) {
+      for (const entry of tileEntries) {
+        if (entry.type !== 'static')
+          continue;
+        const group = groupOf(entry);
+        if (isReady(entry) && !group.readyByKey.has(entry.tileID.key))
+          group.readyByKey.set(entry.tileID.key, entry);
+        const frame = frameOf?.(entry.tileId);
+        if (frameOf && frame?.source !== entry.source)
+          continue;
+        const item: CurrentEntry = { entry, group, frame, children: [] };
+        current.push(item);
+        const { wrap, z, x, y } = tilePosition(entry.tileID);
+        const key = tilePositionKey(wrap, z, x, y);
+        const atPosition = group.currentByPosition.get(key);
+        if (atPosition)
+          atPosition.push(item);
+        else
+          group.currentByPosition.set(key, [item]);
+      }
+    }
+    for (const { entry, group, frame } of current) {
       const fade = frame?.fade;
-      const parent = fade?.parent && entries.find(candidate => candidate.tileID.key === fade.parent!.key
-        && candidate.source === entry.source && candidate.layer === entry.layer
-        && candidate.styleKey === entry.styleKey && candidate.geometryKey === entry.geometryKey
-        && candidate.primitive.ready && candidate.primitive.show);
-      const transform = parent && entry.primitive.ready && entry.primitive.show
+      const parent = fade?.parent && group.readyByKey.get(fade.parent.key);
+      const transform = parent && isReady(entry)
         ? rasterParentTransform(entry.tileID, parent.tileID)
         : undefined;
       const material = entry.material;
@@ -1231,17 +1279,22 @@ export class RasterTileRenderer {
         material.uniforms.u_parent_scale = transform.scale;
         material.uniforms.u_parent_offset = transform.offset;
       }
+      // Data fallbacks and GPU-held owners outlive their fade descriptor.
+      // Their uncovered region remains visible, while every ready descendant
+      // owns its exact footprint independently of whether it still mixes.
+      // A ready entry is a child of every current ancestor in its group, in
+      // the order of the current entries, as `rasterParentTransform` accepts.
+      if (!isReady(entry))
+        continue;
+      const { wrap, z, x, y } = tilePosition(entry.tileID);
+      for (let level = 1; level <= z; level++) {
+        const ancestors = group.currentByPosition.get(tilePositionKey(wrap, z - level, Math.floor(x / 2 ** level), Math.floor(y / 2 ** level)));
+        for (const ancestor of ancestors ?? [])
+          ancestor.children.push(entry.tileID);
+      }
     }
-    // Data fallbacks and GPU-held owners outlive their fade descriptor.
-    // Their uncovered region remains visible, while every ready descendant
-    // owns its exact footprint independently of whether it still mixes.
-    for (const entry of current) {
-      const children = current.filter(candidate => candidate.source === entry.source
-        && candidate.layer === entry.layer && candidate.styleKey === entry.styleKey
-        && candidate.geometryKey === entry.geometryKey && candidate.primitive.ready && candidate.primitive.show
-        && rasterParentTransform(candidate.tileID, entry.tileID) !== undefined);
-      entry.material.setCoverage(entry.tileID, children.map(child => child.tileID));
-    }
+    for (const { entry, children } of current)
+      entry.material.setCoverage(entry.tileID, children);
   }
 
   /**

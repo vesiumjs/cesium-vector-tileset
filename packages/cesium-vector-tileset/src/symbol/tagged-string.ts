@@ -215,7 +215,7 @@ export class TaggedString {
   /** A font draws a whole grapheme, while formatted sections retain independent styles. */
   * getGlyphs(): Generator<{ text: string; index: number }> {
     let index = 0;
-    for (const { segment } of segmentGraphemes(this.text)) {
+    for (const segment of segmentGraphemes(this.text)) {
       let text = '';
       let start = index;
       let sectionIndex = this.getSectionIndex(index);
@@ -360,7 +360,7 @@ export class TaggedString {
     const targetWidth = this.determineAverageLineWidth(spacing, maxWidth, glyphMap, imagePositions, layoutTextSize);
 
     const hasZeroWidthSpaces = this.hasZeroWidthSpaces();
-    const graphemes = Array.from(segmentGraphemes(this.text), value => value.segment);
+    const graphemes = Array.from(segmentGraphemes(this.text));
     const glyphs = Array.from(this.getGlyphs());
     let glyphIndex = 0;
 

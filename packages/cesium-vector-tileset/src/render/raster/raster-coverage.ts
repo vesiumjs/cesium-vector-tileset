@@ -4,6 +4,26 @@ import { Cartesian2, PixelFormat } from 'cesium';
 
 type TileID = CanonicalTileID | OverscaledTileID;
 
+/** The canonical position and world copy that {@link rasterParentTransform} compares. */
+export function tilePosition(tileID: TileID): { wrap: number; z: number; x: number; y: number } {
+  const { z, x, y } = 'canonical' in tileID
+    ? tileID.canonical
+    : tileID;
+  return {
+    wrap: 'wrap' in tileID
+      ? tileID.wrap
+      : 0,
+    z,
+    x,
+    y,
+  };
+}
+
+/** An index key for {@link tilePosition}: equal exactly when the positions are. */
+export function tilePositionKey(wrap: number, z: number, x: number, y: number): string {
+  return `${wrap}/${z}/${x}/${y}`;
+}
+
 /** Parent UV subrect in Native's bottom-up texture coordinates. */
 export function rasterParentTransform(child: TileID, parent: TileID): { scale: number; offset: Cartesian2 } | undefined {
   const c = 'canonical' in child

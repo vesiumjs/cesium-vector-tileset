@@ -18,8 +18,16 @@ export class LineGeometryUpload {
 
   private readonly _buffers: NativeBuffer[] = [];
 
-  private readonly _steps: Generator<void>;
-  complete = false;
+  /**
+   * A finished generator still references its arguments (the source
+   * geometries with their attribute and index arrays), so it is dropped once
+   * the upload completes or is destroyed.
+   */
+  private _steps: Generator<void> | undefined;
+
+  get complete(): boolean {
+    return this._steps === undefined;
+  }
 
   constructor(geometries: Geometry[], locations: Record<string, number>, ranges: readonly LineIndexRange[], context: object) {
     this.counts = geometries.map(() => 0);
@@ -27,8 +35,8 @@ export class LineGeometryUpload {
   }
 
   advance(): void {
-    if (!this.complete)
-      this.complete = this._steps.next().done === true;
+    if (this._steps?.next().done === true)
+      this._steps = undefined;
   }
 
   count(vertexArray: unknown): number {
@@ -110,7 +118,8 @@ export class LineGeometryUpload {
   }
 
   destroy(): void {
-    this._steps.return(undefined);
+    this._steps?.return(undefined);
+    this._steps = undefined;
     for (const vertexArray of this.vertexArrays) {
       if (!vertexArray.isDestroyed())
         vertexArray.destroy();
