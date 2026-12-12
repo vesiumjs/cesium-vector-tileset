@@ -2,11 +2,10 @@ import type { Cartesian2, SceneMode } from 'cesium';
 import type { FillExtrusionBucket } from '../../data/bucket-runtime';
 import type { CanonicalTileID, OverscaledTileID } from '../../tile/tile-id';
 import type { ExtrusionFeatureStyle } from './feature-attributes';
-import { latFromMercatorY, lngFromMercatorX } from '../../geo/mercator-coordinate';
 import { EvaluationParameters } from '../../style/evaluation-parameters';
 import { FillExtrusionStyleLayer } from '../../style/style-layer/fill-extrusion-style-layer';
 import { subdivideTriangles, surfaceGranularity } from '../geometry/surface-subdivision';
-import { tileLocalToMercatorFraction, WGS84_A, WGS84_F } from '../geometry/tile-to-ecef';
+import { tileLocalToCartographic, WGS84_A, WGS84_F } from '../geometry/tile-to-ecef';
 import { extrusionStyleForFeature } from './feature-attributes';
 
 type TileID = CanonicalTileID | OverscaledTileID;
@@ -158,49 +157,54 @@ function createVertexColorWriter(style: ExtrusionFeatureStyle, lighting: Extrusi
 
 /**
  * Per-call memoized tile-local → ECEF converter. Subdivided grids revisit
- * the same localX/localY values many times and the mercator→geodetic trig is
- * one-dimensional in each axis, so caching them leaves only the closed-form
- * WGS84 evaluation per vertex (the same equations the worker's ECEF
- * precompute uses) and no per-vertex Cesium object allocations.
+ * the same localX/localY values many times, and in a separable world the
+ * longitude depends on x alone and the latitude on y alone, so caching them
+ * leaves only the closed-form WGS84 evaluation per vertex (the same
+ * equations the worker's ECEF precompute uses) and no per-vertex Cesium
+ * object allocations. A CRS world converts each vertex.
  */
 function createTileEcefWriter(tileID: TileID): (positions: Float64Array, offset: number, localX: number, localY: number, height: number) => void {
   const lngByX = new Map<number, { sin: number; cos: number }>();
   const latByY = new Map<number, { sin: number; cos: number; normalRadius: number }>();
   const e2 = WGS84_F * (2 - WGS84_F);
-  const poleLongitude = {
-    sin: Math.sin(0),
-    cos: Math.cos(0),
+  const world = ('canonical' in tileID
+    ? tileID.canonical
+    : tileID).world;
+  const longitude = (radians: number) => ({
+    sin: Math.sin(radians),
+    cos: Math.cos(radians),
+  });
+  const latitude = (radians: number) => {
+    const sin = Math.sin(radians);
+    return {
+      sin,
+      cos: Math.cos(radians),
+      normalRadius: WGS84_A / Math.sqrt(1 - e2 * sin * sin),
+    };
   };
   return (positions, offset, localX, localY, height) => {
     // MapLibre reserves these localY values for the exact globe poles; the
     // geodetic position there is independent of localX.
-    const pole = localY === -32768 || localY === 32767;
-    let lng = pole
-      ? poleLongitude
-      : lngByX.get(localX);
-    if (lng === undefined) {
-      const mx = tileLocalToMercatorFraction(tileID, localX, localY).x;
-      const radians = lngFromMercatorX(mx) * Math.PI / 180;
-      lng = {
-        sin: Math.sin(radians),
-        cos: Math.cos(radians),
-      };
-      lngByX.set(localX, lng);
-    }
-    let lat = latByY.get(localY);
-    if (lat === undefined) {
-      const radians = pole
-        ? localY === -32768
-          ? Math.PI / 2
-          : -Math.PI / 2
-        : latFromMercatorY(tileLocalToMercatorFraction(tileID, localX, localY).y) * Math.PI / 180;
-      const sin = Math.sin(radians);
-      lat = {
-        sin,
-        cos: Math.cos(radians),
-        normalRadius: WGS84_A / Math.sqrt(1 - e2 * sin * sin),
-      };
-      latByY.set(localY, lat);
+    const pole = world.polarCaps && (localY === -32768 || localY === 32767);
+    const separable = world.separable;
+    let lng = separable && !pole
+      ? lngByX.get(localX)
+      : undefined;
+    let lat = separable
+      ? latByY.get(localY)
+      : undefined;
+    if (lng === undefined || lat === undefined) {
+      const cartographic = tileLocalToCartographic(tileID, localX, localY);
+      if (lng === undefined) {
+        lng = longitude(cartographic.lng);
+        if (separable && !pole)
+          lngByX.set(localX, lng);
+      }
+      if (lat === undefined) {
+        lat = latitude(cartographic.lat);
+        if (separable)
+          latByY.set(localY, lat);
+      }
     }
     // Keep the worker WGS84 conversion's operation order while caching only
     // axis-dependent terms and writing directly into the final owner.

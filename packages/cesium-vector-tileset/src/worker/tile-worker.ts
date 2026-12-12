@@ -7,7 +7,6 @@ import type {
   WorkerTileResult,
   WorkerTileWithData,
 } from '../source/worker-source';
-import type { OverscaledTileID } from '../tile/tile-id';
 import type { RemoveSourceParams, UpdateLayersParameters } from './messages';
 import type { TileWorkerScope } from './scope';
 import type { WorkerEndpoint, WorkerMessageSender } from './worker-channel';
@@ -16,6 +15,7 @@ import { addProtocol, removeProtocol } from '../source/protocol-crud';
 import { VectorTileWorkerSource } from '../source/vector-tile-worker-source';
 
 import { StyleLayerIndex } from '../style/style-layer-index';
+import { CanonicalTileID, OverscaledTileID } from '../tile/tile-id';
 import { throwIfAborted } from '../util/abort-error';
 import { makeRequest } from '../util/ajax';
 import {
@@ -23,6 +23,7 @@ import {
 
 } from './messages';
 import { WorkerChannel } from './worker-channel';
+import { workerWorld } from './worker-world';
 
 /**
  * Handles tile sources, style updates and protocol requests inside the worker.
@@ -199,6 +200,15 @@ export class TileWorker {
     operation: 'loadTile' | 'reloadTile',
     controller: AbortController,
   ): Promise<WorkerTileResult> {
+    // Tile IDs cross the channel without their world; place them in it here.
+    const world = await workerWorld(params.world);
+    throwIfAborted(controller.signal);
+    const { tileID } = params;
+    params.tileID = new OverscaledTileID(tileID.overscaledZ, tileID.wrap, tileID.canonical.z, tileID.canonical.x, tileID.canonical.y, world);
+    if (params.overzoomParameters) {
+      const { maxZoomTileID } = params.overzoomParameters;
+      params.overzoomParameters.maxZoomTileID = new CanonicalTileID(maxZoomTileID.z, maxZoomTileID.x, maxZoomTileID.y, world);
+    }
     const result = await this._getWorkerSource(mapId, params.type, params.source)[operation](params, controller);
     throwIfAborted(controller.signal);
     if (result && 'buckets' in result) {

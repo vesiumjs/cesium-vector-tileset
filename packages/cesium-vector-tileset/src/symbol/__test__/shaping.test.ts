@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest';
 import { GlyphAtlas } from '../../assets/glyph-atlas';
 import { CollisionBoxArray } from '../../data/array-types.g';
 import { SymbolBucket } from '../../data/bucket/symbol-bucket';
+import { mercatorWorld } from '../../geo/world-coordinate-helper';
 import { EvaluationParameters } from '../../style/evaluation-parameters';
 import { SymbolStyleLayer } from '../../style/style-layer/symbol-style-layer';
 import { CanonicalTileID } from '../../tile/tile-id';
@@ -234,7 +235,7 @@ describe('variable text-anchor layout', () => {
       glyphPositions: atlas.positions,
       imageMap: {},
       imagePositions: {},
-      canonical: new CanonicalTileID(0, 0, 0),
+      canonical: new CanonicalTileID(0, 0, 0, mercatorWorld),
     });
 
     expect(bucket.symbolInstances.length).toBe(1);

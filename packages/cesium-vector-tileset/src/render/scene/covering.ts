@@ -1,5 +1,7 @@
 import type { Camera, MapProjection } from 'cesium';
+import type { WorldCoordinateHelper } from '../../geo/world-coordinate-helper';
 import { Cartesian2, Cartesian3, IntersectionTests, Ray, SceneMode, WebMercatorProjection } from 'cesium';
+import { latFromMercatorY, lngFromMercatorX } from '../../geo/mercator-coordinate';
 import { MAX_TILE_ZOOM } from '../../geo/world-bounds';
 import { compareTileId, OverscaledTileID } from '../../tile/tile-id';
 
@@ -53,28 +55,77 @@ export function planarCameraBounds(camera: Pick<Camera, 'positionWC' | 'rightWC'
   return bounds;
 }
 
-export function planarTileIDs(bounds: CameraBounds, targetZoom: number): OverscaledTileID[] {
-  const zoom = Math.min(targetZoom, MAX_TILE_ZOOM);
-  const world = 2 ** zoom;
+/** Samples per side of the Mercator view when bounding it in a CRS world. */
+const CRS_BOUNDS_SAMPLES = 8;
+
+/**
+ * The Mercator view bounds in another world. EPSG:4326 shares Mercator's x,
+ * and its y is monotonic in Mercator's; a CRS world bounds samples of the view.
+ */
+function worldBounds(bounds: CameraBounds, world: WorldCoordinateHelper): CameraBounds {
+  if (world.descriptor.kind === 'mercator')
+    return bounds;
+  const result: CameraBounds = {
+    minX: Infinity,
+    maxX: -Infinity,
+    minY: Infinity,
+    maxY: -Infinity,
+  };
+  const samples = world.separable ? 1 : CRS_BOUNDS_SAMPLES;
+  // Mercator y past 0..1 has no latitude; the view still covers its edge.
   const minY = Math.max(0, bounds.minY);
   const maxY = Math.min(1, bounds.maxY);
-  if (maxY <= minY || bounds.maxX <= bounds.minX)
+  for (let column = 0; column <= samples; column++) {
+    for (let row = 0; row <= samples; row++) {
+      const lng = lngFromMercatorX(bounds.minX + (bounds.maxX - bounds.minX) * column / samples);
+      const lat = latFromMercatorY(minY + (maxY - minY) * row / samples);
+      const { x, y } = world.worldFromLngLat(lng, lat);
+      if (!Number.isFinite(x) || !Number.isFinite(y))
+        continue;
+      result.minX = Math.min(result.minX, x);
+      result.maxX = Math.max(result.maxX, x);
+      result.minY = Math.min(result.minY, y);
+      result.maxY = Math.max(result.maxY, y);
+    }
+  }
+  if (world.separable && bounds.minY <= 0)
+    result.minY = 0;
+  if (world.separable && bounds.maxY >= 1)
+    result.maxY = 1;
+  return result;
+}
+
+export function planarTileIDs(mercatorBounds: CameraBounds, targetZoom: number, world: WorldCoordinateHelper): OverscaledTileID[] {
+  const bounds = worldBounds(mercatorBounds, world);
+  const zoom = Math.min(targetZoom, MAX_TILE_ZOOM);
+  const dimension = 2 ** zoom;
+  const minY = Math.max(0, bounds.minY);
+  const maxY = Math.min(world.rows(zoom) / dimension, bounds.maxY);
+  if (!(maxY > minY) || !(bounds.maxX > bounds.minX))
     return [];
-  const fullWorld = bounds.maxX - bounds.minX >= 1;
+  const minX = world.wraps
+    ? bounds.minX
+    : Math.max(0, bounds.minX);
+  const maxX = world.wraps
+    ? bounds.maxX
+    : Math.min(1, bounds.maxX);
+  if (!(maxX > minX))
+    return [];
+  const fullWorld = world.wraps && maxX - minX >= 1;
   const x0 = fullWorld
     ? 0
-    : Math.floor(bounds.minX * world);
+    : Math.floor(minX * dimension);
   const x1 = fullWorld
-    ? world - 1
-    : Math.ceil(bounds.maxX * world) - 1;
-  const y0 = Math.floor(minY * world);
-  const y1 = Math.ceil(maxY * world) - 1;
+    ? dimension - 1
+    : Math.ceil(maxX * dimension) - 1;
+  const y0 = Math.floor(minY * dimension);
+  const y1 = Math.ceil(maxY * dimension) - 1;
   const tiles: OverscaledTileID[] = [];
   const seen = new Set<string>();
   for (let x = x0; x <= x1; x++) {
-    const canonicalX = ((x % world) + world) % world;
+    const canonicalX = ((x % dimension) + dimension) % dimension;
     for (let y = y0; y <= y1; y++) {
-      const tile = new OverscaledTileID(zoom, 0, zoom, canonicalX, y);
+      const tile = new OverscaledTileID(zoom, 0, zoom, canonicalX, y, world);
       if (!seen.has(tile.key)) {
         seen.add(tile.key);
         tiles.push(tile);

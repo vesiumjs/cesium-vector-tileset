@@ -1,4 +1,5 @@
 import type { ICanonicalTileID, IMercatorCoordinate } from '@maplibre/maplibre-gl-style-spec';
+import type { WorldCoordinateHelper } from '../geo/world-coordinate-helper';
 import type { TransferRegistry } from '../worker/transfer-registry';
 import Point from '@mapbox/point-geometry';
 import { EXTENT } from '../data/extent';
@@ -12,8 +13,13 @@ export class CanonicalTileID implements ICanonicalTileID {
   x: number;
   y: number;
   key: string;
+  /**
+   * The world square this tile subdivides. Worker transfers omit it: the
+   * worker rebuilds tile IDs with the world of the request's descriptor.
+   */
+  world: WorldCoordinateHelper;
 
-  constructor(z: number, x: number, y: number) {
+  constructor(z: number, x: number, y: number, world: WorldCoordinateHelper) {
     if (!isInBoundsForTileZoomXY(z, x, y)) {
       throw new Error(`x=${x}, y=${y}, z=${z} outside of bounds. 0<=x<${2 ** z}, 0<=y<${2 ** z} ${MIN_TILE_ZOOM}<=z<=${MAX_TILE_ZOOM} `);
     }
@@ -22,6 +28,7 @@ export class CanonicalTileID implements ICanonicalTileID {
     this.x = x;
     this.y = y;
     this.key = calculateTileKey(0, z, z, x, y);
+    this.world = world;
   }
 
   equals(id: ICanonicalTileID): boolean {
@@ -32,7 +39,6 @@ export class CanonicalTileID implements ICanonicalTileID {
    * given a list of urls, choose a url template and return a tile URL
    */
   url(urls: string[], pixelRatio: number, scheme?: string | null): string {
-    const bbox = getTileBBox(this.x, this.y, this.z);
     const quadkey = getQuadkey(this.z, this.x, this.y);
 
     return urls[(this.x + this.y) % urls.length]
@@ -46,7 +52,12 @@ export class CanonicalTileID implements ICanonicalTileID {
         ? '@2x'
         : '')
       .replace(/\{quadkey\}/g, quadkey)
-      .replace(/\{bbox-epsg-3857\}/g, bbox);
+      .replace(/\{bbox-epsg-3857\}/g, () => {
+        if (this.world.descriptor.kind !== 'mercator')
+          throw new Error(`The {bbox-epsg-3857} token needs Web Mercator tiles; tiles cut in "${this.world.name}" use {bbox}.`);
+        return getTileBBox(this.x, this.y, this.z, this.world);
+      })
+      .replace(/\{bbox\}/g, () => getTileBBox(this.x, this.y, this.z, this.world));
   }
 
   isChildOf(parent: ICanonicalTileID): boolean {
@@ -82,12 +93,12 @@ export class OverscaledTileID {
    * The matrix should be float32 in order to avoid slow WebGL calls in Chrome.
    */
 
-  constructor(overscaledZ: number, wrap: number, z: number, x: number, y: number) {
+  constructor(overscaledZ: number, wrap: number, z: number, x: number, y: number, world: WorldCoordinateHelper) {
     if (overscaledZ < z)
       throw new Error(`overscaledZ should be >= z; overscaledZ = ${overscaledZ}; z = ${z}`);
     this.overscaledZ = overscaledZ;
     this.wrap = wrap;
-    this.canonical = new CanonicalTileID(z, +x, +y);
+    this.canonical = new CanonicalTileID(z, +x, +y, world);
     this.key = calculateTileKey(wrap, overscaledZ, z, x, y);
   }
 
@@ -108,10 +119,10 @@ export class OverscaledTileID {
       throw new Error(`targetZ > this.overscaledZ; targetZ = ${targetZ}; overscaledZ = ${this.overscaledZ}`);
     const zDifference = this.canonical.z - targetZ;
     if (targetZ > this.canonical.z) {
-      return new OverscaledTileID(targetZ, this.wrap, this.canonical.z, this.canonical.x, this.canonical.y);
+      return new OverscaledTileID(targetZ, this.wrap, this.canonical.z, this.canonical.x, this.canonical.y, this.canonical.world);
     }
     else {
-      return new OverscaledTileID(targetZ, this.wrap, targetZ, this.canonical.x >> zDifference, this.canonical.y >> zDifference);
+      return new OverscaledTileID(targetZ, this.wrap, targetZ, this.canonical.x >> zDifference, this.canonical.y >> zDifference, this.canonical.world);
     }
   }
 
@@ -155,30 +166,37 @@ export class OverscaledTileID {
   }
 
   children(sourceMaxZoom: number): OverscaledTileID[] {
+    const { world } = this.canonical;
     if (this.overscaledZ >= sourceMaxZoom) {
       // return a single tile coord representing a an overscaled tile
       return [
-        new OverscaledTileID(this.overscaledZ + 1, this.wrap, this.canonical.z, this.canonical.x, this.canonical.y),
+        new OverscaledTileID(this.overscaledZ + 1, this.wrap, this.canonical.z, this.canonical.x, this.canonical.y, world),
       ];
     }
 
     const z = this.canonical.z + 1;
     const x = this.canonical.x * 2;
     const y = this.canonical.y * 2;
-    return [
-      new OverscaledTileID(z, this.wrap, z, x, y),
-      new OverscaledTileID(z, this.wrap, z, x + 1, y),
-      new OverscaledTileID(z, this.wrap, z, x, y + 1),
-      new OverscaledTileID(z, this.wrap, z, x + 1, y + 1),
+    const children = [
+      new OverscaledTileID(z, this.wrap, z, x, y, world),
+      new OverscaledTileID(z, this.wrap, z, x + 1, y, world),
     ];
+    // An EPSG:4326 zoom 0 tile has ground only in its upper half.
+    if (y + 1 < world.rows(z)) {
+      children.push(
+        new OverscaledTileID(z, this.wrap, z, x, y + 1, world),
+        new OverscaledTileID(z, this.wrap, z, x + 1, y + 1, world),
+      );
+    }
+    return children;
   }
 
   wrapped(): OverscaledTileID {
-    return new OverscaledTileID(this.overscaledZ, 0, this.canonical.z, this.canonical.x, this.canonical.y);
+    return new OverscaledTileID(this.overscaledZ, 0, this.canonical.z, this.canonical.x, this.canonical.y, this.canonical.world);
   }
 
   unwrapTo(wrap: number): OverscaledTileID {
-    return new OverscaledTileID(this.overscaledZ, wrap, this.canonical.z, this.canonical.x, this.canonical.y);
+    return new OverscaledTileID(this.overscaledZ, wrap, this.canonical.z, this.canonical.x, this.canonical.y, this.canonical.world);
   }
 
   overscaleFactor(): number {
@@ -198,22 +216,15 @@ export function calculateTileKey(wrap: number, overscaledZ: number, z: number, x
   return (dim * dim * wrap + dim * y + x).toString(36) + z.toString(36) + overscaledZ.toString(36);
 }
 
-/** WGS84 spherical radius used by EPSG:3857, distinct from the mean earth radius MercatorCoordinate is built on. */
-const EPSG3857_RADIUS = 6378137;
-const EPSG3857_HALF_CIRCUMFERENCE = Math.PI * EPSG3857_RADIUS;
-
 /**
- * Builds the `{bbox-epsg-3857}` token used in WMS tile URLs: the tile's bounding
- * box in EPSG:3857 meters as a `minX,minY,maxX,maxY` string.
- * XYZ tile edges divide the projected world uniformly, with Y increasing south.
+ * Builds the `{bbox}` and `{bbox-epsg-3857}` tokens used in WMS tile URLs: the
+ * tile's bounding box in its tile matrix set's CRS units as a
+ * `minX,minY,maxX,maxY` string, y up. EPSG:4326 gives lng,lat degrees.
  */
-function getTileBBox(x: number, y: number, z: number): string {
-  const span = 2 * EPSG3857_HALF_CIRCUMFERENCE / 2 ** z;
-  const west = x * span - EPSG3857_HALF_CIRCUMFERENCE;
-  const east = (x + 1) * span - EPSG3857_HALF_CIRCUMFERENCE;
-  const north = EPSG3857_HALF_CIRCUMFERENCE - y * span;
-  const south = EPSG3857_HALF_CIRCUMFERENCE - (y + 1) * span;
-  return `${west},${south},${east},${north}`;
+function getTileBBox(x: number, y: number, z: number, world: WorldCoordinateHelper): string {
+  const { origin: [minX, maxY], extentAtZoom0 } = world.tileMatrixSet;
+  const span = extentAtZoom0 / 2 ** z;
+  return `${minX + x * span},${maxY - (y + 1) * span},${minX + (x + 1) * span},${maxY - y * span}`;
 }
 
 function getQuadkey(z: number, x: number, y: number): string {
@@ -239,6 +250,8 @@ export function compareTileId(a: OverscaledTileID, b: OverscaledTileID): number 
 }
 
 export function registerTileIdTransfers(registry: TransferRegistry): void {
-  registry.register('CanonicalTileID', CanonicalTileID);
+  registry.register('CanonicalTileID', CanonicalTileID, {
+    omit: ['world'],
+  });
   registry.register('OverscaledTileID', OverscaledTileID);
 }

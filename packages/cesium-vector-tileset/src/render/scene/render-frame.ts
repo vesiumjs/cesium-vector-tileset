@@ -1,4 +1,5 @@
 import type { Camera, CullingVolume, MapProjection, Scene } from 'cesium';
+import type { WorldCoordinateHelper } from '../../geo/world-coordinate-helper';
 import type { OverscaledTileID } from '../../tile/tile-id';
 import type { TileCovering } from '../../tile/tile-pyramid';
 import type { VectorDrapingProvider } from '../vector/vector-tile-renderer';
@@ -8,7 +9,7 @@ import type { DrapedSurfaceScene } from './draped-surface-pass';
 import type { GlobeLike } from './globe-covering';
 import { Cartesian3, Math as CesiumMath, GeographicProjection, SceneMode, WebMercatorProjection } from 'cesium';
 import { MAX_TILE_ZOOM } from '../../geo/world-bounds';
-import { cameraBearing, columbusCameraFocus, globeCameraFocus } from './camera-focus';
+import { cameraOrientation, columbusCameraFocus, globeCameraFocus } from './camera-focus';
 import { cameraZoom, mapZoomToSourceZoom, planarCameraBounds, planarTileIDs } from './covering';
 import { sourceLodCamera, SourceTileLod } from './source-tile-lod';
 
@@ -54,6 +55,8 @@ export interface CoveringSource {
 
 export interface CoveringTilePyramid {
   getSource: () => CoveringSource;
+  /** The world the source's tiles are cut in. */
+  readonly world: WorldCoordinateHelper;
 }
 
 export type RenderCovering = TileCovering & { styleZoom: number };
@@ -74,7 +77,10 @@ export interface CameraFrameSnapshot {
   readonly mapProjection: MapProjection;
   readonly cameraToCenterDistance: number | undefined;
   readonly orthographic: boolean;
+  /** MapLibre bearing in radians, clockwise from north; see {@link cameraOrientation}. */
   readonly bearing: number | undefined;
+  /** MapLibre pitch in radians, 0 looking straight down; see {@link cameraOrientation}. */
+  readonly pitch: number | undefined;
 }
 
 interface CameraCache {
@@ -89,6 +95,8 @@ interface CameraCache {
   width: number;
   height: number;
   centerLng: number;
+  /** Ground latitude, in degrees, where the source scale of a CRS world is measured. */
+  centerLat: number;
   fovY?: number;
   aspectRatio?: number;
   frustumWidth?: number;
@@ -107,7 +115,7 @@ interface CameraCache {
   centerDistanceMeasured?: boolean;
   cameraToCenterDistance?: number;
   viewMatrix?: readonly number[];
-  bearing?: number;
+  orientation?: ReturnType<typeof cameraOrientation>;
 }
 
 // One camera measurement per cache/frame, shared by every source.
@@ -188,6 +196,7 @@ function zoomForCamera(frame: RenderFrameState, cache: CoveringCache, sceneMode?
     width,
     height,
     centerLng: camera.positionCartographic.longitude * 180 / Math.PI,
+    centerLat: (focus?.center.latitude ?? camera.positionCartographic.latitude * 180 / Math.PI),
     fovY,
     aspectRatio,
     frustumWidth,
@@ -259,7 +268,7 @@ export function captureCameraForFrame(frame: RenderFrameState, cache: CoveringCa
   // ECEF translation and keeps stationary collision layouts perpetually dirty.
   if (!camera.viewMatrix) {
     camera.viewMatrix = Object.freeze(Array.from(viewMatrix));
-    camera.bearing = cameraBearing(frame.camera, mode, camera.projection, camera.focus?.center);
+    camera.orientation = cameraOrientation(frame.camera, mode, camera.projection, camera.focus?.center);
   }
   return Object.freeze({
     frameNumber: frame.frameNumber,
@@ -274,7 +283,8 @@ export function captureCameraForFrame(frame: RenderFrameState, cache: CoveringCa
     mapProjection: camera.projection,
     cameraToCenterDistance: camera.cameraToCenterDistance,
     orthographic,
-    bearing: camera.bearing,
+    bearing: camera.orientation?.bearing,
+    pitch: camera.orientation?.pitch,
   });
 }
 
@@ -290,12 +300,26 @@ export function cameraBearingForFrame(frame: RenderFrameState, snapshot?: Camera
   const width = canvas?.clientWidth ?? frame.context?.drawingBufferWidth ?? 0;
   const height = canvas?.clientHeight ?? frame.context?.drawingBufferHeight ?? 0;
   const focus = focusForCamera(frame.camera, mode, projection, width, height);
-  return cameraBearing(frame.camera, mode, projection, focus?.center);
+  return cameraOrientation(frame.camera, mode, projection, focus?.center)?.bearing;
 }
 
 /** Stable identity of the camera pose and viewport, excluding near/far clipping. */
 export function cameraPoseForFrame(frame: RenderFrameState, cache: CoveringCache, mode?: SceneMode): object | undefined {
   return zoomForCamera(frame, cache, mode);
+}
+
+/**
+ * The continuous source level at the view. A CRS world's tile at level z
+ * covers 1 / mercatorScale of a Mercator tile at z, measured at the ground
+ * centre; Mercator and EPSG:4326 have the same longitudes per tile.
+ */
+function sourceZoomForCamera(tilePyramid: CoveringTilePyramid, camera: CameraCache, mapZoom: number): number {
+  const sourceZoom = mapZoomToSourceZoom(mapZoom, tilePyramid.getSource().tileSize);
+  const { world } = tilePyramid;
+  if (world.descriptor.kind !== 'crs')
+    return sourceZoom;
+  const centerLng = camera.focus?.center.longitude ?? camera.centerLng;
+  return sourceZoom - Math.log2(world.mercatorScale(centerLng, camera.centerLat));
 }
 
 /** Camera style zoom is shared; source selection has its own limits and size. */
@@ -315,7 +339,7 @@ export function zoomForFrame(
   const overscale = (source.type ?? 'vector') === 'vector'
     ? Math.max(0, zoomLevelsToOverscale)
     : 0;
-  const sourceZoom = mapZoomToSourceZoom(camera.zoom, source.tileSize);
+  const sourceZoom = sourceZoomForCamera(tilePyramid, camera, camera.zoom);
   const zoom = Math.max(minzoom, Math.min((source.type === 'raster'
     ? Math.round
     : Math.floor)(sourceZoom), source.reparseOverscaled
@@ -345,7 +369,7 @@ export function sourceTileLodForFrame(tilePyramid: CoveringTilePyramid, frame: R
   if (!camera || camera.zoom === undefined || !zoom)
     return undefined;
   const source = tilePyramid.getSource();
-  const sourceZoom = mapZoomToSourceZoom(camera.zoom, source.tileSize);
+  const sourceZoom = sourceZoomForCamera(tilePyramid, camera, camera.zoom);
   const minZoom = Math.max(0, source.minzoom ?? 0);
   const maxZoom = Math.min(MAX_TILE_ZOOM, Math.max(minZoom, source.maxzoom ?? 24)
     + ((source.type ?? 'vector') === 'vector'
@@ -362,7 +386,7 @@ export function sourceTileLodForFrame(tilePyramid: CoveringTilePyramid, frame: R
     camera.sourceLodCamera = sourceLodCamera(frame, camera.projection, camera.width, camera.height, camera.focus ?? null);
     camera.sourceLodMeasured = true;
   }
-  const lod = new SourceTileLod(camera.sourceLodCamera, sourceZoom, minZoom, maxZoom, round, reparse);
+  const lod = new SourceTileLod(camera.sourceLodCamera, sourceZoom, minZoom, maxZoom, round, tilePyramid.world, reparse);
   camera.sourceLods.set(tilePyramid, {
     camera,
     source,
@@ -387,13 +411,13 @@ export function planarCoveringForFrame(tilePyramid: CoveringTilePyramid, frame: 
   if (previous?.camera === camera && previous.zoom === zoom && previous.lod === lod)
     return previous.covering;
   const source = tilePyramid.getSource();
-  const sourceZoom = mapZoomToSourceZoom(camera.zoom, source.tileSize);
+  const sourceZoom = sourceZoomForCamera(tilePyramid, camera, camera.zoom);
   const selectedZoom = (source.type === 'raster'
     ? Math.round
     : Math.floor)(sourceZoom);
   const selected = selectedZoom < (source.minzoom ?? 0)
     ? []
-    : planarTileIDs(camera.bounds, Math.min(zoom.zoom, lod.maxZoom)).flatMap((id): OverscaledTileID[] => {
+    : planarTileIDs(camera.bounds, Math.min(zoom.zoom, lod.maxZoom), tilePyramid.world).flatMap((id): OverscaledTileID[] => {
         const selected = lod.select(id);
         return selected
           ? [selected]

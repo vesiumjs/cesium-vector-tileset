@@ -25,6 +25,8 @@ export class TileBounds {
   }
 
   contains(tileID: CanonicalTileID): boolean {
+    if (tileID.world.descriptor.kind !== 'mercator')
+      return this._intersects(tileID);
     const worldSize = 2 ** tileID.z;
     const [west, south, east, north] = this.bounds;
     const level = {
@@ -45,5 +47,28 @@ export class TileBounds {
       ? tileID.x >= level.minX && tileID.x < level.maxX
       : tileID.x >= level.minX || tileID.x < level.maxX;
     return inLongitude;
+  }
+
+  /**
+   * Bounds against the lng/lat rectangle of a tile in another world. Either
+   * interval may cross the antimeridian.
+   * @internal
+   */
+  private _intersects(tileID: CanonicalTileID): boolean {
+    const [west, south, east, north] = this.bounds;
+    const rectangle = tileID.world.tileRectangle(tileID.z, tileID.x, tileID.y);
+    const degrees = 180 / Math.PI;
+    if (rectangle.south * degrees >= north || rectangle.north * degrees <= south)
+      return false;
+    const intervals = (from: number, to: number): Array<[number, number]> => from <= to
+      ? [
+          [from, to],
+        ]
+      : [
+          [from, 180],
+          [-180, to],
+        ];
+    const tileIntervals = intervals(rectangle.west * degrees, rectangle.east * degrees);
+    return intervals(west, east).some(([boundsWest, boundsEast]) => tileIntervals.some(([tileWest, tileEast]) => tileWest < boundsEast && tileEast > boundsWest));
   }
 }

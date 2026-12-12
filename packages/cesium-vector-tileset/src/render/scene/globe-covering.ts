@@ -1,3 +1,4 @@
+import type { WorldCoordinateHelper } from '../../geo/world-coordinate-helper';
 import type { SourceTileLod } from './source-tile-lod';
 import { mercatorYfromLat } from '../../geo/mercator-coordinate';
 import { MAX_TILE_ZOOM } from '../../geo/world-bounds';
@@ -20,47 +21,122 @@ export interface GlobeLike {
   _surface: { _tilesToRender: readonly GlobeQuadtreeTileLike[] };
 }
 
+/** Samples per side of a terrain rectangle when bounding it in a CRS world. */
+const CRS_RECTANGLE_SAMPLES = 8;
+
 function tilesForRectangle(
   rectangle: GlobeQuadtreeTileLike['rectangle'],
   maxZoom: number,
+  world: WorldCoordinateHelper,
 ): OverscaledTileID[] {
   const longitudeSpan = rectangle.east >= rectangle.west
     ? rectangle.east - rectangle.west
     : rectangle.east - rectangle.west + 2 * Math.PI;
   const terrainZoom = Math.round(Math.log2(2 * Math.PI / longitudeSpan));
+  if (world.descriptor.kind === 'crs')
+    return crsTilesForRectangle(rectangle, longitudeSpan, terrainZoom, maxZoom, world);
   const zoom = Math.min(maxZoom, terrainZoom);
-  const world = 2 ** zoom;
-  const south = Math.max(-MAX_LATITUDE, rectangle.south * 180 / Math.PI);
-  const north = Math.min(MAX_LATITUDE, rectangle.north * 180 / Math.PI);
-  // Tiled globe sources extend their Mercator edge row to the poles. A
-  // rendered terrain rectangle wholly in that cap still authorizes the row.
-  const northCap = south >= MAX_LATITUDE;
-  const southCap = north <= -MAX_LATITUDE;
-  if (north <= south && !northCap && !southCap) {
-    return [];
+  const dimension = 2 ** zoom;
+  const x0 = Math.floor((rectangle.west + Math.PI) / (2 * Math.PI) * dimension + TILE_EDGE_EPSILON);
+  const x1 = Math.ceil((rectangle.west + longitudeSpan + Math.PI) / (2 * Math.PI) * dimension - TILE_EDGE_EPSILON) - 1;
+  let y0: number;
+  let y1: number;
+  if (world.descriptor.kind === 'geographic') {
+    // EPSG:4326 rows reach the poles; the rows past the south pole hold no ground.
+    const north = rectangle.north * 180 / Math.PI;
+    const south = rectangle.south * 180 / Math.PI;
+    y0 = Math.max(0, Math.floor((90 - north) / 360 * dimension + TILE_EDGE_EPSILON));
+    y1 = Math.min(world.rows(zoom) - 1, Math.ceil((90 - south) / 360 * dimension - TILE_EDGE_EPSILON) - 1);
   }
+  else {
+    const south = Math.max(-MAX_LATITUDE, rectangle.south * 180 / Math.PI);
+    const north = Math.min(MAX_LATITUDE, rectangle.north * 180 / Math.PI);
+    // Tiled globe sources extend their Mercator edge row to the poles. A
+    // rendered terrain rectangle wholly in that cap still authorizes the row.
+    const northCap = south >= MAX_LATITUDE;
+    const southCap = north <= -MAX_LATITUDE;
+    if (north <= south && !northCap && !southCap) {
+      return [];
+    }
 
-  // Terrain rectangle edges and Mercator tile boundaries differ by a few
-  // floating-point ulps. Ignore that sliver or adjacent source tiles become
-  // visible at every otherwise exact edge.
-  const x0 = Math.floor((rectangle.west + Math.PI) / (2 * Math.PI) * world + TILE_EDGE_EPSILON);
-  const x1 = Math.ceil((rectangle.west + longitudeSpan + Math.PI) / (2 * Math.PI) * world - TILE_EDGE_EPSILON) - 1;
-  const y0 = northCap
-    ? 0
-    : southCap
-      ? world - 1
-      : Math.max(0, Math.floor(mercatorYfromLat(north) * world + TILE_EDGE_EPSILON));
-  const y1 = northCap
-    ? 0
-    : southCap
-      ? world - 1
-      : Math.min(world - 1, Math.ceil(mercatorYfromLat(south) * world - TILE_EDGE_EPSILON) - 1);
+    // Terrain rectangle edges and Mercator tile boundaries differ by a few
+    // floating-point ulps. Ignore that sliver or adjacent source tiles become
+    // visible at every otherwise exact edge.
+    y0 = northCap
+      ? 0
+      : southCap
+        ? dimension - 1
+        : Math.max(0, Math.floor(mercatorYfromLat(north) * dimension + TILE_EDGE_EPSILON));
+    y1 = northCap
+      ? 0
+      : southCap
+        ? dimension - 1
+        : Math.min(dimension - 1, Math.ceil(mercatorYfromLat(south) * dimension - TILE_EDGE_EPSILON) - 1);
+  }
   const result: OverscaledTileID[] = [];
   for (let x = x0; x <= x1; x++) {
-    const wrappedX = ((x % world) + world) % world;
+    const wrappedX = ((x % dimension) + dimension) % dimension;
     for (let y = y0; y <= y1; y++) {
-      result.push(new OverscaledTileID(zoom, 0, zoom, wrappedX, y));
+      result.push(new OverscaledTileID(zoom, 0, zoom, wrappedX, y, world));
     }
+  }
+  return result;
+}
+
+/**
+ * A terrain rectangle in a bounded CRS square: the tiles under samples of
+ * the rectangle, at the level whose tiles match the terrain tile's size.
+ * Positions the CRS cannot project are left out.
+ */
+function crsTilesForRectangle(
+  rectangle: GlobeQuadtreeTileLike['rectangle'],
+  longitudeSpan: number,
+  terrainZoom: number,
+  maxZoom: number,
+  world: WorldCoordinateHelper,
+): OverscaledTileID[] {
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minY = Infinity;
+  let maxY = -Infinity;
+  for (let column = 0; column <= CRS_RECTANGLE_SAMPLES; column++) {
+    for (let row = 0; row <= CRS_RECTANGLE_SAMPLES; row++) {
+      const lng = (rectangle.west + longitudeSpan * column / CRS_RECTANGLE_SAMPLES) * 180 / Math.PI;
+      const lat = (rectangle.south + (rectangle.north - rectangle.south) * row / CRS_RECTANGLE_SAMPLES) * 180 / Math.PI;
+      let point: { x: number; y: number };
+      try {
+        point = world.worldFromLngLat(lng, lat);
+      }
+      catch {
+        continue;
+      }
+      if (!Number.isFinite(point.x) || !Number.isFinite(point.y))
+        continue;
+      minX = Math.min(minX, point.x);
+      maxX = Math.max(maxX, point.x);
+      minY = Math.min(minY, point.y);
+      maxY = Math.max(maxY, point.y);
+    }
+  }
+  if (!(maxX > 0 && minX < 1 && maxY > 0 && minY < 1))
+    return [];
+  const centerLng = (rectangle.west + longitudeSpan / 2) * 180 / Math.PI;
+  const centerLat = (rectangle.south + rectangle.north) / 2 * 180 / Math.PI;
+  // The CRS may not answer at the centre of a rectangle it only partly covers;
+  // the terrain level then still bounds the node the LOD refines.
+  const levelOffset = Math.log2(world.mercatorScale(centerLng, centerLat));
+  const zoom = Math.max(0, Math.min(maxZoom, Math.round(terrainZoom - (Number.isFinite(levelOffset)
+    ? levelOffset
+    : 0))));
+  const dimension = 2 ** zoom;
+  const x0 = Math.max(0, Math.floor(minX * dimension + TILE_EDGE_EPSILON));
+  const x1 = Math.min(dimension - 1, Math.ceil(maxX * dimension - TILE_EDGE_EPSILON) - 1);
+  const y0 = Math.max(0, Math.floor(minY * dimension + TILE_EDGE_EPSILON));
+  const y1 = Math.min(dimension - 1, Math.ceil(maxY * dimension - TILE_EDGE_EPSILON) - 1);
+  const result: OverscaledTileID[] = [];
+  for (let x = x0; x <= x1; x++) {
+    for (let y = y0; y <= y1; y++)
+      result.push(new OverscaledTileID(zoom, 0, zoom, x, y, world));
   }
   return result;
 }
@@ -130,6 +206,7 @@ function collectCovering(
  */
 export function globeVisibleTileIDs(
   globe: GlobeLike,
+  world: WorldCoordinateHelper,
   minZoom: number,
   targetZoom: number,
   lod?: SourceTileLod,
@@ -143,7 +220,7 @@ export function globeVisibleTileIDs(
   const ceiling = Math.min(lod?.maxZoom ?? targetZoom, MAX_TILE_ZOOM);
   const onScreen = visible ?? (() => true);
   for (const tile of globe._surface._tilesToRender) {
-    for (const root of tilesForRectangle(tile.rectangle, ceiling)) {
+    for (const root of tilesForRectangle(tile.rectangle, ceiling, world)) {
       if (lod) {
         collectCovering(root, ceiling, lod, onScreen, seen, result, true);
       }

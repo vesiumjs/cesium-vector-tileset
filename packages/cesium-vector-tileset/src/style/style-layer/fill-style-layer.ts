@@ -23,4 +23,9 @@ export class FillStyleLayer extends StyleLayer<
       this.paint._values['fill-outline-color'] = this.paint._values['fill-color'];
     }
   }
+
+  /** Rebuilds the tiles when `fill-rounded-corner-distance` changes, since the bucket rounds the geometry by it. */
+  override handleOverridablePaintPropertyUpdate(name: string): boolean {
+    return name === 'fill-rounded-corner-distance';
+  }
 }

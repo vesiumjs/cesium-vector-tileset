@@ -1,5 +1,6 @@
 import type { GeoJSONVTOptions, SuperclusterOptions } from '@maplibre/geojson-vt';
 import type { FilterSpecification, GlobalProperties, StyleExpression } from '@maplibre/maplibre-gl-style-spec';
+import type { WorldCoordinateHelper, WorldDescriptor } from '../geo/world-coordinate-helper';
 import type { StyleLayerIndex } from '../style/style-layer-index';
 import type { RequestParameters } from '../util/ajax';
 import type { GeoJSONWorkerSourceLoadDataResult, RemoveSourceParams } from '../worker/messages';
@@ -14,6 +15,8 @@ import { EXTENT } from '../data/extent';
 import { isAbortError, throwIfAborted } from '../util/abort-error';
 import { getJSON } from '../util/ajax';
 import { RequestPerformance } from '../util/request-performance';
+import { workerWorld } from '../worker/worker-world';
+import { reprojectGeoJSONToWorld } from './geojson-reproject';
 import { WorkerTile } from './worker-tile';
 import { WorkerTileState } from './worker-tile-state';
 
@@ -35,6 +38,8 @@ export type LoadGeoJSONParameters = GeoJSONWorkerOptions & {
   type: 'geojson';
   /** The geojson source ID. */
   source: string;
+  /** The world the style's tiles are cut in. */
+  world: WorldDescriptor;
   /**
    * Request parameters including a URL to fetch GeoJSON data.
    */
@@ -235,11 +240,12 @@ export class GeoJSONWorkerSource implements WorkerSource {
     if (params.request) {
       params.data = (await getJSON<GeoJSON.GeoJSON>(params.request, abortController)).data;
     }
+    const world = await workerWorld(params.world);
     throwIfAborted(abortController.signal);
 
     if (params.data) {
       params.data = this._filterGeoJSON(params.data, params.filter, params.source);
-      this._geoJSONIndex = createGeoJSONIndex(params.data, params);
+      this._geoJSONIndex = createGeoJSONIndex(params.data, params, world);
       return;
     }
 
@@ -298,12 +304,18 @@ export class GeoJSONWorkerSource implements WorkerSource {
   }
 }
 
-function createGeoJSONIndex(data: GeoJSON.GeoJSON, params: LoadGeoJSONParameters): GeoJSONVT {
-  const options = Object.assign(params.geojsonVtOptions || {}, {
+/**
+ * geojson-vt projects lng/lat to Web Mercator itself. Other worlds hand it
+ * their own world-square positions; the data returned to the main thread
+ * stays in lng/lat.
+ */
+function createGeoJSONIndex(data: GeoJSON.GeoJSON, params: LoadGeoJSONParameters, world: WorldCoordinateHelper): GeoJSONVT {
+  const options: GeoJSONVTOptions = Object.assign(params.geojsonVtOptions || {}, {
     clusterOptions: getSuperclusterOptions(params),
   });
-
-  return new GeoJSONVT(data, options);
+  if (world.descriptor.kind === 'mercator')
+    return new GeoJSONVT(data, options);
+  return new GeoJSONVT(reprojectGeoJSONToWorld(data, world), { ...options, coordinates: 'unitSquare', wrap: world.wraps });
 }
 
 function getSuperclusterOptions({ geojsonVtOptions, clusterProperties, source }: LoadGeoJSONParameters): SuperclusterOptions | undefined {

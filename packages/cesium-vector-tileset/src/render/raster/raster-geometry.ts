@@ -108,8 +108,10 @@ function buildRasterGrid(
     ? tileCoordinates
     : undefined;
   // MapLibre allows pole meshes for tiled raster sources, never source quads.
-  const northPole = tileCoordinates === undefined && mode === SceneMode.SCENE3D && canonical.y === 0;
-  const southPole = tileCoordinates === undefined && mode === SceneMode.SCENE3D && canonical.y === 2 ** canonical.z - 1;
+  // Only Mercator edge rows stop short of the poles.
+  const poleMesh = tileCoordinates === undefined && mode === SceneMode.SCENE3D && canonical.world.polarCaps;
+  const northPole = poleMesh && canonical.y === 0;
+  const southPole = poleMesh && canonical.y === 2 ** canonical.z - 1;
   const rows = cells + Number(northPole) + Number(southPole);
   const positions = new Float64Array(size * (rows + 1) * 3);
   const st = new Float32Array(size * (rows + 1) * 2);
@@ -135,8 +137,9 @@ function buildRasterGrid(
 
   for (let row = 0; row <= rows; row++) {
     for (let col = 0; col < size; col++) {
-      // Tile rows are uniformly spaced in Web Mercator, not latitude.  The
-      // distinction is material for the low-zoom subdivisions near the poles.
+      // Tile rows are uniformly spaced in the tile's world, such as Web
+      // Mercator, not latitude. The distinction is material for the low-zoom
+      // subdivisions near the poles.
       const sourceRow = row - Number(northPole);
       const point = sourcePoint(col / cells, sourceRow / cells);
       if (northPole && row === 0)
