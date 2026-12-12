@@ -1,6 +1,5 @@
 minimumReleaseAgeExcludePrune: true
 minimumReleaseAgeExclude:
-  - '@vitejs/plugin-vue@6.0.9'
   - '@cesium/core@0.1.0'
   - '@cesium/engine@26.4.0'
   - '@cesium/widgets@16.3.0'
