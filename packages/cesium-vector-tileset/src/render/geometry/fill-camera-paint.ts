@@ -1,7 +1,5 @@
 import type { FillStyleLayer } from '../../style/style-layer/fill-style-layer';
 import { Cartesian2 } from 'cesium';
-import { EvaluationParameters } from '../../style/evaluation-parameters';
-import { FillStyleLayer as HeldFillStyleLayer } from '../../style/style-layer/fill-style-layer';
 import { mercatorTranslation } from './mercator-translation';
 
 interface FillCameraPaintOwner {
@@ -17,26 +15,19 @@ export class FillCameraPaint {
   readonly translation = new Cartesian2();
   private readonly _pixels = new Cartesian2();
 
-  update(layer: FillStyleLayer, zoom: number, bearing?: number): boolean {
-    const pixels = layer.paint.get('fill-translate');
+  update(paint: FillStyleLayer['paint'], zoom: number, bearing?: number): boolean {
+    const pixels = paint.get('fill-translate');
     this._pixels.x = pixels[0];
     this._pixels.y = pixels[1];
     const { x, y } = this.translation;
-    mercatorTranslation(this._pixels, layer.paint.get('fill-translate-anchor') === 'viewport', zoom, bearing, this.translation);
+    mercatorTranslation(this._pixels, paint.get('fill-translate-anchor') === 'viewport', zoom, bearing, this.translation);
     return x !== this.translation.x || y !== this.translation.y;
   }
 
   capture(layer: FillStyleLayer, apply?: () => void): (zoom: number, bearing?: number) => void {
-    const held = new HeldFillStyleLayer({ id: layer.id, type: 'fill', source: layer.source! }, {});
-    held._transitioningPaint = layer._transitioningPaint.snapshot(['fill-translate', 'fill-translate-anchor']);
-    const now = layer.paint.get('fill-color').parameters.now;
-    let evaluatedZoom: number | undefined;
+    const held = layer.holdCameraPaint(['fill-translate', 'fill-translate-anchor']);
     return (zoom, bearing) => {
-      if (evaluatedZoom !== zoom) {
-        held.recalculate(new EvaluationParameters(zoom, { now }), []);
-        evaluatedZoom = zoom;
-      }
-      if (this.update(held, zoom, bearing))
+      if (this.update(held.at(zoom), zoom, bearing))
         apply?.();
     };
   }

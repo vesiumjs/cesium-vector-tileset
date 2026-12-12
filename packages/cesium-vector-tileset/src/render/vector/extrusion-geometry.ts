@@ -1,9 +1,8 @@
 import type { Cartesian2, SceneMode } from 'cesium';
 import type { FillExtrusionBucket } from '../../data/bucket-runtime';
+import type { FillExtrusionStyleLayer } from '../../style/style-layer/fill-extrusion-style-layer';
 import type { CanonicalTileID, OverscaledTileID } from '../../tile/tile-id';
 import type { ExtrusionFeatureStyle } from './feature-attributes';
-import { EvaluationParameters } from '../../style/evaluation-parameters';
-import { FillExtrusionStyleLayer } from '../../style/style-layer/fill-extrusion-style-layer';
 import { subdivideTriangles, surfaceGranularity } from '../geometry/surface-subdivision';
 import { tileLocalToCartographic, WGS84_A, WGS84_F } from '../geometry/tile-to-ecef';
 import { extrusionStyleForFeature } from './feature-attributes';
@@ -12,18 +11,12 @@ type TileID = CanonicalTileID | OverscaledTileID;
 
 /** Retain the committed camera tree and transition time before Style mutation. */
 export function freezeExtrusionTranslation(layer: FillExtrusionStyleLayer) {
-  const held = new FillExtrusionStyleLayer({ id: layer.id, type: 'fill-extrusion', source: layer.source! }, {});
-  held._transitioningPaint = layer._transitioningPaint.snapshot(['fill-extrusion-translate', 'fill-extrusion-translate-anchor']);
-  const now = layer.paint.get('fill-extrusion-height').parameters.now;
-  let evaluatedZoom: number | undefined;
+  const held = layer.holdCameraPaint(['fill-extrusion-translate', 'fill-extrusion-translate-anchor']);
   return (zoom: number) => {
-    if (evaluatedZoom !== zoom) {
-      held.recalculate(new EvaluationParameters(zoom, { now }), []);
-      evaluatedZoom = zoom;
-    }
+    const paint = held.at(zoom);
     return {
-      pixels: held.paint.get('fill-extrusion-translate'),
-      viewport: held.paint.get('fill-extrusion-translate-anchor') === 'viewport',
+      pixels: paint.get('fill-extrusion-translate'),
+      viewport: paint.get('fill-extrusion-translate-anchor') === 'viewport',
     };
   };
 }

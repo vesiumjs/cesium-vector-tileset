@@ -1,6 +1,5 @@
 import { CircleBucket } from '../../data/bucket-runtime';
 import { ProgramConfigurationSet } from '../../data/program-configuration';
-import { EvaluationParameters } from '../../style/evaluation-parameters';
 import { CircleStyleLayer } from '../../style/style-layer/circle-style-layer';
 import { layerFor } from '../vector/feature-attributes';
 
@@ -21,27 +20,25 @@ const properties = [
 /** Capture actual worker paint and the old expression tree before style mutation. */
 export function freezeCircleCameraPaint(bucket: CircleBucket, layerId: string) {
   const layer = layerFor(bucket, layerId);
-  const transitioning = layer._transitioningPaint;
-  let camera = false;
-  let featureCamera = false;
-  for (const property of properties) {
-    for (const value of transitioning.valueChain(property)) {
-      if (value.expression.kind === 'camera') {
-        camera = true;
-        if (property === 'circle-color' || property === 'circle-opacity' || property === 'circle-stroke-color' || property === 'circle-stroke-opacity')
-          featureCamera = true;
-      }
-    }
-  }
+  const camera = properties.some(property => layer.paintChainHasExpressionKind(property, ['camera']));
   const original = bucket.programConfigurations.get(layerId);
   const composite = original.hasCompositeProperties();
   if (!camera && !composite)
     return;
-  const now = layer.paint.get('circle-radius').parameters.now;
+  const featureCamera = ([
+    'circle-color',
+    'circle-opacity',
+    'circle-stroke-color',
+    'circle-stroke-opacity',
+  ] as const)
+    .some(property => layer.paintChainHasExpressionKind(property, ['camera']));
+  const paint = layer.holdCameraPaint(properties);
+  // Binders and feature-style decoding read a CircleStyleLayer; only its paint is held.
   const heldLayer = new CircleStyleLayer({ id: layerId, type: 'circle', source: layer.source! }, {});
-  heldLayer._transitioningPaint = transitioning.snapshot(properties);
-  const evaluate = (zoom: number) => heldLayer.recalculate(new EvaluationParameters(zoom, { now }), []);
-  evaluate(layer.paint.get('circle-radius').parameters.zoom);
+  const evaluate = (zoom: number) => {
+    heldLayer.paint = paint.at(zoom);
+  };
+  evaluate(paint.zoom);
   const configurations = new ProgramConfigurationSet([heldLayer], bucket.zoom);
   configurations._featureRanges = bucket.programConfigurations.getFeatureRanges().map(range => ({ ...range }));
   configurations._featureRangeByIndex = undefined;

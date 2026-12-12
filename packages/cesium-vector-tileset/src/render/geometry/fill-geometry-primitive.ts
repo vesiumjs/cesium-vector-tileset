@@ -52,7 +52,7 @@ export class FillGeometryPrimitive extends GeometryPrimitive {
   }
 
   updateCameraPaint(layer: FillStyleLayer, zoom: number, bearing?: number): void {
-    this._paint.update(layer, zoom, bearing);
+    this._paint.update(layer.paint, zoom, bearing);
   }
 
   captureCameraPaint(layer: FillStyleLayer): (zoom: number, bearing?: number) => void {

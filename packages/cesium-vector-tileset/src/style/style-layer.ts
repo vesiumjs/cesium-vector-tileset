@@ -9,7 +9,7 @@ import type {
   VisibilitySpecification,
 } from '@maplibre/maplibre-gl-style-spec';
 
-import type { CrossfadeParameters, EvaluationParameters } from './evaluation-parameters';
+import type { CrossfadeParameters } from './evaluation-parameters';
 import type { PropertyValue, Transitioning, TransitionParameters } from './properties';
 
 import type { StyleSetterOptions } from './style';
@@ -17,10 +17,19 @@ import type { Validator } from './validate-style';
 import { createVisibilityExpression, featureFilter, supportsPropertyExpression } from '@maplibre/maplibre-gl-style-spec';
 import { ErrorEvent, Evented } from '../util/evented';
 import { filterObject } from '../util/objects';
+import { EvaluationParameters } from './evaluation-parameters';
 import { Layout, PossiblyEvaluated, PossiblyEvaluatedPropertyValue, Properties, TRANSITION_SUFFIX, Transitionable } from './properties';
 import { validateAndEmit, validateStyle } from './validate-style';
 
 type PaintPropertyEntry = { [K in keyof AllPaintProperties]-?: { name: K; value: AllPaintProperties[K] } }[keyof AllPaintProperties];
+
+/** Committed paint retained by a replaced generation; see {@link StyleLayer.holdCameraPaint}. */
+export interface HeldCameraPaint<TPaintProps, TPaintPropsPossiblyEvaluated> {
+  /** Map zoom of the evaluation that committed this paint. */
+  readonly zoom: number;
+  /** Evaluate at a camera map zoom; repeated calls at one zoom return the same result. */
+  readonly at: (zoom: number) => PossiblyEvaluated<TPaintProps, TPaintPropsPossiblyEvaluated>;
+}
 
 const ERROR_PAINT_NOT_LAYOUT = ' is a PAINT property not a LAYOUT property. Use get/setPaintProperty instead?';
 const ERROR_LAYOUT_NOT_PAINT = ' is a LAYOUT property not a PAINT property. Use get/setLayoutProperty instead?';
@@ -63,6 +72,8 @@ export abstract class StyleLayer<
   paint: PossiblyEvaluated<TPaintProps, TPaintPropsPossiblyEvaluated>;
   /** Changes to this layer's paint, including transition evaluations. */
   paintRevision = 0;
+  /** Parameters of the evaluation that produced {@link paint}. */
+  private _paintParameters?: EvaluationParameters;
 
   _featureFilter: FeatureFilter;
 
@@ -315,6 +326,15 @@ export abstract class StyleLayer<
     return value.value.expression.kind;
   }
 
+  /**
+   * Whether a paint property's current value, or a prior value its running
+   * transition still blends from, has one of `kinds`. A prior camera value
+   * follows zoom until evaluation expires it, even when the new value is constant.
+   */
+  paintChainHasExpressionKind(property: keyof TPaintProps, kinds: readonly StylePropertyExpression['kind'][]): boolean {
+    return this._transitioningPaint.valueChain(property).some(value => kinds.includes(value.expression.kind));
+  }
+
   recalculateVisibility(): void {
     this._evaluatedVisibility = this._visibilityExpression.evaluate();
   }
@@ -332,6 +352,37 @@ export abstract class StyleLayer<
     if (this.hasTransition())
       this.paintRevision++;
     this.paint = this._transitioningPaint.possiblyEvaluate(parameters, undefined, availableImages);
+    this._paintParameters = parameters;
+  }
+
+  /**
+   * Hold the committed paint of `properties` while camera zoom stays live.
+   *
+   * Replacement handoff keeps an old generation drawing after Style mutates
+   * this layer. The result owns copies of the expression trees, global-state
+   * values and transition chain, and evaluates them with the transition clock
+   * of the committing evaluation: a held transition stays at its committed
+   * blend while zoom curves follow the camera. Source and composite values
+   * stay possibly-evaluated; their feature data belongs to the caller.
+   */
+  holdCameraPaint(properties: readonly (keyof TPaintProps)[]): HeldCameraPaint<TPaintProps, TPaintPropsPossiblyEvaluated> {
+    const parameters = this._paintParameters;
+    if (!parameters)
+      throw new Error(`Layer "${this.id}" has no evaluated paint to hold.`);
+    const transitions = this._transitioningPaint.snapshot(properties);
+    const now = parameters.now;
+    let evaluatedZoom: number | undefined;
+    let paint!: PossiblyEvaluated<TPaintProps, TPaintPropsPossiblyEvaluated>;
+    return {
+      zoom: parameters.zoom,
+      at: (zoom) => {
+        if (evaluatedZoom !== zoom) {
+          paint = transitions.possiblyEvaluate(new EvaluationParameters(zoom, { now }));
+          evaluatedZoom = zoom;
+        }
+        return paint;
+      },
+    };
   }
 
   serialize(): LayerSpecification {

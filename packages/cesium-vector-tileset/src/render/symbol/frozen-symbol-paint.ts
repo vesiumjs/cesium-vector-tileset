@@ -1,5 +1,4 @@
 import type { SymbolStyleLayer } from '../../style/style-layer/symbol-style-layer';
-import { EvaluationParameters } from '../../style/evaluation-parameters';
 
 export type FrozenSymbolCameraPaint = (zoom: number) => SymbolStyleLayer['paint'];
 
@@ -14,21 +13,9 @@ export function freezeSymbolCameraPaint(layer: SymbolStyleLayer, part: 'text' | 
     `${part}-translate`,
     `${part}-translate-anchor`,
   ] as const;
-  const transitioning = layer._transitioningPaint;
-  const camera = properties.some((property) => {
-    let value: typeof transitioning._values[typeof property] | undefined = transitioning._values[property];
-    while (value) {
-      if (value.value.expression.kind === 'camera')
-        return true;
-      value = value.prior;
-    }
-    return false;
-  });
   // Source/composite endpoints remain owned by the worker binder. Constant
   // uniforms need no expression snapshot or evaluation during camera motion.
-  if (!camera)
+  if (!properties.some(property => layer.paintChainHasExpressionKind(property, ['camera'])))
     return;
-  const now = layer.paint.get(`${part}-color`).parameters.now;
-  const committed = transitioning.snapshot(properties);
-  return zoom => committed.possiblyEvaluate(new EvaluationParameters(zoom, { now }));
+  return layer.holdCameraPaint(properties).at;
 }
