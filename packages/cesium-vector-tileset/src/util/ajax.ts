@@ -3,7 +3,6 @@ import { MessageType } from '../worker/messages';
 import { isWorker } from '../worker/scope';
 import { AbortError, isAbortError, throwIfAborted } from './abort-error';
 import { ensureError } from './errors';
-import { scheduleRequest } from './request-scheduler';
 
 /**
  * This is used to identify the global dispatcher id when sending a message from the worker without a target map id.
@@ -11,6 +10,26 @@ import { scheduleRequest } from './request-scheduler';
 export const GLOBAL_DISPATCHER_ID = 'global-dispatcher';
 
 export type RequestHeaders = Record<string, string>;
+
+type RequestAdmission = <T>(url: string, controller: AbortController, perform: (controller: AbortController) => Promise<T>) => Promise<T>;
+
+let requestAdmission: RequestAdmission | undefined;
+
+/**
+ * Main-thread HTTP waits for Cesium's shared request scheduler. Workers never
+ * use it (they forward HTTP to the main thread), so the main-thread Style
+ * module registers the scheduler here instead of this shared module importing it into
+ * every worker bundle.
+ */
+export function setRequestAdmission(admission: RequestAdmission): void {
+  requestAdmission = admission;
+}
+
+function scheduleRequest<T>(url: string, controller: AbortController, perform: (controller: AbortController) => Promise<T>): Promise<T> {
+  if (!requestAdmission)
+    throw new Error('Main-thread requests require setRequestAdmission() before the first request.');
+  return requestAdmission(url, controller, perform);
+}
 
 /**
  * A type used to store the tile's expiration date and cache control definition

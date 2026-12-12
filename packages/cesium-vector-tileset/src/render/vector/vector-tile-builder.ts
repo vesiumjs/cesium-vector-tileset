@@ -106,7 +106,10 @@ export interface StandardRenderEntries {
 
 export interface StandardPolygonEntry {
   primitive: GeometryPrimitive;
-  id: TileRenderResult['polygons'][number]['pickObject'];
+  /** Geometry instance id; see {@link FeaturePicking.instanceId}. */
+  id: object;
+  layerId: string;
+  featureIndex: number;
   rgba: number;
   show: boolean;
 }
@@ -202,8 +205,6 @@ export class VectorTileBuilder {
       state.convert ??= beginTileConversion(
         state.buckets,
         state.tileID,
-        state.generationId,
-        state.sourceId,
         state.skipLayerIds,
         state.styleZoom,
         state.mode,
@@ -268,7 +269,6 @@ export class VectorTileBuilder {
           state.buckets,
           state.tileId,
           state.tileID,
-          state.generationId,
           state.styleZoom,
           planar,
           context.dashMaterial
@@ -300,7 +300,6 @@ export class VectorTileBuilder {
         state.buckets,
         state.tileID,
         state.tileId,
-        state.generationId,
         state.styleZoom,
         context.lighting,
         state.skipLayerIds,
@@ -376,13 +375,12 @@ export function buildExtrusionCollection(
   buckets: BucketMap,
   tileID: TileID,
   tileId: string,
-  generationId: number,
   zoom: number,
   lighting?: ExtrusionLighting,
   picking = new FeaturePicking(),
   featureIndex?: FeatureIndex,
 ): PrimitiveCollection | undefined {
-  const state = beginExtrusionBuild(buckets, tileID, tileId, generationId, zoom, lighting, undefined, picking, featureIndex);
+  const state = beginExtrusionBuild(buckets, tileID, tileId, zoom, lighting, undefined, picking, featureIndex);
   stepExtrusionBuild(state, { exhausted: false });
   return finishExtrusionBuild(state);
 }
@@ -397,7 +395,6 @@ function beginExtrusionBuild(
   buckets: BucketMap,
   tileID: TileID,
   tileId: string,
-  generationId: number,
   zoom: number,
   lighting?: ExtrusionLighting,
   skipLayerIds?: ReadonlySet<string>,
@@ -414,7 +411,7 @@ function beginExtrusionBuild(
       && bucket.geometryRanges.length > 0
       && bucket.layoutVertexArray.length > 0
       && bucket.indexArray.length > 0),
-    iterator: appendExtrusions(collection, buckets, tileID, tileId, generationId, zoom, lighting, skipLayerIds, picking, featureIndex),
+    iterator: appendExtrusions(collection, buckets, tileID, tileId, zoom, lighting, skipLayerIds, picking, featureIndex),
   };
 }
 
@@ -440,7 +437,6 @@ function* appendExtrusions(
   buckets: BucketMap,
   tileID: TileID,
   tileId: string,
-  generationId: number,
   zoom: number,
   lighting?: ExtrusionLighting,
   skipLayerIds?: ReadonlySet<string>,
@@ -509,15 +505,7 @@ function* appendExtrusions(
       });
       instances.push(new GeometryInstance({
         geometry,
-        id: {
-          tileId,
-          layerId,
-          featureIndex: primitive.featureIndex,
-          generationId,
-          ...(picking.enabled('fill-extrusion')
-            ? picking.feature(layerFor(bucket, layerId), featureIndex, primitive.featureIndex)
-            : {}),
-        },
+        id: picking.instanceId('fill-extrusion', layerFor(bucket, layerId), featureIndex, primitive.featureIndex),
         attributes: {
           ...(picking.enabled('fill-extrusion')
             ? {
@@ -687,7 +675,7 @@ function* appendStandardPolygons(
   fillCameraPaintOwners.set(collection, owners);
   const byLayer = new Map<string, TileRenderResult['polygons']>();
   for (const polygon of polygons) {
-    const layerId = polygon.pickObject.layerId;
+    const layerId = polygon.layerId;
     const layer = byLayer.get(layerId);
     if (layer) {
       layer.push(polygon);
@@ -724,7 +712,7 @@ function* appendStandardPolygons(
       const show = polygon.material.color.alpha > 0;
       instances.push(new GeometryInstance({
         geometry: surfaceGeometry(polygon),
-        id: polygon.pickObject,
+        id: polygon.pickId,
         attributes: {
           color: ColorGeometryInstanceAttribute.fromColor(polygon.material.color),
           // Native needs the full attribute object with its packed value.
@@ -733,7 +721,9 @@ function* appendStandardPolygons(
       }));
       entries.push({
         primitive,
-        id: polygon.pickObject,
+        id: polygon.pickId,
+        layerId,
+        featureIndex: polygon.featureIndex,
         rgba: polygon.material.color.toRgba(),
         show,
       });
@@ -773,7 +763,7 @@ function* appendBufferPolygonCollections(polygons: TileRenderResult['polygons'],
   const layers = new Map<string, TileRenderResult['polygons']>();
   for (let index = 0; index < polygons.length; index++) {
     const primitive = polygons[index];
-    const layerId = primitive.pickObject.layerId;
+    const layerId = primitive.layerId;
     let layer = layers.get(layerId);
     if (!layer)
       layers.set(layerId, layer = []);
@@ -821,7 +811,7 @@ function* appendBufferPolygonCollection(polygons: TileRenderResult['polygons'], 
     holeCountMax: holeCount,
     triangleCountMax: triangleCount,
   });
-  bufferPolygonFeatureIndices.set(collection, polygons.map(polygon => polygon.pickObject.featureIndex));
+  bufferPolygonFeatureIndices.set(collection, polygons.map(polygon => polygon.featureIndex));
   const paint = new FillBufferPaint(collection, polygons.map(polygon => polygon.positions));
   fillCameraPaintOwners.set(collection, [
     { layerId, paint },
@@ -843,7 +833,7 @@ function* appendBufferPolygonCollection(polygons: TileRenderResult['polygons'], 
       material: primitive.material,
       ...(allowPicking
         ? {
-            pickObject: { primitive: polygon, id: primitive.pickObject },
+            pickObject: { primitive: polygon, id: primitive.pickId },
           }
         : {}),
     }, polygon);
@@ -855,7 +845,7 @@ function* appendBufferPolygonCollection(polygons: TileRenderResult['polygons'], 
 function* appendCircleCollections(points: TileRenderResult['points'], buckets: BucketMap, tileId: string, pixelRatio: number, mode: SceneMode, entries: VectorTileBuildState['entries'], allowPicking: boolean): Generator<void> {
   const layers = new Map<string, CircleCollection>();
   for (const point of points) {
-    const layerId = point.pickObject.layerId;
+    const layerId = point.layerId;
     let collection = layers.get(layerId);
     if (!collection) {
       collection = new CircleCollection(layerId, tileId, pixelRatio, mode, allowPicking);

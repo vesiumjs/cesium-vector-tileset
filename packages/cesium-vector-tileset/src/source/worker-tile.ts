@@ -344,7 +344,6 @@ export class WorkerTile {
       imageAtlas,
       dashPositions,
       dashRows,
-      // Only used for benchmarking:
     };
   }
 }

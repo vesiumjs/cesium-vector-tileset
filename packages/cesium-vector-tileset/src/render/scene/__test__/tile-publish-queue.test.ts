@@ -8,6 +8,8 @@ import type { WorkerMessageSender } from '../../../worker/worker-channel';
 import type { GeometryPrepareBatchRequest } from '../../geometry/geometry-preparation';
 import type { SymbolPrimitiveGeometry } from '../../symbol/symbol-geometry';
 import type { SymbolBuildState, SymbolTileInput } from '../../symbol/symbol-renderer';
+import type { VectorPaintFrame } from '../../vector/vector-paint-updater';
+import type { VectorTileBuildState } from '../../vector/vector-tile-builder';
 import type { Budget } from '../frame-budget';
 import type { TilePublishOptions, TilePublishResult } from '../tile-publish-queue';
 import Point from '@mapbox/point-geometry';
@@ -47,20 +49,36 @@ function minimumBudget() {
   };
 }
 
+let nextEvaluationId = 1;
+/** A frame without camera input; each call is a distinct StyleEvaluation, so no record counts as already evaluated. */
+function paintFrame(vector: VectorTileRenderer, zoom: number, styleRevision: number, budget?: Budget): VectorPaintFrame {
+  return {
+    zoom,
+    bearing: undefined,
+    evaluationId: nextEvaluationId++,
+    force: false,
+    styleRevision,
+    transitionLayerIds: undefined,
+    pixelRatio: vector.pixelRatio,
+    lightRevision: 0,
+    budget,
+  };
+}
+
 function fixture(publish?: (result: TilePublishResult) => void) {
   const land = new FillStyleLayer({
     id: 'land',
     type: 'fill',
     source: 'source',
     paint: { 'fill-antialias': false },
-  });
+  }, {});
   const hatch = new FillStyleLayer({
     id: 'hatch',
     type: 'fill',
     source: 'source',
     minzoom: 1,
     paint: { 'fill-pattern': 'hatch' },
-  });
+  }, {});
   const labels = new SymbolStyleLayer({ id: 'labels', type: 'symbol', source: 'source' }, {});
   const detail = new SymbolStyleLayer({
     id: 'detail',
@@ -92,13 +110,12 @@ function fixture(publish?: (result: TilePublishResult) => void) {
           new Point(4096, 4096),
           new Point(0, 4096),
         ],
-      ], 0, tileID, {});
+      ], 0, tileID.canonical, {});
       tile.buckets[layer.id] = bucket;
     }
   }
   const style = {
     z: 0,
-    _changed: false,
     styleRevision: 0,
     renderRevision: 0,
     getLayer: (id: string) => layers.get(id),
@@ -106,6 +123,7 @@ function fixture(publish?: (result: TilePublishResult) => void) {
       ...layers.keys(),
     ],
     getRenderTransitionFlags: vi.fn(() => ({ any: false })),
+    isSettled: () => true,
   };
   const inputs = {
     lightRevision: 0,
@@ -159,7 +177,7 @@ function fixture(publish?: (result: TilePublishResult) => void) {
     rasterLayers: () => [],
     rasterSource: () => ({ identity: {}, dynamic: false }),
     isRenderable: () => true,
-    publish: (result) => {
+    publish: (result: TilePublishResult) => {
       published.push(result);
       publish?.(result);
     },
@@ -202,7 +220,7 @@ function vectorFixture(publish?: (result: TilePublishResult) => void) {
   return state;
 }
 
-function beginPendingVector(state: ReturnType<typeof fixture>) {
+function beginPendingVector(state: ReturnType<typeof fixture>): VectorTileBuildState {
   state.queue.enqueue('source', state.tile);
   state.queue.drain(minimumBudget(), 1, undefined, true);
   state.requestRender.mockClear();
@@ -405,7 +423,6 @@ async function loadTransferredVectors(state: ReturnType<typeof vectorFixture>, p
     source: 'source',
     tileID: state.tile.tileID,
     zoom: 0,
-    tileSize: 512,
     pixelRatio: 1,
     promoteId: undefined,
     request: { url: '' },
@@ -433,7 +450,7 @@ function advanceToLines(state: ReturnType<typeof vectorFixture>) {
   expect(build.phase).toBe('extrusions');
   const publication = state.published.find(result => result.stage === 'lines')!;
   expect(publication).toBeDefined();
-  const lines = publication.addedVector.find(collection => collection instanceof PrimitiveCollection
+  const lines = publication.vector!.added.find(collection => collection instanceof PrimitiveCollection
     && collection.length > 0 && collection.get(0) instanceof GeometryPrimitive) as PrimitiveCollection;
   expect(lines).toBeInstanceOf(PrimitiveCollection);
   return {
@@ -448,8 +465,14 @@ describe('detached vector preparation on idle ticks', () => {
   it('admits transferred Worker lines to Native while real extrusion construction is unfinished', async () => {
     const root = new PrimitiveCollection({ destroyPrimitives: false });
     let state: ReturnType<typeof vectorFixture>;
-    const scene = new SceneCollections(root, vi.fn(), () => false, () => {}, (collection, allowance) =>
-      state.vector.refreshCollectionPaint(collection, { zoom: 0, styleRevision: 0, budget: allowance }).ready);
+    const scene = new SceneCollections(root, {
+      requestRender: vi.fn(),
+      isSymbolPlaced: () => false,
+      releaseDrapedCollection: () => {},
+      preparePaint: (collection, allowance) =>
+        state.vector.refreshCollectionPaint(collection, paintFrame(state.vector, 0, 0, allowance)).ready,
+      releaseVectorCollection: () => {},
+    });
     state = vectorFixture(result => scene.applyPublication(result));
     await loadTransferredVectors(state);
 
@@ -468,13 +491,13 @@ describe('detached vector preparation on idle ticks', () => {
       terminate: vi.fn(),
     });
     const schedule = TaskProcessor.prototype.scheduleTask;
-    const tasks = vi.spyOn(TaskProcessor.prototype, 'scheduleTask').mockImplementation(function (request, buffers) {
+    const tasks = vi.spyOn(TaskProcessor.prototype, 'scheduleTask').mockImplementation(function (this: TaskProcessor, request, buffers) {
       Object.assign(this, { _worker: nativeWorker });
       return schedule.call(this, request, buffers);
     });
     // Only Cesium's GPU boundary is replaced. GeometryPrimitive copying,
     // admission, TaskProcessor dispatch and transferred kernel inputs stay real.
-    const nativeUpdate = vi.spyOn(Primitive.prototype, 'update').mockImplementation(function () {
+    const nativeUpdate = vi.spyOn(Primitive.prototype, 'update').mockImplementation(function (this: Primitive) {
       Object.assign(this, {
         _batchTable: {
           destroy: () => undefined,
@@ -495,21 +518,15 @@ describe('detached vector preparation on idle ticks', () => {
       const owner = lines.get(0) as GeometryPrimitive;
       const instances = owner.geometryInstances as GeometryInstance[];
       const geometry = instances[0].geometry;
-      const cachedPositions = geometry.attributes.position.values as Float64Array;
+      const cachedPositions = geometry.attributes.position!.values as Float64Array;
       const positionsBeforeAdmission = new Float64Array(cachedPositions);
-      expect(instances[0].id).toMatchObject({
-        type: 'line',
-        layerId: 'roads',
-        tileId,
-        generationId: build.generationId,
-      });
       expect(build.entries.some(([kind]) => kind === 'extrusions')).toBe(false);
       expect(state.queue.hasPendingSurfaces(tileId)).toBe(true);
       expect(state.published.some(result => result.progress.vector === 'complete')).toBe(false);
 
       // The old implementation has a real, finished line owner here, but
       // leaves it detached until every extrusion and point has been built.
-      const publication = state.published.find(result => result.addedVector.includes(lines));
+      const publication = state.published.find(result => result.vector?.added.includes(lines));
       expect.soft(publication, 'finished lines must publish before extrusion completion').toBeDefined();
       expect.soft(state.vector.getTileCollections(tileId)).toContain(lines);
       expect.soft(root.contains(lines), 'the published line must reach the actual Scene first-update queue').toBe(true);
@@ -593,7 +610,13 @@ describe('detached vector preparation on idle ticks', () => {
     let residency: TileResidency;
     const state = vectorFixture(result => residency.commit(result));
     const root = new PrimitiveCollection({ destroyPrimitives: false });
-    const scene = new SceneCollections(root, vi.fn(), () => false);
+    const scene = new SceneCollections(root, {
+      requestRender: vi.fn(),
+      isSymbolPlaced: () => false,
+      releaseDrapedCollection: () => {},
+      preparePaint: () => true,
+      releaseVectorCollection: () => {},
+    });
     residency = new TileResidency({
       vector: state.vector,
       symbol: state.symbol as unknown as SymbolTileRenderer,
@@ -602,7 +625,7 @@ describe('detached vector preparation on idle ticks', () => {
       raster: new RasterTileRenderer(),
       publishQueue: state.queue,
       fadeDuration: () => 0,
-      paintFrame: () => ({ zoom: state.style.z, styleRevision: state.style.styleRevision }),
+      paintFrame: () => paintFrame(state.vector, state.style.z, state.style.styleRevision),
     });
     await loadTransferredVectors(state, true, true);
     try {
@@ -621,7 +644,7 @@ describe('detached vector preparation on idle ticks', () => {
       state.published.length = 0;
       const nextIndex = state.tile.latestFeatureIndex = new FeatureIndex();
       const { build, publication, lines } = advanceToLines(state);
-      expect(publication.previousVector).toEqual(oldOwners);
+      expect(publication!.vector!.previous).toEqual(oldOwners);
       expect(publication.retainPreviousGeneration).toBe(true);
       expect(scene.hasPendingReplacement(tileId)).toBe(true);
       expect(lines.show).toBe(false);
@@ -657,16 +680,16 @@ describe('visibility changes during tile publication', () => {
       state.queue.drain(budget, 100);
       const early = state.published.find(result => result.stage === 'symbol');
       expect(early, 'prepared symbols must not wait for vector conversion').toBeDefined();
-      expect(early!.firstUpdateSymbols).toHaveLength(1);
-      expect(early!.firstUpdateSymbols[0].get(0)).toBeInstanceOf(Primitive);
+      expect(early!.symbol!.added).toHaveLength(1);
+      expect(early!.symbol!.added[0].get(0)).toBeInstanceOf(Primitive);
       expect(state.published.some(result => result.stage === 'complete')).toBe(false);
       expect(state.queue.hasPendingSurfaces(`source/${state.tile.tileID.key}`)).toBe(true);
-      const material = early!.firstUpdateSymbols[0].get(0).appearance.material;
+      const material = early!.symbol!.added[0].get(0).appearance.material;
       const destroy = vi.spyOn(material, 'destroy');
       state.queue.clear();
       state.queue.clear();
       expect(state.symbol.releaseBuild, 'committed ownership belongs to the renderer').not.toHaveBeenCalled();
-      expect(renderer.getTileCollections(`source/${state.tile.tileID.key}`)).toEqual(early!.addedSymbols);
+      expect(renderer.getTileCollections(`source/${state.tile.tileID.key}`)).toEqual(early!.symbol!.added);
       expect(destroy).not.toHaveBeenCalled();
       renderer.removeTile(`source/${state.tile.tileID.key}`);
       expect(destroy).toHaveBeenCalledOnce();
@@ -674,7 +697,7 @@ describe('visibility changes during tile publication', () => {
       expect(destroy).toHaveBeenCalledOnce();
     }
     finally {
-      const collections = state.published.flatMap(result => result.addedSymbols);
+      const collections = state.published.flatMap(result => result.symbol?.added ?? []);
       renderer.removeAll();
       for (const collection of collections)
         collection.destroy();
@@ -704,7 +727,7 @@ describe('visibility changes during tile publication', () => {
     }
     finally {
       renderer.removeAll();
-      for (const collection of new Set(state.published.flatMap(result => result.addedSymbols)))
+      for (const collection of new Set(state.published.flatMap(result => result.symbol?.added ?? [])))
         collection.destroy();
       state.close();
     }

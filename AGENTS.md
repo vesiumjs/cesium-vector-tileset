@@ -23,7 +23,7 @@ TypeScript 保持 `6.0.x`：`vue-tsc` 依赖 `typescript/lib/tsc`，`@typescript
 
 ## 工作方式
 
-1. 先定位用户问题及负责它的模块，沿调用链核对公开入口、Worker 消息、资源所有权和已有约束。涉及术语时读取 `CONTEXT.md`；涉及历史渲染差异时读取 `docs/comprehensive-audit.md` 对应记录。
+1. 先定位用户问题及负责它的模块，沿调用链核对公开入口、Worker 消息、资源所有权和已有约束。涉及术语时读取 `CONTEXT.md`；涉及历史渲染差异时读取 `docs/comprehensive-audit.md` 对应记录。对照上游实现时按 `docs/upstream-file-map.md` 查找改名或移动的文件。
 2. 说明改变哪个行为或消除哪项实际复杂度，然后在负责该行为的模块内完成修改。已有设计在契约成立时继续沿用；推翻设计须指出新的证据或已经改变的需求。
 3. 根据改动风险选择验证方式。完成后说明结果、验证范围及仍然存在的限制；源码修改同步核对受影响的公开导出、调用方和文档。
 
@@ -37,6 +37,7 @@ TypeScript 保持 `6.0.x`：`vue-tsc` 依赖 `typescript/lib/tsc`，`@typescript
 - 外部输入、取消、异步竞争、失效资源和 Worker 消息边界保留必要检查。内部已成立的类型和生命周期约束直接使用；缺少必要数据时明确失败，避免默认零值、静默跳过和猜测式回退掩盖错误。
 - 文件名使用 `kebab-case`，命名表达职责，使用 `value` 等完整常用词。注释解释单位、坐标系、所有权、上游差异及选择原因，不复述代码。
 - 依赖保持原版：不修改 `node_modules`、不创建 `patches`、不添加运行时猴子补丁或复制依赖接口的本地兼容层。上游限制说明事实及影响，在本项目既有职责内处理。
+  - 唯一例外：`render/scene/draped-surface-pass.ts` 的 `SceneHub` 在单个 scene 实例上替换 `VectorProvider.markForFrame` 与 `Globe.render`，因为 Cesium 没有让外部 primitive 参与贴地表面渲染的公开入口。它不改原型，最后一个使用者释放时恢复原方法。升级 Cesium 时须核对这两个方法的签名与调用时机；不得新增同类改写。
 
 ## 验证与测试取舍
 

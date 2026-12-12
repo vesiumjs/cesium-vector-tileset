@@ -1,6 +1,7 @@
 import type { GeometryInstanceAttribute } from 'cesium';
 import type { NativePrimitiveRuntime } from '../geometry/geometry-primitive';
-import { BufferPointCollection, BufferPolygonCollection, ComponentDatatype, PointPrimitiveCollection, Primitive, PrimitiveCollection } from 'cesium';
+import { BufferPointCollection, BufferPolygonCollection, PointPrimitiveCollection, Primitive, PrimitiveCollection } from 'cesium';
+import { componentDatatypeSize } from '../../cesium-internals';
 import { geometryBytes } from '../geometry/geometry-bytes';
 import { GeometryPrimitive } from '../geometry/geometry-primitive';
 import { lineInputs } from '../geometry/line-input';
@@ -12,9 +13,6 @@ const sharedPrimitives = new WeakMap<object, { primitive: Primitive; additionalB
 interface NativeBuffer {
   readonly sizeInBytes: number;
 }
-
-// Public at runtime in Cesium; omitted from the generated declarations.
-const componentBytes = (ComponentDatatype as unknown as { getSizeInBytes: (datatype: ComponentDatatype) => number }).getSizeInBytes;
 
 /** Reserve input geometry bytes before upload; this is not an exact GPU allocation. */
 export function rememberPrimitiveBytes(owner: object): void {
@@ -43,7 +41,7 @@ export function rememberPrimitiveBytes(owner: object): void {
       bytes += position.values.length / position.componentsPerAttribute * Float32Array.BYTES_PER_ELEMENT;
     }
     for (const attribute of Object.values(instance.attributes) as GeometryInstanceAttribute[])
-      bytes += attribute.value.length * componentBytes(attribute.componentDatatype);
+      bytes += attribute.value.length * componentDatatypeSize(attribute.componentDatatype);
   }
   primitiveBytes.set(owner, bytes);
 }
@@ -123,14 +121,14 @@ export function collectionGpuBytes(collection: object, owners = new Set<object>(
     return collectionGpuBytes(shared.primitive, owners) + shared.additionalBytes;
   }
   if (collection instanceof BufferPolygonCollection) {
-    const positionBytes = 3 * componentBytes(collection.positionDatatype);
+    const positionBytes = 3 * componentDatatypeSize(collection.positionDatatype);
     const indexBytes = collection.vertexCountMax >= 65536
       ? 4
       : 2;
     return collection.vertexCountMax * (positionBytes + 16) + collection.triangleCountMax * 3 * indexBytes;
   }
   if (collection instanceof BufferPointCollection) {
-    const positionBytes = 3 * componentBytes(collection.positionDatatype);
+    const positionBytes = 3 * componentDatatypeSize(collection.positionDatatype);
     return collection.primitiveCountMax * (positionBytes + 32);
   }
   if (collection instanceof PointPrimitiveCollection) {

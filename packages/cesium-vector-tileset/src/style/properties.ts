@@ -243,7 +243,7 @@ class TransitioningPropertyValue<T, R> {
   constructor(property: Property<T, R>, value: PropertyValue<T, R>, prior: TransitioningPropertyValue<T, R> | undefined, transition: TransitionSpecification, now: TimePoint) {
     this.property = property;
     this.value = value;
-    this.begin = (now ?? 0) + (transition.delay ?? 0);
+    this.begin = now + (transition.delay ?? 0);
     this.end = this.begin + (transition.duration ?? 0);
     if (property.specification.transition && (transition.delay || transition.duration)) {
       this.prior = prior;
@@ -318,6 +318,30 @@ export class Transitioning<Props> {
       if (value.prior)
         this._transitions.push(value);
     }
+  }
+
+  /** A property's current value followed by the prior values it still blends from. */
+  valueChain(property: keyof Props): Array<PropertyValue<unknown, unknown>> {
+    const chain: Array<PropertyValue<unknown, unknown>> = [];
+    for (let node: TransitioningPropertyValue<unknown, unknown> | undefined = this._values[property]; node; node = node.prior)
+      chain.push(node.value);
+    return chain;
+  }
+
+  /**
+   * Whether a running transition blends from or to a data-driven value. An
+   * interrupted transition can keep a data expression deep in its prior chain.
+   */
+  hasDataDrivenTransition(): boolean {
+    for (const transition of this._transitions) {
+      if (!transition.prior)
+        continue;
+      for (let node: TransitioningPropertyValue<unknown, unknown> | undefined = transition; node; node = node.prior) {
+        if (node.value.isDataDriven())
+          return true;
+      }
+    }
+    return false;
   }
 
   /** Own selected expression trees and globals while reusing transition evaluation. */

@@ -133,7 +133,7 @@ export class FramePreparation {
     // A paused load can trade a larger work slice for fewer redraws. Restore
     // ordinary service immediately when the actual camera or viewport moves.
     if (pose && now - this._loadingCameraChangedAt >= 200
-      && !this.style._changed && !this.style.getRenderTransitionFlags().any
+      && this.style.isSettled()
       && (this.collections.pendingFirstUpdateCount > 0 || this.publishQueue.size > 0)) {
       this.continuationMs = 12;
     }
@@ -151,7 +151,7 @@ export class FramePreparation {
     if (!upload && !builds.runnable && !builds.renderNeeded)
       return;
     // Prepared resources are immutable; changed paint inputs only gate CPU work.
-    const cpuAllowed = !this.style._changed && !this.style.getRenderTransitionFlags().any
+    const cpuAllowed = this.style.isSettled()
       && this.vector.pixelRatio === pixelRatioCompensation(frameState);
     if (!cpuAllowed) {
       this.wake.request();
@@ -195,7 +195,7 @@ export class FramePreparation {
     const frameWork = this.bind(scene).frame(frameState.frameNumber);
     if (tileWork.budget !== frameWork.tileBudget)
       return;
-    const cpuAllowed = !this.style._changed && !this.style.getRenderTransitionFlags().any
+    const cpuAllowed = this.style.isSettled()
       && this.vector.pixelRatio === pixelRatioCompensation(frameState);
     if (!cpuAllowed) {
       this.wake.request();

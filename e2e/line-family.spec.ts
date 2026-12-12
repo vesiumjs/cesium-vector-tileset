@@ -1,8 +1,8 @@
 import type { FillLayerSpecification, LineLayerSpecification, StyleSpecification } from '@maplibre/maplibre-gl-style-spec';
 import type { PrimitiveCollection } from 'cesium';
+import type { TilesetPickObject } from '../packages/cesium-vector-tileset/index';
 import type { LineFamilyChunk } from '../packages/cesium-vector-tileset/src/render/line/line-family';
 import type { DrawBatch } from '../packages/cesium-vector-tileset/src/render/scene/draw-batch';
-import type { TilePickObject } from '../packages/cesium-vector-tileset/src/render/vector/tile-conversion';
 import type { NativePrimitive, NativeTexture, NativeVertexArray } from './fixtures/browser-types';
 import assert from 'node:assert/strict';
 import { Buffer } from 'node:buffer';
@@ -30,8 +30,8 @@ declare global {
     stopLineFamilyPixels: () => void;
     lineFamilySnapshot: Uint8Array;
     lineFamilyCommands: Record<string, number>;
-    lineFamilyPixels: (color: number[] | 'outline') => { count: number; position?: { x: number; y: number }; picked?: TilePickObject };
-    lineFamilyBuilding: () => TilePickObject | undefined;
+    lineFamilyPixels: (color: number[] | 'outline') => { count: number; position?: { x: number; y: number }; picked?: TilesetPickObject };
+    lineFamilyBuilding: () => TilesetPickObject | undefined;
   }
 }
 

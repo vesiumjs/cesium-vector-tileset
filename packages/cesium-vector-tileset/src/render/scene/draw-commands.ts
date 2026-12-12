@@ -1,24 +1,20 @@
+import type { BoundingSphere } from 'cesium';
 import type { ExtrusionDepthScene } from '../vector/extrusion-depth-pass';
 import type { ReplayDrawCommand } from './draw-command-replay';
 import type { LineVisibilityScene } from './line-visibility';
 import type { RenderFrameState } from './render-frame';
 import type { RetainedSourceStyle } from './tile-residency';
-import * as Cesium from 'cesium';
-import { BufferPolygonCollection, DepthFunction, SceneMode } from 'cesium';
+import { BufferPolygonCollection, DepthFunction, SceneMode, WebMercatorProjection } from 'cesium';
+import { DrawCommand, Pass, RenderState } from '../../cesium-internals';
 import { ExtrusionDepthPass } from '../vector/extrusion-depth-pass';
 import { drawBatchForOwner, linePaintForOwner, retainedStyleForBatch, tileClipForOwner, uniformLineExtentForOwner } from './draw-batch';
 import { LineVisibility } from './line-visibility';
 
-const pass = (Cesium as typeof Cesium & { Pass: { OPAQUE: number; TRANSLUCENT: number; OVERLAY: number } }).Pass;
-const renderState = (Cesium as unknown as { RenderState: { fromCache: (options: object) => object } }).RenderState;
 const surfaceStates = new WeakMap<object, { ground: object; overlay: object }>();
 
 type NativeCommand = NonNullable<RenderFrameState['commandList']>[number] & { dirty: boolean; shaderProgram?: object; renderState?: { depthMask?: boolean } };
 // Native collection renderers own their blend pass. Prepare a cached Native derivative
 // so style ordering never changes the renderer's blend-transition detection.
-const drawCommand = (Cesium as unknown as {
-  DrawCommand: { shallowClone: (source: NativeCommand, result?: NativeCommand) => NativeCommand };
-}).DrawCommand;
 const paintCommands = new WeakMap<NativeCommand, NativeCommand>();
 const extrusionCommands = new WeakMap<NativeCommand, { color: NativeCommand; depth: NativeCommand }>();
 const extrusionStates = new WeakMap<object, { offscreen: object; opaque: object }>();
@@ -30,10 +26,10 @@ function extrusionCommand(source: NativeCommand): { color: NativeCommand; depth:
   let commands = extrusionCommands.get(source);
   if (!commands || source.dirty) {
     commands = {
-      color: drawCommand.shallowClone(source, commands?.color),
-      depth: drawCommand.shallowClone(source, commands?.depth),
+      color: DrawCommand.shallowClone(source, commands?.color),
+      depth: DrawCommand.shallowClone(source, commands?.depth),
     };
-    commands.depth.pass = pass.OPAQUE;
+    commands.depth.pass = Pass.OPAQUE;
     Object.assign(commands.depth, { pickId: undefined, castShadows: false });
     extrusionCommands.set(source, commands);
     source.dirty = false;
@@ -46,13 +42,13 @@ function extrusionState(state: object): { offscreen: object; opaque: object } {
   if (!states) {
     const options = state as { depthTest?: object };
     states = {
-      offscreen: renderState.fromCache({
+      offscreen: RenderState.fromCache({
         ...state,
         depthTest: { ...options.depthTest, enabled: true, func: DepthFunction.LESS_OR_EQUAL },
         depthMask: true,
         blending: { enabled: false },
       }),
-      opaque: renderState.fromCache({
+      opaque: RenderState.fromCache({
         ...state,
         depthTest: { ...options.depthTest, enabled: true, func: DepthFunction.LESS_OR_EQUAL },
         depthMask: true,
@@ -66,7 +62,7 @@ function extrusionState(state: object): { offscreen: object; opaque: object } {
 function paintCommand(source: NativeCommand): NativeCommand {
   let command = paintCommands.get(source);
   if (!command || source.dirty) {
-    command = drawCommand.shallowClone(source, command);
+    command = DrawCommand.shallowClone(source, command);
     source.dirty = false;
     paintCommands.set(source, command);
   }
@@ -90,8 +86,8 @@ function surfaceState(state: { depthMask?: boolean }, overlay = false): object {
   let states = surfaceStates.get(state);
   if (!states) {
     states = {
-      ground: renderState.fromCache({ ...state, depthMask: false }),
-      overlay: renderState.fromCache({
+      ground: RenderState.fromCache({ ...state, depthMask: false }),
+      overlay: RenderState.fromCache({
         ...state,
         depthMask: false,
         depthTest: { enabled: false },
@@ -160,7 +156,7 @@ function preservePickDepth(command: DerivedCommand | undefined, colorState: NonN
   // Native caches pick state by shader, so layer reordering can change the
   // color command's depth policy while its existing pick state stays stale.
   if (state.depthMask || state.depthTest?.enabled !== colorState.depthTest?.enabled || state.depthTest?.func !== colorState.depthTest?.func)
-    pick.renderState = renderState.fromCache({ ...state, depthMask: false, depthTest: colorState.depthTest });
+    pick.renderState = RenderState.fromCache({ ...state, depthMask: false, depthTest: colorState.depthTest });
 }
 
 function enableExtrusionPickColor(command: DerivedCommand | undefined): void {
@@ -169,7 +165,7 @@ function enableExtrusionPickColor(command: DerivedCommand | undefined): void {
     return;
   let state = extrusionPickStates.get(pick.renderState);
   if (!state) {
-    state = renderState.fromCache({
+    state = RenderState.fromCache({
       ...pick.renderState,
       depthMask: true,
       colorMask: {
@@ -189,11 +185,11 @@ function extrusionIdCommand(source: NativeCommand, scene: VisibleScene): NativeC
   // Native owns geometry, shaders and its real picking derivatives. This
   // separate cached command participates only in selected-ID rendering;
   // its ordinary color draw contributes neither color nor scene depth.
-  const command = drawCommand.shallowClone(source, extrusionIdCommands.get(source));
+  const command = DrawCommand.shallowClone(source, extrusionIdCommands.get(source));
   extrusionIdCommands.set(source, command);
   let state = extrusionIdStates.get(source.renderState!);
   if (!state) {
-    state = renderState.fromCache({
+    state = RenderState.fromCache({
       ...source.renderState,
       depthMask: false,
       blending: { enabled: false },
@@ -289,7 +285,7 @@ export class DrawCommands {
     firstExtrusionLayerId?: string,
     retainedStyle?: RetainedSourceStyle,
   ): void {
-    this._lineMercatorProjection = (frameState.mapProjection ?? frameState.camera._scene?.mapProjection) instanceof Cesium.WebMercatorProjection
+    this._lineMercatorProjection = (frameState.mapProjection ?? frameState.camera._scene?.mapProjection) instanceof WebMercatorProjection
       ? 1
       : 0;
     const commands = frameState.commandList;
@@ -325,7 +321,7 @@ export class DrawCommands {
           continue;
         }
         if ((batch?.kind === 'line' || batch?.kind === 'dash')
-          && this._lineVisibility.outside((source as FrameCommand & { boundingVolume?: Cesium.BoundingSphere }).boundingVolume, uniforms, uniformLineExtentForOwner(source.owner))) {
+          && this._lineVisibility.outside((source as FrameCommand & { boundingVolume?: BoundingSphere }).boundingVolume, uniforms, uniformLineExtentForOwner(source.owner))) {
           continue;
         }
         let command = source as FrameCommand;
@@ -333,7 +329,7 @@ export class DrawCommands {
           ? {
               ...extrusionCommand(source as NativeCommand),
               states: extrusionState(command.renderState),
-              translucent: source.pass === pass.TRANSLUCENT,
+              translucent: source.pass === Pass.TRANSLUCENT,
             }
           : undefined;
         if (extrusion) {
@@ -417,25 +413,25 @@ export class DrawCommands {
         if (record?.batch.kind === 'symbol') {
           // Decide the final pass once. Resetting a stable OVERLAY command to
           // OPAQUE first invalidates Native's cached derivatives every frame.
-          let symbolPass = pass.OPAQUE;
+          let symbolPass = Pass.OPAQUE;
           if (promoteSymbols && scene?.isVisible) {
             if (!scene.isVisible(frameState.cullingVolume, command, occluder))
               continue;
             if (record.promotionLayer > lastGeometryLayer)
-              symbolPass = pass.OVERLAY;
+              symbolPass = Pass.OVERLAY;
           }
           command.pass = symbolPass;
         }
         commands[write] = command;
         this._entries[write - firstCommand] = record;
         if (record) {
-          if (command.pass === pass.OVERLAY) {
+          if (command.pass === Pass.OVERLAY) {
             this._symbols.push(record);
             this._symbolSlots.push(write);
           }
-          else if (command.pass === pass.OPAQUE || command.pass === pass.TRANSLUCENT) {
+          else if (command.pass === Pass.OPAQUE || command.pass === Pass.TRANSLUCENT) {
             // Native pass selection does not define MapLibre paint order.
-            command.pass = pass.OPAQUE;
+            command.pass = Pass.OPAQUE;
             this._paint.push(record);
             this._paintSlots.push(write);
           }

@@ -5,8 +5,8 @@ import type { DrawCommands } from './draw-commands';
 import type { MemoryBudgetVisitor } from './gpu-memory-budget';
 import type { RenderFrameState } from './render-frame';
 import type { RetainedSourceStyle } from './tile-residency';
-import * as Cesium from 'cesium';
 import { BlendingState, DepthFunction, HeightReference, SceneMode } from 'cesium';
+import { ClearCommand, GlobeSurfaceShaderSet, Pass, RenderState, ShaderSource, VectorProvider } from '../../cesium-internals';
 import { drawBatchForOwner, registerDrawBatch, retainedStyleForBatch } from './draw-batch';
 import { DrawCommandReplay } from './draw-command-replay';
 
@@ -22,7 +22,7 @@ interface VectorData {
   polygonEdgePrimitiveIndicesTexture?: Texture;
   polygonGridCellIndicesTexture?: Texture;
 }
-interface Provider extends VectorDrapingProvider {
+export interface DrapingProviderRuntime extends VectorDrapingProvider {
   tilingScheme: object;
   antialias: boolean;
   update: (frameNumber?: number) => void;
@@ -32,7 +32,7 @@ interface Provider extends VectorDrapingProvider {
   updateDataForRectangle: (rectangle: Rectangle, context: object, data: VectorData, reference: HeightReferenceType) => VectorData;
   releaseTileData: (data: VectorData) => void;
 }
-interface ShaderSource { clone: () => ShaderSource }
+export interface SurfaceShaderSource { clone: () => SurfaceShaderSource }
 interface Shader { fragmentShaderSource: { defines: string[] }; vertexShaderSource: { defines: string[] } }
 interface SurfaceTile {
   readonly renderedMesh: { encoding: { hasGeodeticSurfaceNormals: boolean } };
@@ -60,14 +60,14 @@ interface TerrainCommand extends SurfaceCommand {
   renderState: SurfaceState;
   uniformMap: Record<string, () => unknown>;
 }
-interface ShaderSet {
-  baseVertexShaderSource?: ShaderSource;
-  baseFragmentShaderSource?: ShaderSource;
+export interface SurfaceShaderSet {
+  baseVertexShaderSource?: SurfaceShaderSource;
+  baseFragmentShaderSource?: SurfaceShaderSource;
   getShaderProgram: (options: object) => Shader;
   destroy: () => void;
 }
 interface TileProvider {
-  _surfaceShaderSet: ShaderSet;
+  _surfaceShaderSet: SurfaceShaderSet;
   _clippingPlanes?: object;
   _clippingPolygons?: object;
 }
@@ -77,17 +77,9 @@ interface SurfaceGlobe {
 }
 export interface DrapedSurfaceScene {
   globe?: SurfaceGlobe;
-  vectorProvider?: Provider;
+  vectorProvider?: DrapingProviderRuntime;
   updateDerivedCommands?: (command: object) => void;
 }
-const native = Cesium as unknown as {
-  Pass: { GLOBE: number; OPAQUE: number };
-  ClearCommand: new (options: object) => SurfaceCommand;
-  VectorProvider: new (options: object) => Provider;
-  GlobeSurfaceShaderSet: new () => ShaderSet;
-  ShaderSource: new (options: object) => ShaderSource;
-  RenderState: { fromCache: (options: object) => SurfaceState };
-};
 
 const FRAGMENT = `
 in vec3 v_textureCoordinates;
@@ -147,8 +139,8 @@ interface Run {
   id: number;
   layerId: string;
   style?: RetainedSourceStyle;
-  provider: Provider;
-  shaderSet?: ShaderSet;
+  provider: DrapingProviderRuntime;
+  shaderSet?: SurfaceShaderSet;
   slot: SurfaceCommand;
   entries: Map<TerrainTile, SurfaceEntry>;
   frame?: RenderFrameState;
@@ -163,19 +155,32 @@ export interface DrapedSurfacePaint {
   visibility: ReadonlyMap<string, boolean>;
 }
 
-/** One hook per scene routes owned terrain colors out of Native's fused surface. */
+/**
+ * One hook per scene routes owned terrain colors out of Native's fused surface.
+ *
+ * Cesium bakes every terrain-clamped BufferPolygonCollection into the globe's
+ * own surface textures and draws them in the GLOBE pass, so style paint order
+ * against backgrounds, rasters and other layers is lost, and Cesium has no
+ * public hook to order those contributions. This hub therefore replaces two
+ * instance methods for the scene's lifetime: `VectorProvider.markForFrame`
+ * (keep owned collections out of the terrain bake) and `Globe.render` (re-emit
+ * the owned terrain draws in ordered runs). Every tileset in the scene shares
+ * the hub; the originals are restored when the last owner releases it or the
+ * scene swaps its provider or globe. These are Cesium internals, so each
+ * Cesium upgrade must re-verify draped rendering.
+ */
 class SceneHub {
   readonly scene: DrapedSurfaceScene;
-  provider: Provider;
+  provider: DrapingProviderRuntime;
   readonly owners = new Set<DrapedSurfacePass>();
   readonly collections = new Map<BufferPolygonCollection, DrapedSurfacePass>();
-  private _mark: Provider['markForFrame'];
+  private _mark: DrapingProviderRuntime['markForFrame'];
   private _globe?: SurfaceGlobe;
   private _render?: SurfaceGlobe['render'];
   private readonly _output: SurfaceCommand[] = [];
   private _routingDirty = false;
 
-  constructor(scene: DrapedSurfaceScene, provider: Provider) {
+  constructor(scene: DrapedSurfaceScene, provider: DrapingProviderRuntime) {
     this.scene = scene;
     this.provider = provider;
     this._mark = provider.markForFrame;
@@ -183,7 +188,7 @@ class SceneHub {
     this.syncGlobe();
   }
 
-  private _markOwned: Provider['markForFrame'] = (collection, frameNumber, reference) => {
+  private _markOwned: DrapingProviderRuntime['markForFrame'] = (collection, frameNumber, reference) => {
     const owner = this.collections.get(collection);
     // CLAMP_TO_GROUND keeps the existing model backend. Only its terrain
     // contribution moves to an ordered run; models remain explicitly pending.
@@ -259,7 +264,7 @@ class SceneHub {
     const tiles = new Set<object>();
     for (let index = first; index < commands.length; index++) {
       const command = commands[index];
-      if (command.pass !== native.Pass.GLOBE)
+      if (command.pass !== Pass.GLOBE)
         continue;
       const source = command as TerrainCommand;
       // A terrain tile can emit several imagery commands with the same VA.
@@ -384,8 +389,8 @@ export class DrapedSurfacePass {
           id: ++this._nextRun,
           layerId: batch.layerId,
           style,
-          provider: new native.VectorProvider({ tilingScheme: this._hub.provider.tilingScheme, antialias: this._hub.provider.antialias }),
-          slot: new native.ClearCommand({ pass: native.Pass.OPAQUE }),
+          provider: new VectorProvider({ tilingScheme: this._hub.provider.tilingScheme, antialias: this._hub.provider.antialias }),
+          slot: new ClearCommand({ pass: Pass.OPAQUE }),
           entries: new Map(),
           sourceOrder: [],
         };
@@ -423,7 +428,7 @@ export class DrapedSurfacePass {
         ...drawBatchForOwner(group[0])!,
         kind: 'fill',
       } as DrawBatch);
-      run.slot.renderState = native.RenderState.fromCache({
+      run.slot.renderState = RenderState.fromCache({
         depthTest: { enabled: true, func: DepthFunction.LESS_OR_EQUAL },
         depthMask: false,
         blending: BlendingState.PRE_MULTIPLIED_ALPHA_BLEND,
@@ -471,9 +476,9 @@ export class DrapedSurfacePass {
         if (!entry.data.show || !entry.data.hasPolygons)
           continue;
         if (!run.shaderSet) {
-          run.shaderSet = new native.GlobeSurfaceShaderSet();
+          run.shaderSet = new GlobeSurfaceShaderSet();
           run.shaderSet.baseVertexShaderSource = globe._surface._tileProvider._surfaceShaderSet.baseVertexShaderSource!.clone();
-          run.shaderSet.baseFragmentShaderSource = new native.ShaderSource({
+          run.shaderSet.baseFragmentShaderSource = new ShaderSource({
             sources: [FRAGMENT],
           });
         }
@@ -498,12 +503,12 @@ export class DrapedSurfacePass {
         entry.replay ??= new DrawCommandReplay(source);
         const command = entry.replay.update(source) as SurfaceCommand;
         command.owner = run.slot.owner;
-        command.pass = native.Pass.OPAQUE;
+        command.pass = Pass.OPAQUE;
         command.shaderProgram = shader;
         command.castShadows = false;
         command.receiveShadows = false;
         command.pickId = 'vectorPickColorOver(vec4(0.0))';
-        command.renderState = native.RenderState.fromCache({
+        command.renderState = RenderState.fromCache({
           ...source.renderState,
           depthTest: run.slot.renderState!.depthTest,
           depthMask: false,

@@ -4,7 +4,6 @@ import type { Source } from '../source/source';
 import type { LoadTileResult } from '../source/vector-tile-source';
 import type { Style } from '../style/style';
 import type { SourceEventType } from '../util/events';
-import type { WorkerDispatcher } from '../worker/dispatcher';
 import type { TileState } from './tile';
 import { GEOJSON_TILE_LAYER_NAME } from '../data/feature-index';
 
@@ -55,8 +54,7 @@ export interface TileCovering {
  */
 export class TilePyramid extends Evented<SourceEventType> {
   id: string;
-  dispatcher: WorkerDispatcher;
-  style?: Style;
+  readonly style: Style;
 
   _source: Source;
 
@@ -136,10 +134,10 @@ export class TilePyramid extends Evented<SourceEventType> {
    */
   private _deferProbe: { idealTileIDs: readonly OverscaledTileID[]; covered?: Set<string> } | undefined;
 
-  constructor(id: string, options: SourceSpecification | CanvasSourceSpecification, dispatcher: WorkerDispatcher) {
+  constructor(id: string, options: SourceSpecification | CanvasSourceSpecification, style: Style) {
     super();
     this.id = id;
-    this.dispatcher = dispatcher;
+    this.style = style;
 
     this.on('data', (e: SourceDataEvent) => {
       this._dataHandler(e);
@@ -156,7 +154,7 @@ export class TilePyramid extends Evented<SourceEventType> {
         this._sourceErrored = this._source.loaded();
     });
 
-    this._source = createSource(id, options, dispatcher, this);
+    this._source = createSource(id, options, style, this);
 
     this._activeTiles = new ActiveTiles();
     this._tileCache = new TileCache(0, tile => this._unloadTile(tile));
@@ -169,14 +167,9 @@ export class TilePyramid extends Evented<SourceEventType> {
   onAdd(): void {
     this._removed = false;
     this._lastUpdate = undefined;
-    this._maxTileCacheSize = this.style?.maxTileCacheSize;
-    this._maxTileCacheZoomLevels = this.style?.maxTileCacheZoomLevels;
-    if (this._source.onAdd) {
-      if (this.style) {
-        this._source.style = this.style;
-      }
-      this._source.onAdd();
-    }
+    this._maxTileCacheSize = this.style.maxTileCacheSize;
+    this._maxTileCacheZoomLevels = this.style.maxTileCacheZoomLevels;
+    this._source.onAdd?.();
   }
 
   onRemove(): void {
@@ -315,12 +308,7 @@ export class TilePyramid extends Evented<SourceEventType> {
     if (this._source.unloadTile) {
       // Tile removal is not awaited by the pyramid. Consume teardown errors
       // so a destroyed worker cannot create an unhandled rejection.
-      try {
-        void Promise.resolve(this._source.unloadTile(tile)).catch(() => {});
-      }
-      catch {
-        // A custom source may throw before returning its teardown promise.
-      }
+      void this._source.unloadTile(tile).catch(() => {});
     }
   }
 
@@ -329,12 +317,7 @@ export class TilePyramid extends Evented<SourceEventType> {
    */
   private _abortTile(tile: Tile): void {
     if (this._source.abortTile) {
-      try {
-        void Promise.resolve(this._source.abortTile(tile)).catch(() => {});
-      }
-      catch {
-        // A custom source may throw before returning its abort promise.
-      }
+      void this._source.abortTile(tile).catch(() => {});
     }
 
     this._source.fire(new SourceDataEvent('dataabort', { tile, coord: tile.tileID }));
@@ -350,13 +333,10 @@ export class TilePyramid extends Evented<SourceEventType> {
       this._source.prepare();
     }
 
-    const style = this.style;
-    if (style) {
-      if (this._state.hasPendingChanges())
-        this._state.coalesceChanges(this._activeTiles, style);
-      for (const tile of this._activeTiles.getAllTiles()) {
-        tile.prepare(style.images);
-      }
+    if (this._state.hasPendingChanges())
+      this._state.coalesceChanges(this._activeTiles, this.style);
+    for (const tile of this._activeTiles.getAllTiles()) {
+      tile.prepare(this.style.images);
     }
     return this._state.revision !== featureStateRevision;
   }
@@ -863,7 +843,7 @@ export class TilePyramid extends Evented<SourceEventType> {
 
       // for tile with symbols - hold for fade - then remove
       if (!tile.holdingForSymbolFade()) {
-        tile.setSymbolHoldDuration(this.style?.fadeDuration ?? 300);
+        tile.setSymbolHoldDuration(this.style.fadeDuration);
       }
       else if (tile.symbolFadeFinished()) {
         this.removeTile(id);
@@ -921,7 +901,7 @@ export class TilePyramid extends Evented<SourceEventType> {
         }
         if (tile) {
           const hasData = tile.hasData();
-          if (hasData || !this.style?.cancelPendingTileRequestsWhileZooming || parentWasRequested) {
+          if (hasData || !this.style.cancelPendingTileRequestsWhileZooming || parentWasRequested) {
             retainTileMap[parentId.key] = parentId;
           }
           // Save the current values, since they're the parent of the next iteration

@@ -1,8 +1,9 @@
 import type {
   Event,
+
+  PrimitiveCollection,
 } from 'cesium';
 import type { Style } from '../../style/style';
-import type { Tile } from '../../tile/tile';
 import type { CesiumVectorTilesetOptions, TilesetStyleSpecification as StyleSpecification } from '../../tileset-options';
 import type { TilesetImage, TilesetImageOptions, TilesetStats } from '../../tileset-types';
 import type { SourceDataEvent, StyleDataEvent } from '../../util/events';
@@ -15,16 +16,16 @@ import {
   Cartesian2,
   DeveloperError,
   HeightReference,
-  PrimitiveCollection,
   SceneMode,
 } from 'cesium';
+import { collectionPostPassesUpdate, collectionPrePassesUpdate } from '../../cesium-internals';
 import { Style as StyleClass } from '../../style/style';
 import { isRasterStyleLayer } from '../../style/style-layer/raster-style-layer';
 import { browser } from '../../util/browser';
 import { RGBAImage } from '../../util/image';
 import { isPatternStyleLayer } from '../pattern/pattern-layer';
-import { destroyPatternResources, PatternTileRenderer } from '../pattern/pattern-renderer';
-import { destroyRasterResources, rasterSourceInfo, RasterTileRenderer } from '../raster/raster-renderer';
+import { PatternTileRenderer } from '../pattern/pattern-renderer';
+import { rasterSourceInfo, RasterTileRenderer } from '../raster/raster-renderer';
 import { SymbolTileRenderer } from '../symbol/symbol-renderer';
 import { isClampHeightReference, VectorTileRenderer } from '../vector/vector-tile-renderer';
 import { BackgroundRenderer } from './background-renderer';
@@ -33,6 +34,7 @@ import { DrawCommands } from './draw-commands';
 import { FeaturePicking } from './feature-picking';
 import { MAX_TILE_COMMITS } from './frame-budget';
 import { FramePreparation, pixelRatioCompensation } from './frame-preparation';
+import { destroyPrimitiveResources } from './primitive-tile-update';
 import { cameraBearingForFrame } from './render-frame';
 import { RenderLayerIndex } from './render-layer-index';
 import { SceneCollections } from './scene-collections';
@@ -45,14 +47,6 @@ import { StyleEvaluation } from './style-evaluation';
 import { TilePublishQueue } from './tile-publish-queue';
 import { TileResidency } from './tile-residency';
 import { viewPriority } from './view-priority';
-
-const prePassesUpdateCollection = (PrimitiveCollection.prototype as unknown as {
-  prePassesUpdate: (state: RenderFrameState) => void;
-}).prePassesUpdate;
-
-const postPassesUpdateCollection = (PrimitiveCollection.prototype as unknown as {
-  postPassesUpdate: (state: RenderFrameState) => void;
-}).postPassesUpdate;
 
 /**
  * Coordinates style evaluation, tile publication and Cesium draw submission.
@@ -137,20 +131,19 @@ export class TilesetRenderer {
   ) {
     this.root = root;
     this.errorEvent = errorEvent;
-    this.collections = new SceneCollections(
-      this.root,
-      () => this.wake.request(),
-      tileId => this.symbol.isTilePlacementActive(tileId),
-      collection => this.vector.releaseDrapedCollection(collection),
-      (collection, budget) => {
+    this.collections = new SceneCollections(this.root, {
+      requestRender: () => this.wake.request(),
+      isSymbolPlaced: tileId => this.symbol.isTilePlacementActive(tileId),
+      releaseDrapedCollection: collection => this.vector.releaseDrapedCollection(collection),
+      preparePaint: (collection, budget) => {
         const paint = this.vector.refreshCollectionPaint(collection, this._paintFrame(budget));
         for (const { tileId, old, replacement } of paint.replacements) {
           this.collections.replaceWhenReady(tileId, old, replacement);
         }
         return paint.ready;
       },
-      collection => this.vector.releaseCollection(collection),
-    );
+      releaseVectorCollection: collection => this.vector.releaseCollection(collection),
+    });
     this.covering = new SceneTileCovering(() => {
       if (!this._destroyed && this.root.show && this._ready) {
         this.wake.request();
@@ -200,7 +193,7 @@ export class TilesetRenderer {
       publishPattern: (sourceId, tileID, update) => {
         this.residency.published(sourceId, tileID);
         if (update) {
-          this.collections.applyPatternUpdate(update);
+          this.collections.applyPrimitiveUpdate(update);
         }
         this._memoryBudgetDirty = true;
       },
@@ -448,11 +441,9 @@ export class TilesetRenderer {
       : []));
     const retainedOrder = new Map(previousStyle.layers.map((layer, index) => [layer.id, index]));
     this.residency.reconcileSources(sourceIds, addedSourceIds, retainedOrder, previousFirstExtrusionLayerId);
-    for (const sourceId in this.style._updatedSources) {
-      if (this.style._updatedSources[sourceId] === 'reload'
-        && sourceId in previousStyle.sources && sourceIds.has(sourceId)) {
+    for (const sourceId of sourceIds) {
+      if (sourceId in previousStyle.sources && this.style.isSourceReloading(sourceId))
         this.residency.beginSourceReplacement(sourceId);
-      }
     }
     for (const change of changes) {
       if (change.command === 'addSource') {
@@ -504,8 +495,8 @@ export class TilesetRenderer {
     // Parked builds belong to the previous layer plan; committed tiles stay
     // drawable until SceneCollections accepts their replacements.
     this.publishQueue.clearPatternRefreshes();
-    this.collections.applyPatternUpdate(this.pattern.clearRetired());
-    this.collections.applyPatternUpdate(this.pattern.setLayers([...this.layerIndex.patternLayers], this.layerIndex.order));
+    this.collections.applyPrimitiveUpdate(this.pattern.clearRetired());
+    this.collections.applyPrimitiveUpdate(this.pattern.setLayers([...this.layerIndex.patternLayers], this.layerIndex.order));
     for (const collection of this.pattern.collections.values()) {
       this.collections.add(collection);
     }
@@ -601,7 +592,7 @@ export class TilesetRenderer {
     }
     if (idlePreparationsEnabled && frameState.newFrame === false)
       this.preparation.advanceIdle(frameState);
-    Reflect.apply(prePassesUpdateCollection, this.root, [frameState]);
+    collectionPrePassesUpdate.call(this.root, frameState);
   }
 
   private _releaseScene(): void {
@@ -615,7 +606,7 @@ export class TilesetRenderer {
   }
 
   postPassesUpdate(frameState: RenderFrameState): void {
-    Reflect.apply(postPassesUpdateCollection, this.root, [frameState]);
+    collectionPostPassesUpdate.call(this.root, frameState);
     this.preparation.afterPasses(frameState);
   }
 
@@ -802,7 +793,7 @@ export class TilesetRenderer {
     // A style mutation invalidates pooled symbol and pattern paints.
     if (evaluatedStyle.retiredPaintChanged) {
       this.collections.queueSymbolRemoval(this.symbol.clearRetired());
-      this.collections.applyPatternUpdate(this.pattern.clearRetired());
+      this.collections.applyPrimitiveUpdate(this.pattern.clearRetired());
     }
     const paintFrame = {
       zoom: this.evaluation.zoom,
@@ -913,7 +904,7 @@ export class TilesetRenderer {
   }
 
   private _onTileData(event: SourceDataEvent): void {
-    const tile: Tile | undefined = event.tile;
+    const tile = event.tile;
     if (!tile) {
       return;
     }
@@ -948,8 +939,8 @@ export class TilesetRenderer {
     this.style.destroy();
     this.collections.clearPendingReplacements();
     this.collections.flushRemovals();
-    destroyRasterResources(this.raster.clear());
-    destroyPatternResources(this.pattern.clear());
+    destroyPrimitiveResources(this.raster.clear());
+    destroyPrimitiveResources(this.pattern.clear());
     const activeChildren = new Set<VectorCollection | PrimitiveCollection>([
       ...this.vector.collections.values(),
       ...this.vector.retiredCollections,

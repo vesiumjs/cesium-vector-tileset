@@ -35,13 +35,16 @@ export function cameraFrame(options: CameraOptions = {}) {
     drawingBufferHeight: height * pixelRatio,
     pixelRatio,
     mapMode2D: MapMode2D.ROTATE,
-  };
-  const camera = new Camera(scene as Scene);
+  } satisfies Partial<Scene> & { pixelRatio: number };
+  // Camera only reads these Scene fields (`pixelRatio` is untyped Scene state); the rest needs WebGL.
+  const camera = new Camera(scene as Partial<Scene> as Scene);
   if (mode === SceneMode.SCENE2D) {
     camera.direction = new Cartesian3(0, 0, -1);
     camera.up = new Cartesian3(0, 1, 0);
     camera.right = new Cartesian3(1, 0, 0);
-    camera.frustum = new OrthographicOffCenterFrustum({
+    // Cesium's own 2D camera uses an off-center orthographic frustum, which the typed
+    // `Camera#frustum` union omits.
+    (camera as { frustum: Camera['frustum'] | OrthographicOffCenterFrustum }).frustum = new OrthographicOffCenterFrustum({
       left: -1,
       right: 1,
       top: height / width,
@@ -53,7 +56,8 @@ export function cameraFrame(options: CameraOptions = {}) {
       ? 2 * Math.atan(Math.tan(options.fovY / 2) * width / height)
       : options.fovY;
   }
-  camera.update(mode);
+  // `Camera#update` is private in Cesium's typings; it syncs the camera with the scene mode.
+  (camera as Camera & { update: (mode: SceneMode) => void }).update(mode);
   camera.setView({
     destination: Cartesian3.fromDegrees(options.longitude ?? 0, options.latitude ?? 0, options.height ?? 10_000),
     orientation: { heading: options.heading ?? 0, pitch: options.pitch ?? -Math.PI / 2, roll: options.roll ?? 0 },

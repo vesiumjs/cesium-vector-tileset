@@ -1,15 +1,19 @@
 import type { OrthographicOffCenterFrustum } from 'cesium';
-import type { WorkerDispatcher } from '../../../worker/dispatcher';
+import type { Style } from '../../../style/style';
 import { Cartesian3, Ellipsoid, SceneMode, WebMercatorProjection, WebMercatorTilingScheme } from 'cesium';
 import { describe, expect, it, vi } from 'vitest';
 /* eslint-disable antfu/no-import-node-modules-by-path -- Independent pinned primary-source oracle; MapLibre does not export these source APIs. */
+import { createCameraContext } from '../../../../../../node_modules/maplibre-gl/src/camera/camera_context';
+import { resize, setBearing, setCenter, setFov, setPitch, setRoll, setZoom } from '../../../../../../node_modules/maplibre-gl/src/camera/camera_updates';
+import { projectCamera } from '../../../../../../node_modules/maplibre-gl/src/camera/project_camera';
 import { LngLat } from '../../../../../../node_modules/maplibre-gl/src/geo/lng_lat';
 import { MercatorCoordinate } from '../../../../../../node_modules/maplibre-gl/src/geo/mercator_coordinate';
 import { coveringTiles } from '../../../../../../node_modules/maplibre-gl/src/geo/projection/covering_tiles';
-import { MercatorTransform } from '../../../../../../node_modules/maplibre-gl/src/geo/projection/mercator_transform';
+import { getCoveringTilesDetailsProvider } from '../../../../../../node_modules/maplibre-gl/src/geo/projection/covering_tiles_details_provider_factory';
 import { cameraMercatorCoordinate } from '../../../../../../node_modules/maplibre-gl/src/geo/projection/mercator_utils';
-/* eslint-enable antfu/no-import-node-modules-by-path */
+import { createCameraViewState } from '../../../../../../node_modules/maplibre-gl/src/store/camera_view_state';
 import { GeoJSONSource } from '../../../source/geojson-source';
+/* eslint-enable antfu/no-import-node-modules-by-path */
 import { OverscaledTileID } from '../../../tile/tile-id';
 import { Evented } from '../../../util/evented';
 import { globeCameraFocus } from '../camera-focus';
@@ -46,8 +50,10 @@ describe('source perspective LOD', () => {
       maxzoom: 13,
       data: { type: 'FeatureCollection', features: [] },
     }, {
-      getChannel: () => new Promise(() => {}),
-    } as unknown as WorkerDispatcher, new Evented());
+      dispatcher: {
+        getChannel: () => new Promise(() => {}),
+      },
+    } as unknown as Style, new Evented());
     const zoom = 19.425905933;
     const span = 2 * Math.PI * Ellipsoid.WGS84.maximumRadius * 1280 / (512 * 2 ** zoom);
     const frame = cameraFrame({
@@ -66,11 +72,12 @@ describe('source perspective LOD', () => {
       getSource: () => source,
     };
     const cache = new WeakMap();
-    const transform = new MercatorTransform({ maxZoom: 24 });
-    transform.resize(1280, 800);
-    transform.setZoom(zoom);
-    transform.setCenter(new LngLat(-0.1276, 51.5072));
-    const oracle = coveringTiles(transform, {
+    const context = createCameraContext();
+    let view = createCameraViewState({ maxZoom: 24 });
+    view = resize(view, context, 1280, 800);
+    view = setZoom(view, context, zoom);
+    view = setCenter(view, context, new LngLat(-0.1276, 51.5072));
+    const oracle = coveringTiles(projectCamera(view, context), context.worldCoordinateHelper, {
       minzoom: source.minzoom,
       maxzoom: source.maxzoom,
       tileSize: source.tileSize,
@@ -299,25 +306,27 @@ describe('source perspective LOD', () => {
   });
 
   it.each(poses)('agrees with actual MapLibre coveringTiles at pitch $pitch and zoom $zoom', ({ pitch, zoom, center, roll }) => {
-    const transform = new MercatorTransform({ maxPitch: 85, maxZoom: 24, renderWorldCopies: true });
-    transform.resize(1569, 906);
-    transform.setZoom(zoom);
-    transform.setBearing(45);
-    transform.setPitch(pitch);
-    transform.setRoll(roll ?? 0);
-    transform.setFov(36.87511294314776);
-    transform.setCenter(new LngLat(center[0], center[1]));
-    const camera = cameraMercatorCoordinate(transform);
-    const target = MercatorCoordinate.fromLngLat(transform.center);
+    const context = createCameraContext();
+    let view = createCameraViewState({ maxPitch: 85, maxZoom: 24, renderWorldCopies: true });
+    view = resize(view, context, 1569, 906);
+    view = setZoom(view, context, zoom);
+    view = setBearing(view, 45);
+    view = setPitch(view, pitch);
+    view = setRoll(view, roll ?? 0);
+    view = setFov(view, 36.87511294314776);
+    view = setCenter(view, context, new LngLat(center[0], center[1]));
+    const projected = projectCamera(view, context);
+    const camera = cameraMercatorCoordinate(projected, context.worldCoordinateHelper);
+    const target = MercatorCoordinate.fromLngLat(projected.center);
     const lod = new SourceTileLod({
       x: camera.x,
       y: camera.y,
       height: camera.z,
       centerDistance: Math.hypot(camera.x - target.x, camera.y - target.y, camera.z),
-      fov: transform.fov * Math.PI / 180,
-      variable: transform.getCoveringTilesDetailsProvider().allowVariableZoom(transform, { tileSize: 512 }),
-    }, transform.zoom, 0, 14, false);
-    const selected = coveringTiles(transform, { minzoom: 0, maxzoom: 14, tileSize: 512 });
+      fov: projected.fov * Math.PI / 180,
+      variable: getCoveringTilesDetailsProvider(projected).allowVariableZoom(projected, { tileSize: 512 }),
+    }, projected.zoom, 0, 14, false);
+    const selected = coveringTiles(projected, context.worldCoordinateHelper, { minzoom: 0, maxzoom: 14, tileSize: 512 });
     expect(selected.length).toBeGreaterThan(0);
     for (const { canonical } of selected) {
       const span = 2 ** (14 - canonical.z);
@@ -355,24 +364,26 @@ describe('source perspective LOD', () => {
       reparseOverscaled: false,
     },
   ])('preserves wrapped MapLibre selections at source limits $minzoom–$maxzoom with zoom $zoom', ({ zoom, minzoom, maxzoom, roundZoom, reparseOverscaled }) => {
-    const transform = new MercatorTransform({ maxPitch: 85, maxZoom: 25, renderWorldCopies: true });
-    transform.resize(1569, 906);
-    transform.setZoom(zoom);
-    transform.setBearing(45);
-    transform.setPitch(75);
-    transform.setFov(36.87511294314776);
-    transform.setCenter(new LngLat(179.999999, 31.268917513243924));
-    const camera = cameraMercatorCoordinate(transform);
-    const target = MercatorCoordinate.fromLngLat(transform.center);
+    const context = createCameraContext();
+    let view = createCameraViewState({ maxPitch: 85, maxZoom: 25, renderWorldCopies: true });
+    view = resize(view, context, 1569, 906);
+    view = setZoom(view, context, zoom);
+    view = setBearing(view, 45);
+    view = setPitch(view, 75);
+    view = setFov(view, 36.87511294314776);
+    view = setCenter(view, context, new LngLat(179.999999, 31.268917513243924));
+    const projected = projectCamera(view, context);
+    const camera = cameraMercatorCoordinate(projected, context.worldCoordinateHelper);
+    const target = MercatorCoordinate.fromLngLat(projected.center);
     const lod = new SourceTileLod({
       x: camera.x,
       y: camera.y,
       height: camera.z,
       centerDistance: Math.hypot(camera.x - target.x, camera.y - target.y, camera.z),
-      fov: transform.fov * Math.PI / 180,
-      variable: transform.getCoveringTilesDetailsProvider().allowVariableZoom(transform, { tileSize: 512 }),
-    }, transform.zoom, minzoom, maxzoom, roundZoom, reparseOverscaled);
-    const oracle = coveringTiles(transform, {
+      fov: projected.fov * Math.PI / 180,
+      variable: getCoveringTilesDetailsProvider(projected).allowVariableZoom(projected, { tileSize: 512 }),
+    }, projected.zoom, minzoom, maxzoom, roundZoom, reparseOverscaled);
+    const oracle = coveringTiles(projected, context.worldCoordinateHelper, {
       minzoom,
       maxzoom,
       tileSize: 512,

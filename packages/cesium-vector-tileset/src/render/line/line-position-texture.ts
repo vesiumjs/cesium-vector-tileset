@@ -1,7 +1,7 @@
 import type { Primitive } from 'cesium';
 import type { PreparedLinePositionTexture } from '../geometry/line-position-packing';
-import * as Cesium from 'cesium';
 import { PixelDatatype, PixelFormat } from 'cesium';
+import { Sampler, Texture } from '../../cesium-internals';
 
 type PrimitiveOptions = NonNullable<ConstructorParameters<typeof Primitive>[0]>;
 type LineAppearance = NonNullable<PrimitiveOptions['appearance']> & { uniforms: Record<string, unknown> };
@@ -14,16 +14,6 @@ interface NativeTexture {
   destroy: () => void;
   isDestroyed: () => boolean;
 }
-
-// Texture and Sampler are runtime exports omitted from Native's
-// declarations. Keep the same local integration slice as atlas-sharing.ts.
-interface CesiumRuntime {
-  Texture: new (options: unknown) => NativeTexture;
-  Sampler: { readonly NEAREST: object };
-}
-
-const Texture = (Cesium as unknown as CesiumRuntime).Texture;
-const nearestSampler = (Cesium as unknown as CesiumRuntime).Sampler.NEAREST;
 
 function positionShader(source: string): string {
   for (const track of ['3D', '2D']) {
@@ -157,7 +147,7 @@ export class LinePositionTexture {
       height,
       pixelFormat: PixelFormat.RGBA_INTEGER,
       pixelDatatype: PixelDatatype.UNSIGNED_INT,
-      sampler: nearestSampler,
+      sampler: Sampler.NEAREST,
       flipY: false,
     });
     this._values = values;

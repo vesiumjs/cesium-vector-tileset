@@ -22,7 +22,7 @@ export function classifyStyleChange({ previous: previousStyle, changes }: StyleS
       return false;
     // MapLibre marks paint changes that need new worker attributes as
     // layer updates. Their old buckets must keep their committed paint.
-    if (!layer || style._updatedLayers[layerId]) {
+    if (!layer || style.isLayerUpdatePending(layerId)) {
       return false;
     }
     if (layer.type === 'symbol') {

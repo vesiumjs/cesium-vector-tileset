@@ -1,12 +1,14 @@
 import type { Appearance, Cartesian4, MapProjection, SceneMode } from 'cesium';
+import type { NativeVertexArray } from '../../cesium-internals';
 import type { Budget } from '../scene/frame-budget';
 import type { ExtrusionAppearance } from './extrusion-appearance';
 import type { GeometryPacket } from './geometry-packet';
 import type { GeometryLayout, GeometryPrepareRequest, GeometryPrepareResult } from './geometry-preparation';
-import type { LineIndexRange, LineVertexArray } from './line-geometry-upload';
+import type { LineIndexRange } from './line-geometry-upload';
 import type { PreparedLinePositionTexture } from './line-position-packing';
 import type { CombinedGeometry } from './primitive-pipeline';
 import { BoundingSphere, GeographicProjection, Geometry, GeometryInstance, GeometryPipeline, Matrix4, Primitive, WebMercatorProjection } from 'cesium';
+import { ContextLimits, PrimitivePipeline, PrimitiveState } from '../../cesium-internals';
 import { LinePositionTexture } from '../line/line-position-texture';
 import { drawBatchForOwner, linePaintForOwner } from '../scene/draw-batch';
 import { DrawCommandReplay } from '../scene/draw-command-replay';
@@ -15,7 +17,6 @@ import { GeometryPrepareWorker } from './geometry-prepare-worker';
 import { LineGeometryUpload } from './line-geometry-upload';
 import { lineInputs } from './line-input';
 import { mercatorTranslationPadding } from './mercator-translation';
-import { geometryContextLimits, primitivePipeline, primitiveState } from './primitive-pipeline';
 import { packSurfacePositions } from './surface-position';
 
 interface GeometryFrame {
@@ -41,14 +42,11 @@ export interface GeometryBatchTable {
   destroy: () => void;
 }
 
-interface NativeBuffer {
-  readonly sizeInBytes: number;
-}
-
-interface NativeVertexArray {
+/** A vertex array Cesium assembled into `_va`; unindexed geometry has no index buffer. */
+interface PrimitiveVertexArray {
   readonly numberOfAttributes: number;
-  readonly indexBuffer?: NativeBuffer;
-  getAttribute: (index: number) => { vertexBuffer?: NativeBuffer };
+  readonly indexBuffer?: { readonly sizeInBytes: number };
+  getAttribute: (index: number) => { vertexBuffer?: { readonly sizeInBytes: number } };
 }
 
 /**
@@ -64,7 +62,7 @@ declare class _NativePrimitive extends Primitive {
   _pickOffsets?: LineIndexRange[];
   _instanceIds: Array<{ featureIndex?: number }>;
   _numberOfInstances: number;
-  _va: NativeVertexArray[];
+  _va: PrimitiveVertexArray[];
   _primitiveType: number;
   _boundingSpheres: BoundingSphere[];
   _boundingSphereWC: BoundingSphere[];
@@ -125,7 +123,7 @@ export function hasRunnableGeometryUpdate(primitive: Primitive): boolean {
   if (primitive instanceof GeometryPrimitive)
     return primitive.hasRunnableUpdate;
   const state = (primitive as NativePrimitiveRuntime)._state;
-  return state !== primitiveState.CREATING && state !== primitiveState.COMBINING;
+  return state !== PrimitiveState.CREATING && state !== PrimitiveState.COMBINING;
 }
 
 function createChunk(geometries: Geometry[], start: number, layout: GeometryLayout): { geometries: Geometry[]; bytes: number } {
@@ -244,9 +242,9 @@ export class GeometryPrimitive extends RuntimePrimitive {
     if (this.isDestroyed() || this.ready || this._layout !== 'line' || this._lineResourcesComplete)
       return false;
     const state = this._state;
-    return state !== primitiveState.FAILED
+    return state !== PrimitiveState.FAILED
       && !!this._batchTable
-      && (state === primitiveState.COMBINED || this._lineUploadPending);
+      && (state === PrimitiveState.COMBINED || this._lineUploadPending);
   }
 
   /**
@@ -297,7 +295,7 @@ export class GeometryPrimitive extends RuntimePrimitive {
   /** CPU continuation admitted with paint by an earlier real render. */
   get hasRunnableIdlePreparation(): boolean {
     if (this.ready || this.isDestroyed()
-      || this._state === primitiveState.FAILED) {
+      || this._state === PrimitiveState.FAILED) {
       return false;
     }
     if (this._preparation) {
@@ -318,7 +316,7 @@ export class GeometryPrimitive extends RuntimePrimitive {
     if (this._lineUploadPending)
       return true;
     const state = this._state;
-    if (state === primitiveState.FAILED)
+    if (state === PrimitiveState.FAILED)
       return true;
     if (this._preparation || this._combinedResult)
       return false;
@@ -326,7 +324,7 @@ export class GeometryPrimitive extends RuntimePrimitive {
       return true;
     if (!this._batchTable)
       return true;
-    return state !== primitiveState.CREATING && state !== primitiveState.COMBINING;
+    return state !== PrimitiveState.CREATING && state !== PrimitiveState.COMBINING;
   }
 
   /** Advances owned CPU copies, Worker posting or replies without Native/GPU work. */
@@ -366,7 +364,7 @@ export class GeometryPrimitive extends RuntimePrimitive {
     if (!this._batchTable)
       return true;
     const state = this._state;
-    return state !== primitiveState.CREATING && state !== primitiveState.COMBINING;
+    return state !== PrimitiveState.CREATING && state !== PrimitiveState.COMBINING;
   }
 
   // Native's accessor works as soon as its batch table exists, before ready.
@@ -434,19 +432,19 @@ export class GeometryPrimitive extends RuntimePrimitive {
     }
     // Family geometry also carries its primary paint, so only standalone
     // dash owners can skip Native without hiding a visible replay layer.
-    if (this.ready && nativeState === primitiveState.COMPLETE && drawBatchForOwner(this)?.kind === 'dash') {
+    if (this.ready && nativeState === PrimitiveState.COMPLETE && drawBatchForOwner(this)?.kind === 'dash') {
       const paint = linePaintForOwner(this);
       const batchTable = this._batchTable;
       if (paint && (paint.width <= 0 || paint.color.alpha <= 0) && !batchTable?._batchValuesDirty)
         return;
     }
-    const cold = nativeState !== primitiveState.COMPLETE && nativeState !== primitiveState.FAILED;
+    const cold = nativeState !== PrimitiveState.COMPLETE && nativeState !== PrimitiveState.FAILED;
     const budget = geometryFrameBudgets.get(frameState);
     // Ordinary scene traversal draws uploaded owners; it never starts cold CPU
     // preparation, Native batch-table creation, or a newly combined upload.
     if (cold && !this._lineUploadPending && (!budget || !this.hasRunnableUpdate))
       return;
-    if (nativeState !== primitiveState.FAILED && (!this._started || this._combinedResult || this._preparation)) {
+    if (nativeState !== PrimitiveState.FAILED && (!this._started || this._combinedResult || this._preparation)) {
       if (!budget)
         return;
       this._preparation ??= this._combinedResult
@@ -457,12 +455,12 @@ export class GeometryPrimitive extends RuntimePrimitive {
         return;
       // Native mesh cloning and its batch-table creation retain separate
       // admissions; a line's already-budgeted encoding uses the same path.
-      if ((this._layout === 'native' || this._layout === 'extrusion') && nativeState !== primitiveState.COMBINING
-        && this._state === primitiveState.COMBINING) {
+      if ((this._layout === 'native' || this._layout === 'extrusion') && nativeState !== PrimitiveState.COMBINING
+        && this._state === PrimitiveState.COMBINING) {
         return;
       }
     }
-    if (this._layout === 'line' && (this._state === primitiveState.COMBINED || this._lineUploadPending)) {
+    if (this._layout === 'line' && (this._state === PrimitiveState.COMBINED || this._lineUploadPending)) {
       try {
         if (rendering) {
           this._lineResourceEnvironment = {
@@ -476,12 +474,12 @@ export class GeometryPrimitive extends RuntimePrimitive {
           if (!budget || (frameState.passes && (!frameState.passes.render || frameState.passes.pick)))
             return;
           // Native initializes its own table; COMBINING prevents an atomic VA upload.
-          this._state = primitiveState.COMBINING;
+          this._state = PrimitiveState.COMBINING;
           try {
             super.update(frameState);
           }
           finally {
-            this._state = primitiveState.COMBINED;
+            this._state = PrimitiveState.COMBINED;
           }
           if (frameState.frameNumber !== undefined)
             this._lineUploadFrame = frameState.frameNumber;
@@ -523,7 +521,7 @@ export class GeometryPrimitive extends RuntimePrimitive {
       for (let index = firstCommand; index < commands.length; index++) {
         const command = commands[index] as { count: number; vertexArray: unknown };
         const count = this._lineUpload.count(command.vertexArray);
-        const presented = this._lineDrawCounts[this._lineUpload.vertexArrays.indexOf(command.vertexArray as LineVertexArray)] ?? 0;
+        const presented = this._lineDrawCounts[this._lineUpload.vertexArrays.indexOf(command.vertexArray as NativeVertexArray)] ?? 0;
         command.count = rendering
           ? count
           : Math.min(count, presented);
@@ -625,7 +623,7 @@ export class GeometryPrimitive extends RuntimePrimitive {
     this._boundingSphereMorph = frameState.scene3DOnly
       ? []
       : geometries.map(() => new BoundingSphere());
-    this._state = primitiveState.COMPLETE;
+    this._state = PrimitiveState.COMPLETE;
     // Force Native's first WC/2D/morph transformation even for identity.
     RuntimePrimitive._updateBoundingVolumes(this, frameState, this.modelMatrix, true);
     this._lineUploadAdopted = true;
@@ -668,7 +666,7 @@ export class GeometryPrimitive extends RuntimePrimitive {
       }
       this._waitingForSlot = undefined;
       const transferableObjects: ArrayBuffer[] = [];
-      const parameters = primitivePipeline.packCombineGeometryParameters({
+      const parameters = PrimitivePipeline.packCombineGeometryParameters({
         createGeometryResults: [],
         instances: source,
         ellipsoid: projection.ellipsoid,
@@ -724,7 +722,7 @@ export class GeometryPrimitive extends RuntimePrimitive {
         layout: this._layout,
         lineInputs: inputs,
         scene3DOnly: frameState.scene3DOnly,
-        maximumTextureSize: geometryContextLimits.maximumTextureSize,
+        maximumTextureSize: ContextLimits.maximumTextureSize,
       };
       for (const packet of packets) transferableObjects.push(...packet.transfers);
       // Keep the owned packet across yields if another owner filled the batch
@@ -738,7 +736,7 @@ export class GeometryPrimitive extends RuntimePrimitive {
       this._waitingForSlot = undefined;
       this._numberOfInstances = source.length;
       this._instanceIds = source.map(instance => instance.id);
-      this._state = primitiveState.COMBINING;
+      this._state = PrimitiveState.COMBINING;
       this._started = true;
     }
     catch (error) {
@@ -766,7 +764,7 @@ export class GeometryPrimitive extends RuntimePrimitive {
     if (!result)
       throw new TypeError('Combined geometry preparation requires a Worker reply');
     this._combinedResult = undefined;
-    const combined = primitivePipeline.unpackCombineGeometryResults(result.combined);
+    const combined = PrimitivePipeline.unpackCombineGeometryResults(result.combined);
     if (!combined.geometries?.length) {
       this._fail(frameState, undefined);
       return;
@@ -793,7 +791,7 @@ export class GeometryPrimitive extends RuntimePrimitive {
     this._instanceBoundingSpheres = combined.boundingSpheres;
     this._instanceBoundingSpheresCV = combined.boundingSpheresCV;
     this._recomputeBoundingSpheres = true;
-    this._state = primitiveState.COMBINED;
+    this._state = PrimitiveState.COMBINED;
   }
 
   destroy(): void {
@@ -874,7 +872,7 @@ export class GeometryPrimitive extends RuntimePrimitive {
     this._geometries = undefined;
     this._createGeometryResults = undefined;
     this._error = error;
-    this._state = primitiveState.FAILED;
+    this._state = PrimitiveState.FAILED;
     if (detached) {
       this._lineFailurePending = true;
     }

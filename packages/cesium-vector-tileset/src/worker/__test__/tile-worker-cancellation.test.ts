@@ -2,7 +2,7 @@ import type { LayerSpecification } from '@maplibre/maplibre-gl-style-spec';
 import type { FeatureCollection } from 'geojson';
 import type { GeoJSONWorkerSource } from '../../source/geojson-worker-source';
 import type { VectorTileWorkerSource } from '../../source/vector-tile-worker-source';
-import type { WorkerTileParameters } from '../../source/worker-source';
+import type { WorkerTileParameters, WorkerTileResult } from '../../source/worker-source';
 import type { TileWorkerScope } from '../scope';
 import type { WorkerEndpoint } from '../worker-channel';
 import { GeoJSONVT } from '@maplibre/geojson-vt';
@@ -36,7 +36,7 @@ const point: FeatureCollection = {
 };
 const bytes = fromGeojsonVt({
   points: new GeoJSONVT(point).getTile(0, 0, 0)!,
-}, { version: 2 });
+}, { version: 2, extent: 4096 });
 const vectorData = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
 const fixtures: Array<{ client: WorkerChannel; worker: TileWorker }> = [];
 
@@ -105,7 +105,7 @@ async function fixture(type: 'vector' | 'geojson', options: { source?: string; l
       }),
     });
   }));
-  const params: WorkerTileParameters = {
+  const params = {
     type,
     source: sourceId,
     uid: 'tile',
@@ -114,7 +114,7 @@ async function fixture(type: 'vector' | 'geojson', options: { source?: string; l
     pixelRatio: 1,
     promoteId: undefined,
     request: { url: 'https://example.test/0/0/0.pbf' },
-  };
+  } satisfies WorkerTileParameters;
   return {
     client,
     worker,
@@ -131,7 +131,7 @@ beforeEach(() => {
 
 afterEach(async () => {
   for (const { client, worker } of fixtures.splice(0)) {
-    await client.sendAsync({ type: MessageType.removeMap });
+    await client.sendAsync({ type: MessageType.removeMap, data: undefined });
     client.remove();
     worker.channel.remove();
   }
@@ -257,7 +257,7 @@ describe('vector worker network cancellation', () => {
         },
       ],
     });
-    const assertTile = (result: Awaited<ReturnType<typeof client.sendAsync>>, expected: number) => {
+    const assertTile = (result: WorkerTileResult, expected: number) => {
       if (!result || !('buckets' in result))
         throw new Error('The actual parser must produce vector buckets');
       expect(result.buckets).toHaveLength(2);

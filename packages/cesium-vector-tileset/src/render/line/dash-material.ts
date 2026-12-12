@@ -18,7 +18,7 @@ export interface DashAtlasRow {
  * blur. The row data arrives per vertex via v_dashFrom/v_dashTo
  * (y, height, width).
  *
- * The varying declarations live here rather than in {@link DASH_LINE_FS}:
+ * The varying declarations live here rather than in DASH_LINE_FS (line-appearances.ts):
  * Appearance.getFragmentShaderSource concatenates material.shaderSource
  * before the appearance's fragmentShaderSource, so any identifier used by
  * the material must be declared in this string or GLSL reports it as

@@ -1,3 +1,4 @@
+import type { Plugin } from 'rolldown';
 import type { UserConfig } from 'tsdown';
 import { fileURLToPath } from 'node:url';
 import { replacePlugin } from 'rolldown/plugins';
@@ -5,6 +6,24 @@ import { defineConfig } from 'tsdown';
 import { writeThirdPartyNotices } from './packages/cesium-vector-tileset/build/write-third-party-notices.ts';
 
 const packageDirectory = fileURLToPath(new URL('./packages/cesium-vector-tileset', import.meta.url));
+
+// Workers bundle every import. Fail the build when worker-reachable code pulls
+// in main-thread Cesium (rendering, widgets, scene graph) or the URL parser that
+// only the main-thread request scheduler needs. PrimitivePipeline is the one
+// Scene module the geometry worker runs.
+const mainThreadOnly = /[\\/]@cesium[\\/]engine[\\/]Source[\\/](?:Renderer|Widget|DataSources|Scene[\\/](?!PrimitivePipeline\.js))|[\\/]urijs[\\/]/;
+const workerImportGuard: Plugin = {
+  name: 'worker-import-guard',
+  generateBundle(_options, bundle) {
+    for (const output of Object.values(bundle)) {
+      if (output.type !== 'chunk')
+        continue;
+      const leaked = output.moduleIds.filter(id => mainThreadOnly.test(id));
+      if (leaked.length)
+        this.error(`Worker chunk ${output.fileName} bundles main-thread modules:\n${leaked.join('\n')}`);
+    }
+  },
+};
 
 export default defineConfig([false, true].flatMap<UserConfig>((minify) => {
   const extension = minify ? '.min.mjs' : '.mjs';
@@ -56,6 +75,7 @@ export default defineConfig([false, true].flatMap<UserConfig>((minify) => {
       deps: {
         alwaysBundle: [/.*/],
       },
+      plugins: [workerImportGuard],
     },
   ];
 }));

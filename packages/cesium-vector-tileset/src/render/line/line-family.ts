@@ -1,4 +1,5 @@
 import type { Color, GeometryInstance } from 'cesium';
+import type * as Cesium from 'cesium';
 import type { LineBucket } from '../../data/bucket-runtime';
 import type { FeatureIndex } from '../../data/feature-index';
 import type { LineStyleLayer } from '../../style/style-layer/line-style-layer';
@@ -8,32 +9,22 @@ import type { ReplayDrawCommand } from '../scene/draw-command-replay';
 import type { LineFeatureStyle } from '../vector/feature-attributes';
 import type { FrozenLineCameraPaint } from './frozen-line-paint';
 import type { LineTileClip } from './line-tile-clip';
-import * as Cesium from 'cesium';
 import { Cartesian3, Cartesian4, Color as CesiumColor, ColorGeometryInstanceAttribute } from 'cesium';
+import { BatchTable } from '../../cesium-internals';
 import { GeometryPrimitive } from '../geometry/geometry-primitive';
 import { registerDrawBatch, registerLinePaint, registerUniformLineExtent } from '../scene/draw-batch';
 import { DrawCommandReplay } from '../scene/draw-command-replay';
-import { FeaturePicking } from '../scene/feature-picking';
+import { FeaturePicking, instanceFeatureIndex } from '../scene/feature-picking';
 import { sharePrimitiveBytes } from '../scene/resource-memory';
 import { layerFor, lineStyleForFeature } from '../vector/feature-attributes';
 import { freezeLineCameraPaint, freezeLineFeaturePaint } from './frozen-line-paint';
 import { lineAppearanceForMode } from './line-appearance-mode';
 import { lineGroundScale } from './line-ground-scale';
 
-interface BatchAttribute {
-  functionName: string;
-}
-
 interface LineFrame {
   commandList?: ReplayDrawCommand[];
   context?: { createPickId: (object: object) => { color: Color; destroy: () => void } };
 }
-
-interface CesiumRuntime {
-  BatchTable: new (context: unknown, attributes: BatchAttribute[], instances: number) => GeometryBatchTable;
-}
-
-const BatchTable = (Cesium as unknown as CesiumRuntime).BatchTable;
 
 interface UniformLineStyle {
   paint: LineStyleLayer['paint'];
@@ -83,7 +74,7 @@ interface ReplayPickAttributes { show: Uint8Array }
 
 interface LayerOwner {
   show?: boolean;
-  getGeometryInstanceAttributes?: (id: InstanceId) => ReplayPickAttributes | undefined;
+  getGeometryInstanceAttributes?: (id: object) => ReplayPickAttributes | undefined;
 }
 
 interface LayerPaint {
@@ -104,10 +95,6 @@ interface CommandClone {
   replay: DrawCommandReplay;
   baseUniformMap?: ReplayDrawCommand['uniformMap'];
   uniformMap?: ReplayDrawCommand['uniformMap'];
-}
-
-interface InstanceId {
-  featureIndex: number;
 }
 
 export function linePaintUniforms(clip: LineTileClip, width = 1, color: Color = CesiumColor.WHITE, zoom = 0): LinePaintUniforms {
@@ -141,11 +128,8 @@ export class LineFamilyChunk {
 
   private readonly _layers: LayerPaint[];
 
-  private readonly _ids: InstanceId[];
-
-  private readonly _tileId: string;
-
-  private readonly _generationId: number;
+  /** Tile feature of each geometry instance, in batch table order. */
+  private readonly _featureIndices: number[];
 
   private readonly _picking: FeaturePicking;
 
@@ -167,7 +151,6 @@ export class LineFamilyChunk {
     instances: GeometryInstance[],
     layers: readonly LineFamilyLayer[],
     tileId: string,
-    generationId: number,
     zoom: number,
     appearance: Cesium.PolylineColorAppearance,
     clip: LineTileClip,
@@ -178,18 +161,16 @@ export class LineFamilyChunk {
     this._maximumMiterLimit = maximumMiterLimit;
     this._picking = picking;
     this._featureIndex = featureIndex;
-    this._ids = instances.map(instance => instance.id as InstanceId);
+    this._featureIndices = instances.map(instance => instanceFeatureIndex(instance.id));
     if (picking.enabled('line')) {
       this._featureInstances = new Map();
-      for (const [index, id] of this._ids.entries()) {
-        const indices = this._featureInstances.get(id.featureIndex);
+      for (const [index, featureIndex] of this._featureIndices.entries()) {
+        const indices = this._featureInstances.get(featureIndex);
         if (indices)
           indices.push(index);
-        else this._featureInstances.set(id.featureIndex, [index]);
+        else this._featureInstances.set(featureIndex, [index]);
       }
     }
-    this._tileId = tileId;
-    this._generationId = generationId;
     this._zoom = zoom;
     this.primitive = new GeometryPrimitive({
       allowPicking: this._picking.enabled('line'),
@@ -204,7 +185,7 @@ export class LineFamilyChunk {
         : picking.enabled('line')
           ? {
               show: true,
-              getGeometryInstanceAttributes: (id: InstanceId) => this._replayPickAttributes(this._layers[index], id),
+              getGeometryInstanceAttributes: (id: object) => this._replayPickAttributes(this._layers[index], id),
             }
           : {};
       const uniforms = linePaintUniforms(clip, 1, CesiumColor.WHITE, zoom);
@@ -299,7 +280,7 @@ export class LineFamilyChunk {
         }
         else {
           paint.committedInstances = this._instancePaint(paint);
-          paint.committedPaint = freezeLineFeaturePaint(paint.layer.bucket, paint.layer.layerId, this._ids.map(id => id.featureIndex));
+          paint.committedPaint = freezeLineFeaturePaint(paint.layer.bucket, paint.layer.layerId, this._featureIndices);
         }
       }
     }
@@ -371,7 +352,7 @@ export class LineFamilyChunk {
     }
     const pickAttribute = base.attributes.findIndex(attribute => attribute.functionName === 'czm_batchTable_pickColor');
     const showAttribute = base.attributes.findIndex(attribute => attribute.functionName === 'czm_batchTable_show');
-    if ((this._picking.enabled('line') && (pickAttribute < 0 || showAttribute < 0)) || base.numberOfInstances !== this._ids.length) {
+    if ((this._picking.enabled('line') && (pickAttribute < 0 || showAttribute < 0)) || base.numberOfInstances !== this._featureIndices.length) {
       throw new TypeError('Cesium line batch table does not match its instances');
     }
     this._layers[0].table = base;
@@ -386,16 +367,10 @@ export class LineFamilyChunk {
       if (!this._picking.enabled('line'))
         continue;
       const pickColor = new Cartesian4();
-      for (let index = 0; index < this._ids.length; index++) {
+      for (let index = 0; index < this._featureIndices.length; index++) {
         const id = frame.context.createPickId({
           primitive: paint.owner,
-          id: {
-            ...this._picking.feature(layerFor(paint.layer.bucket, paint.layer.layerId), this._featureIndex, this._ids[index].featureIndex),
-            tileId: this._tileId,
-            layerId: paint.layer.layerId,
-            featureIndex: this._ids[index].featureIndex,
-            generationId: this._generationId,
-          },
+          id: this._picking.instanceId('line', layerFor(paint.layer.bucket, paint.layer.layerId), this._featureIndex, this._featureIndices[index]),
         });
         paint.pickIds.push(id);
         pickColor.x = CesiumColor.floatToByte(id.color.red);
@@ -412,11 +387,12 @@ export class LineFamilyChunk {
   }
 
   /** Native drillPick hides only this replay's feature, then restores its show value. */
-  private _replayPickAttributes(paint: LayerPaint, id: InstanceId): ReplayPickAttributes | undefined {
-    const instances = this._featureInstances?.get(id.featureIndex);
+  private _replayPickAttributes(paint: LayerPaint, id: object): ReplayPickAttributes | undefined {
+    const featureIndex = instanceFeatureIndex(id);
+    const instances = this._featureInstances?.get(featureIndex);
     if (!instances)
       return undefined;
-    const cached = paint.pickAttributes?.get(id.featureIndex);
+    const cached = paint.pickAttributes?.get(featureIndex);
     if (cached)
       return cached;
     const table = paint.table;
@@ -435,7 +411,7 @@ export class LineFamilyChunk {
       },
     };
     paint.pickAttributes ??= new Map();
-    paint.pickAttributes.set(id.featureIndex, attributes);
+    paint.pickAttributes.set(featureIndex, attributes);
     return attributes;
   }
 
@@ -450,7 +426,7 @@ export class LineFamilyChunk {
       ]));
     }
     const styles = new Map<number, LineFeatureStyle>();
-    for (const { featureIndex } of this._ids) {
+    for (const featureIndex of this._featureIndices) {
       if (!styles.has(featureIndex))
         styles.set(featureIndex, lineStyleForFeature(paint.layer.bucket, featureIndex, paint.layer.layerId, this._zoom));
     }
@@ -475,7 +451,7 @@ export class LineFamilyChunk {
       this._writeUniform(paint);
       // A copied table may contain instance paint from the family's first layer.
       // Normalize its factors once; later uniform changes never touch the table.
-      for (let index = 0; index < this._ids.length; index++) {
+      for (let index = 0; index < this._featureIndices.length; index++) {
         table.setBatchedAttribute(index, widthAttribute, shape);
         setColor(table, index, colorAttribute, CesiumColor.WHITE, bytes, color);
       }
@@ -489,8 +465,8 @@ export class LineFamilyChunk {
     const styles = paint.heldInstances
       ? this._instancePaint(paint)
       : committed ?? this._instancePaint(paint);
-    for (let index = 0; index < this._ids.length; index++) {
-      const featureIndex = this._ids[index].featureIndex;
+    for (let index = 0; index < this._featureIndices.length; index++) {
+      const featureIndex = this._featureIndices[index];
       const style = styles.get(featureIndex)!;
       shape.x = Math.max(0, style.widthPx);
       shape.y = style.gapWidthPx;
@@ -501,7 +477,7 @@ export class LineFamilyChunk {
     }
     paint.committedInstances = styles;
     if (!paint.heldInstances && !committed)
-      paint.committedPaint = freezeLineFeaturePaint(layer.bucket, layer.layerId, this._ids.map(id => id.featureIndex));
+      paint.committedPaint = freezeLineFeaturePaint(layer.bucket, layer.layerId, this._featureIndices);
   }
 
   /**
@@ -523,6 +499,6 @@ export class LineFamilyChunk {
       }
       return;
     }
-    updateLineUniforms(paint.uniforms, paint.layer.bucket, this._ids[0].featureIndex, paint.layer.layerId, this._zoom);
+    updateLineUniforms(paint.uniforms, paint.layer.bucket, this._featureIndices[0], paint.layer.layerId, this._zoom);
   }
 }

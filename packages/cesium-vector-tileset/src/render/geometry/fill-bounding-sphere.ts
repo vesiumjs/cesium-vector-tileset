@@ -1,9 +1,6 @@
+import type { EncodedPosition } from '../../cesium-internals';
 import { BoundingSphere, Cartesian3 } from 'cesium';
-import * as Cesium from 'cesium';
-
-interface EncodedPosition { high: Cartesian3; low: Cartesian3 }
-// Cesium exports this Native encoder at runtime but omits its declaration.
-const EncodedCartesian3 = (Cesium as unknown as { EncodedCartesian3: { fromCartesian: (position: Cartesian3, result: EncodedPosition) => EncodedPosition } }).EncodedCartesian3;
+import { EncodedCartesian3 } from '../../cesium-internals';
 
 /** World-space fill bounds, computed in small build quanta before Native allocation. */
 export function* fillBoundingSphere(polygons: readonly { positions: Float64Array }[]): Generator<void, BoundingSphere> {

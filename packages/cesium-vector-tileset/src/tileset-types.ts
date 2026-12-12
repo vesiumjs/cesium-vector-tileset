@@ -1,3 +1,21 @@
+import type { PickableLayerType } from './tileset-options';
+
+/**
+ * Feature metadata Cesium returns as a picked object's `id` (`scene.pick`,
+ * `scene.drillPick`) when picking is enabled for the layer's type.
+ */
+export interface TilesetPickObject {
+  type: PickableLayerType;
+  layerId: string;
+  source: string;
+  sourceLayer?: string;
+  featureId?: number | string;
+  properties: Record<string, unknown>;
+}
+
+/** Picked raster tile; raster layers carry no feature properties. */
+export type RasterPickObject = TilesetPickObject & { type: 'raster' };
+
 /** Unpremultiplied RGBA pixels for a named style image. */
 export interface TilesetImage {
   width: number;

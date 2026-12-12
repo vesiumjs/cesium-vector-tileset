@@ -3,7 +3,6 @@ import type { GeoJSONSourceSpecification, PromoteIdSpecification } from '@maplib
 import type { Style } from '../style/style';
 import type { Tile } from '../tile/tile';
 import type { SourceEventType } from '../util/events';
-import type { WorkerDispatcher } from '../worker/dispatcher';
 import type { GeoJSONWorkerSourceLoadDataResult } from '../worker/messages';
 import type { WorkerChannel } from '../worker/worker-channel';
 import type { GeoJSONWorkerOptions, LoadGeoJSONParameters } from './geojson-worker-source';
@@ -72,7 +71,7 @@ export class GeoJSONSource extends Evented<SourceEventType> implements Source {
 
   _options: GeoJSONSourceInternalOptions;
   workerOptions: PreparedGeoJSONWorkerOptions;
-  style?: Style;
+  readonly style: Style;
   channelPromise: Promise<WorkerChannel>;
   _isUpdatingWorker: boolean;
   _updatePromise: Promise<void> = Promise.resolve();
@@ -86,10 +85,11 @@ export class GeoJSONSource extends Evented<SourceEventType> implements Source {
   /**
    * @internal
    */
-  constructor(id: string, options: GeoJSONSourceOptions, dispatcher: WorkerDispatcher, eventedParent: Evented) {
+  constructor(id: string, options: GeoJSONSourceOptions, style: Style, eventedParent: Evented) {
     super();
 
     this.id = id;
+    this.style = style;
 
     // `type` is a property rather than a constant to make it easy for 3rd
     // parties to use GeoJSONSource to build their own source types.
@@ -103,7 +103,7 @@ export class GeoJSONSource extends Evented<SourceEventType> implements Source {
     this._isUpdatingWorker = false;
     this._pendingWorkerUpdate = { data: options.data };
 
-    this.channelPromise = dispatcher.getChannel();
+    this.channelPromise = style.dispatcher.getChannel();
     this.setEventedParent(eventedParent);
 
     this._data = typeof options.data === 'string'
@@ -257,7 +257,7 @@ export class GeoJSONSource extends Evented<SourceEventType> implements Source {
 
     // Data comes from a remote url
     if (typeof data === 'string') {
-      const request = await transformRequest(new URL(data, document.baseURI).href, ResourceType.Source, this.style?.transformRequest);
+      const request = await transformRequest(new URL(data, document.baseURI).href, ResourceType.Source, this.style.transformRequest);
       if (this._collectResourceTiming) {
         request.collectResourceTiming = true;
       }
@@ -382,8 +382,6 @@ export class GeoJSONSource extends Evented<SourceEventType> implements Source {
     while (!this._removed && !tile.aborted && !request.controller.signal.aborted) {
       const version = request.version;
       const style = this.style;
-      if (!style)
-        throw new Error('GeoJSON tile data cannot be loaded before the source is attached to a Style.');
       const parseState = style.getSourceParseState(this.id);
       const superseded = () => version !== request.version || parseState !== style.getSourceParseState(this.id);
       try {
@@ -407,7 +405,7 @@ export class GeoJSONSource extends Evented<SourceEventType> implements Source {
           zoom: tile.tileID.overscaledZ,
           maxZoom: this.maxzoom,
           source: this.id,
-          pixelRatio: this.style?.pixelRatio ?? 1,
+          pixelRatio: this.style.pixelRatio,
           promoteId: this.promoteId,
         };
 

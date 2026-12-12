@@ -17,7 +17,6 @@ const properties = [
   'circle-translate',
   'circle-translate-anchor',
 ] as const;
-type PaintNode = CircleStyleLayer['_transitioningPaint']['_values'][typeof properties[number]];
 
 /** Capture actual worker paint and the old expression tree before style mutation. */
 export function freezeCircleCameraPaint(bucket: CircleBucket, layerId: string) {
@@ -26,15 +25,12 @@ export function freezeCircleCameraPaint(bucket: CircleBucket, layerId: string) {
   let camera = false;
   let featureCamera = false;
   for (const property of properties) {
-    let current: PaintNode | undefined = transitioning._values[property];
-    while (current) {
-      const kind = current.value.expression.kind;
-      if (kind === 'camera') {
+    for (const value of transitioning.valueChain(property)) {
+      if (value.expression.kind === 'camera') {
         camera = true;
         if (property === 'circle-color' || property === 'circle-opacity' || property === 'circle-stroke-color' || property === 'circle-stroke-opacity')
           featureCamera = true;
       }
-      current = current.prior;
     }
   }
   const original = bucket.programConfigurations.get(layerId);

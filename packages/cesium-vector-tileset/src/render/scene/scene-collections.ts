@@ -1,17 +1,17 @@
 import type { PrimitiveCollection } from 'cesium';
-import type { PatternTileUpdate } from '../pattern/pattern-renderer';
 import type { RasterTileUpdate } from '../raster/raster-renderer';
 import type { VectorCollection } from '../vector/vector-tile-renderer';
 import type { Budget } from './frame-budget';
+import type { PrimitiveTileUpdate } from './primitive-tile-update';
 import type { RenderFrameState } from './render-frame';
 import type { TileGeneration } from './tile-generation';
-import type { TilePublishResult } from './tile-publish-queue';
+import type { SymbolPublication, TilePublishResult, VectorPublication } from './tile-publish-queue';
 import { BufferPolygonCollection, PrimitiveCollection as CesiumPrimitiveCollection, Primitive } from 'cesium';
+import { collectionUpdate } from '../../cesium-internals';
 import { GeometryPrimitive, hasRunnableGeometryUpdate, updateGeometryWithBudget } from '../geometry/geometry-primitive';
-import { destroyPatternResources } from '../pattern/pattern-renderer';
-import { destroyRasterResources } from '../raster/raster-renderer';
 import { isClampHeightReference } from '../vector/vector-tile-renderer';
 import { allDrawLayersHidden, drawBatchForOwner, drawLayersForOwner } from './draw-batch';
+import { destroyPrimitiveResources } from './primitive-tile-update';
 import { captureUploadedPrimitiveBytes, primitiveResourceOwner } from './resource-memory';
 
 export type SceneCollection = VectorCollection | PrimitiveCollection | Primitive;
@@ -44,10 +44,6 @@ interface SceneReplacement {
   retained: RetainedSurface[];
   generation?: TileGeneration;
 }
-
-const updateCollection = (CesiumPrimitiveCollection.prototype as unknown as {
-  update: (state: RenderFrameState) => void;
-}).update;
 
 function isSurface(collection: SceneCollection): boolean {
   return collection instanceof BufferPolygonCollection
@@ -181,6 +177,16 @@ function captureUploadedBytes(collection: SceneCollection): void {
   }
 }
 
+export interface SceneCollectionsOptions {
+  requestRender: () => void;
+  isSymbolPlaced: (tileId: string) => boolean;
+  /** Returns the vector renderer's draped collection to its pool. */
+  releaseDrapedCollection: (collection: VectorCollection) => void;
+  /** Prepares first paint within the budget; false keeps the collection queued. */
+  preparePaint: (collection: SceneCollection, budget?: Budget) => boolean;
+  releaseVectorCollection: (collection: VectorCollection) => void;
+}
+
 /**
  * Owns the handoff between renderer resources and Cesium's scene collection.
  * Renderers retain committed tiles; this owner attaches their collections,
@@ -225,24 +231,16 @@ export class SceneCollections {
 
   private readonly _pendingRelease: Array<() => void> = [];
 
-  private _pendingRaster: RasterTileUpdate = { removed: [], added: [], removedMaterials: [] };
+  /** Raster and pattern resources detached this frame, destroyed after it. */
+  private _pendingPrimitiveRelease: Pick<PrimitiveTileUpdate, 'removed' | 'removedMaterials'> = { removed: [], removedMaterials: [] };
 
-  private _pendingPattern: PatternTileUpdate = { removed: [], added: [], removedMaterials: [] };
-
-  constructor(
-    root: PrimitiveCollection,
-    requestRender: () => void,
-    isSymbolPlaced: (tileId: string) => boolean,
-    releaseDrapedCollection: (collection: VectorCollection) => void = () => {},
-    preparePaint: (collection: SceneCollection, budget?: Budget) => boolean = () => true,
-    releaseVectorCollection: (collection: VectorCollection) => void = () => {},
-  ) {
+  constructor(root: PrimitiveCollection, options: SceneCollectionsOptions) {
     this._root = root;
-    this._requestRender = requestRender;
-    this._releaseDrapedCollection = releaseDrapedCollection;
-    this._isSymbolPlaced = isSymbolPlaced;
-    this._preparePaint = preparePaint;
-    this._releaseVectorCollection = releaseVectorCollection;
+    this._requestRender = options.requestRender;
+    this._releaseDrapedCollection = options.releaseDrapedCollection;
+    this._isSymbolPlaced = options.isSymbolPlaced;
+    this._preparePaint = options.preparePaint;
+    this._releaseVectorCollection = options.releaseVectorCollection;
   }
 
   add(collection: SceneCollection): void {
@@ -297,12 +295,14 @@ export class SceneCollections {
    * @internal
    */
   private _syncDrapedCollection(collection: BufferPolygonCollection): void {
-    if (!this._vectorVisibility.has(collection)) {
-      this._vectorVisibility.set(collection, true);
+    let tileVisible = this._vectorVisibility.get(collection);
+    if (tileVisible === undefined) {
+      tileVisible = true;
+      this._vectorVisibility.set(collection, tileVisible);
     }
     const layers = drawLayersForOwner(collection);
     const styleVisible = layers.size === 0 || [...layers].some(id => this._layerVisibility.get(id) !== false);
-    collection.show = (this._vectorVisibility.get(collection) ?? true)
+    collection.show = tileVisible
       && styleVisible && !this._replacementForCollection.has(collection)
       && !this._pendingDestroy.has(collection);
   }
@@ -360,27 +360,25 @@ export class SceneCollections {
       }
       this._removeFirstUpdate(previous);
     }
-    this._applyPrimitivePublication(update);
-    this._pendingRaster.removed.push(...update.removed);
-    this._pendingRaster.removedMaterials.push(...update.removedMaterials);
+    this.applyPrimitiveUpdate(update);
   }
 
-  applyPatternUpdate(update: PatternTileUpdate): void {
+  /** Attaches a pattern or raster publication and defers destroying what it detached. */
+  applyPrimitiveUpdate(update: PrimitiveTileUpdate): void {
     this._applyPrimitivePublication(update);
-    this._pendingPattern.removed.push(...update.removed);
-    this._pendingPattern.removedMaterials.push(...update.removedMaterials);
+    this._pendingPrimitiveRelease.removed.push(...update.removed);
+    this._pendingPrimitiveRelease.removedMaterials.push(...update.removedMaterials);
   }
 
   applyPublication(result: TilePublishResult): void {
-    if (result.previousVector.length > 0 || result.retiredVector.length > 0 || result.addedVector.length > 0 || result.retainedSurfaces) {
-      this._applyVectorPublication(result);
-    }
-    this.applyRasterUpdate(result.raster);
+    if (result.vector)
+      this._applyVectorPublication(result, result.vector);
+    if (result.raster)
+      this.applyRasterUpdate(result.raster);
     if (result.pattern)
-      this.applyPatternUpdate(result.pattern);
-    if (result.removedSymbols.length > 0 || result.addedSymbols.length > 0 || result.retainedSymbols) {
-      this._applySymbolPublication(result);
-    }
+      this.applyPrimitiveUpdate(result.pattern);
+    if (result.symbol)
+      this._applySymbolPublication(result.tileId, result.symbol);
     if (result.stage === 'complete') {
       for (const replacement of this._replacements) {
         if (replacement.kind === 'vector' && replacement.tileId === result.tileId) {
@@ -410,7 +408,7 @@ export class SceneCollections {
   /**
    * @internal
    */
-  private _applyPrimitivePublication(update: PatternTileUpdate | RasterTileUpdate): void {
+  private _applyPrimitivePublication(update: PrimitiveTileUpdate): void {
     for (const [primitive, parent] of update.parents ?? []) {
       this._parents.set(primitive, parent);
     }
@@ -423,8 +421,7 @@ export class SceneCollections {
     }
     let replacement = [...this._replacements].find(item => item.kind === 'vector' && item.tileId === update.tileId);
     if (!replacement && update.retained) {
-      this._beginReplacement('vector', update.tileId, new Set(), new Set());
-      replacement = [...this._replacements].find(item => item.kind === 'vector' && item.tileId === update.tileId)!;
+      replacement = this._beginReplacement('vector', update.tileId, new Set(), new Set());
     }
     if (replacement) {
       let retainedVisible = false;
@@ -465,13 +462,13 @@ export class SceneCollections {
   /**
    * @internal
    */
-  private _applySymbolPublication(result: TilePublishResult): void {
-    const firstUpdates = result.firstUpdateSymbols.filter(collection => !readyPrimitives(collection));
+  private _applySymbolPublication(tileId: string, symbol: SymbolPublication): void {
+    const firstUpdates = symbol.added.filter(collection => !readyPrimitives(collection));
     const old = new Set<PrimitiveCollection>();
     const abandoned = new Set<PrimitiveCollection>();
     const release: Array<() => void> = [];
     for (const replacement of [...this._replacements]) {
-      if (replacement.kind !== 'symbol' || replacement.tileId !== result.tileId) {
+      if (replacement.kind !== 'symbol' || replacement.tileId !== tileId) {
         continue;
       }
       this._forgetReplacement(replacement);
@@ -484,25 +481,25 @@ export class SceneCollections {
       }
       release.push(...replacement.release);
     }
-    if (result.retainedSymbols) {
+    if (symbol.retained) {
       let held = false;
-      for (const collection of result.retainedSymbols.collections) {
+      for (const collection of symbol.retained.collections) {
         if (!abandoned.has(collection) && collection.show && this._root.contains(collection)) {
           old.add(collection);
           held = true;
         }
       }
-      (held ? release : this._pendingRelease).push(result.retainedSymbols.release);
+      (held ? release : this._pendingRelease).push(symbol.retained.release);
     }
-    this.queueSymbolRemoval(result.removedSymbols.filter(collection => !old.has(collection)));
-    if (old.size > 0 && result.addedSymbols.length > 0) {
-      this._beginReplacement('symbol', result.tileId, old, new Set(result.addedSymbols), new Set(firstUpdates), release);
+    this.queueSymbolRemoval(symbol.removed.filter(collection => !old.has(collection)));
+    if (old.size > 0 && symbol.added.length > 0) {
+      this._beginReplacement('symbol', tileId, old, new Set(symbol.added), new Set(firstUpdates), release);
     }
     else {
       this.queueSymbolRemoval([...old]);
       this._pendingRelease.push(...release);
     }
-    for (const collection of result.addedSymbols) {
+    for (const collection of symbol.added) {
       if (!this._replacementForCollection.has(collection)) {
         collection.show = true;
       }
@@ -514,22 +511,22 @@ export class SceneCollections {
   /**
    * @internal
    */
-  private _applyVectorPublication(result: TilePublishResult): void {
+  private _applyVectorPublication(result: TilePublishResult, vector: VectorPublication): void {
     // Detail stages append to the committed generation. They must join its
     // pending handoff instead of retiring the surface the renderer still owns.
-    if (result.previousVector.length === 0 && result.retiredVector.length === 0) {
+    if (vector.previous.length === 0 && vector.retired.length === 0) {
       for (const replacement of this._replacements) {
         if (replacement.kind !== 'vector' || replacement.tileId !== result.tileId) {
           continue;
         }
-        for (const collection of result.addedVector) {
+        for (const collection of vector.added) {
           replacement.next.add(collection);
           replacement.waiting.add(collection);
           this._bindReplacement(collection, replacement);
           collection.show = false;
           this.add(collection);
         }
-        this.queueFirstUpdate(result.addedVector);
+        this.queueFirstUpdate(vector.added);
         return;
       }
     }
@@ -552,20 +549,20 @@ export class SceneCollections {
         this.detachForDestruction(collection);
       }
     }
-    for (const surface of result.retainedSurfaces ?? []) {
+    for (const surface of vector.retainedSurfaces ?? []) {
       retained.push(surface);
       for (const [primitive, parent] of surface.parents)
         this._parents.set(primitive, parent);
     }
-    for (const collection of result.previousVector) {
+    for (const collection of vector.previous) {
       if (!abandoned.has(collection) && this._root.contains(collection)) {
         old.add(collection);
       }
     }
-    const replacing = (old.size > 0 || retained.length > 0) && (result.addedVector.length > 0 || result.retainPreviousGeneration);
+    const replacing = (old.size > 0 || retained.length > 0) && (vector.added.length > 0 || result.retainPreviousGeneration);
     for (const collection of [
-      ...result.previousVector,
-      ...result.retiredVector,
+      ...vector.previous,
+      ...vector.retired,
     ]) {
       if (!replacing || !old.has(collection)) {
         collection.show = false;
@@ -573,8 +570,8 @@ export class SceneCollections {
       }
     }
     if (replacing) {
-      this._beginReplacement('vector', result.tileId, old, new Set(result.addedVector), undefined, release, retained);
-      const replacement = [...this._replacements].find(item => item.kind === 'vector' && item.tileId === result.tileId)!;
+      // A tile can hold an older pending handoff; tag the one just begun.
+      const replacement = this._beginReplacement('vector', result.tileId, old, new Set(vector.added), undefined, release, retained);
       replacement.generation = result.generation;
     }
     else {
@@ -588,10 +585,10 @@ export class SceneCollections {
       }
       this._pendingRelease.push(...release);
     }
-    for (const collection of result.addedVector) {
+    for (const collection of vector.added) {
       this.add(collection);
     }
-    this.queueFirstUpdate(result.addedVector);
+    this.queueFirstUpdate(vector.added);
   }
 
   /**
@@ -1272,7 +1269,7 @@ export class SceneCollections {
   updateChildren(frameState: RenderFrameState, pumped: readonly SceneCollection[] = []): void {
     if (this.pendingFirstUpdateCount === 0 && pumped.length === 0) {
       // The root is a CesiumVectorTileset, whose update drives this method.
-      Reflect.apply(updateCollection, this._root, [frameState]);
+      collectionUpdate.call(this._root, frameState);
       return;
     }
     if (!this._root.show) {
@@ -1320,10 +1317,8 @@ export class SceneCollections {
       }
     }
     let changed = this._pendingRelease.length > 0
-      || this._pendingRaster.removed.some(primitive => !primitive.isDestroyed())
-      || this._pendingRaster.removedMaterials.some(material => !material.isDestroyed())
-      || this._pendingPattern.removed.some(primitive => !primitive.isDestroyed())
-      || this._pendingPattern.removedMaterials.some(material => !material.isDestroyed());
+      || this._pendingPrimitiveRelease.removed.some(primitive => !primitive.isDestroyed())
+      || this._pendingPrimitiveRelease.removedMaterials.some(material => !material.isDestroyed());
     for (const collection of this._pendingDestroy) {
       this.detach(collection);
       if (!collection.isDestroyed()) {
@@ -1337,10 +1332,8 @@ export class SceneCollections {
     for (const release of this._pendingRelease.splice(0)) {
       release();
     }
-    destroyRasterResources(this._pendingRaster);
-    this._pendingRaster = { removed: [], added: [], removedMaterials: [] };
-    destroyPatternResources(this._pendingPattern);
-    this._pendingPattern = { removed: [], added: [], removedMaterials: [] };
+    destroyPrimitiveResources(this._pendingPrimitiveRelease);
+    this._pendingPrimitiveRelease = { removed: [], removedMaterials: [] };
     return changed;
   }
 }

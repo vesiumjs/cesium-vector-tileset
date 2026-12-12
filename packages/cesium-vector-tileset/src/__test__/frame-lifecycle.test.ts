@@ -36,6 +36,17 @@ function frame(vectorProvider?: VectorDrapingProvider): RenderFrameState {
   };
 }
 
+type SceneVectorProvider = NonNullable<NonNullable<RenderFrameState['camera']['_scene']>['vectorProvider']>;
+
+/** Records draping calls; the rest of Cesium's VectorProvider stays unused while no draped surface pass runs. */
+function fakeVectorProvider() {
+  const provider = {
+    markForFrame: vi.fn(),
+    remove: vi.fn(),
+  };
+  return provider as typeof provider & SceneVectorProvider;
+}
+
 /** Real Root coverage/paint owners; only the already uploaded GPU boundary is supplied. */
 async function uploadedWaterLifecycle(tileID = new OverscaledTileID(13, 0, 13, 4093, 2724), heightScale = 1) {
   const mode = SceneMode.SCENE3D;
@@ -74,8 +85,10 @@ async function uploadedWaterLifecycle(tileID = new OverscaledTileID(13, 0, 13, 4
   const { z, x, y } = tileID.canonical;
   const rectangle = new WebMercatorTilingScheme().tileXYToRectangle(x, y, z);
   const center = Rectangle.center(rectangle);
+  const view = cameraFrame({ mode, height: 3000 });
+  const { camera } = view;
   const state: RenderFrameState = {
-    ...cameraFrame({ mode, height: 3000 }),
+    ...view,
     frameNumber: 0,
     commandList: [],
     afterRender: [],
@@ -104,11 +117,11 @@ async function uploadedWaterLifecycle(tileID = new OverscaledTileID(13, 0, 13, 4
     },
   });
   const position = (height: number, longitudeOffset = 0) => {
-    state.camera.setView({
+    camera.setView({
       destination: Cartesian3.fromRadians(center.longitude + longitudeOffset, center.latitude, height * heightScale),
       orientation: { pitch: -Math.PI / 2 },
     });
-    state.cullingVolume = state.camera.frustum.computeCullingVolume(state.camera.positionWC, state.camera.directionWC, state.camera.upWC);
+    state.cullingVolume = camera.frustum.computeCullingVolume(camera.positionWC, camera.directionWC, camera.upWC);
   };
   position(3000);
   const styleZoom = zoomForFrame(pyramid, state, new WeakMap())!.styleZoom;
@@ -126,7 +139,7 @@ async function uploadedWaterLifecycle(tileID = new OverscaledTileID(13, 0, 13, 4
       new Point(4096, 4096),
       new Point(0, 4096),
     ],
-  ], 0, tileID, {});
+  ], 0, tileID.canonical, {});
   const data = new Tile(tileID, 512);
   data.state = 'loaded';
   data.uses = 1;
@@ -187,19 +200,12 @@ async function uploadedWaterLifecycle(tileID = new OverscaledTileID(13, 0, 13, 4
     generation: new TileGeneration(data, internals.style.styleRevision, state.mode!, internals.vector.tileBuildLayers(tileId)!.generationId, { vector: 'complete', pattern: true, symbol: true }),
     featureIndex: data.latestFeatureIndex,
     retainPreviousGeneration: false,
-    previousVector: [],
-    retiredVector: [],
-    addedVector: [],
-    raster: { added: [], removed: [], removedMaterials: [] },
-    addedSymbols: [],
-    removedSymbols: [],
-    firstUpdateSymbols: [],
   });
   let previousView: Matrix4 | undefined;
   const tick = (viewports = 1) => {
     scene.preUpdate.raiseEvent(scene);
-    const cameraChanged = !previousView || !Matrix4.equals(previousView, state.camera.viewMatrix);
-    previousView = Matrix4.clone(state.camera.viewMatrix, previousView);
+    const cameraChanged = !previousView || !Matrix4.equals(previousView, camera.viewMatrix);
+    previousView = Matrix4.clone(camera.viewMatrix, previousView);
     const rendered = renderRequested || cameraChanged;
     state.newFrame = rendered;
     if (rendered) {
@@ -739,14 +745,8 @@ describe('primitive frame lifecycle', () => {
       style: { version: 8, sources: {}, layers: [] },
       heightReference: HeightReference.CLAMP_TO_GROUND,
     });
-    const provider = {
-      markForFrame: vi.fn(),
-      remove: vi.fn(),
-    };
-    const replacement = {
-      markForFrame: vi.fn(),
-      remove: vi.fn(),
-    };
+    const provider = fakeVectorProvider();
+    const replacement = fakeVectorProvider();
     const state = frame(provider);
     try {
       tileset.update(state);
@@ -759,7 +759,7 @@ describe('primitive frame lifecycle', () => {
         type: 'fill',
         source: 'land',
         paint: { 'fill-antialias': false },
-      });
+      }, {});
       layer.recalculate(new EvaluationParameters(0), []);
       const bucket = new FillBucket({
         layers: [layer],
@@ -772,7 +772,7 @@ describe('primitive frame lifecycle', () => {
           new Point(4096, 4096),
           new Point(0, 4096),
         ],
-      ], 0, tileID, {});
+      ], 0, tileID.canonical, {});
       buildVectorTile(renderer, {
         tileId: `land/${tileID.key}`,
         buckets: { land: bucket },
@@ -827,7 +827,13 @@ describe('primitive frame lifecycle', () => {
 
   it('restores draped style visibility through coverage and successor readiness gates', () => {
     const root = new PrimitiveCollection({ destroyPrimitives: false });
-    const scene = new SceneCollections(root, vi.fn(), () => true);
+    const scene = new SceneCollections(root, {
+      requestRender: vi.fn(),
+      isSymbolPlaced: () => true,
+      releaseDrapedCollection: () => {},
+      preparePaint: () => true,
+      releaseVectorCollection: () => {},
+    });
     const old = new BufferPolygonCollection({ heightReference: HeightReference.CLAMP_TO_GROUND });
     const next = new BufferPolygonCollection({ heightReference: HeightReference.CLAMP_TO_GROUND });
     registerDrawLayers(old, ['land']);

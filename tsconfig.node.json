@@ -2,7 +2,7 @@
   "compilerOptions": {
     "tsBuildInfoFile": "./node_modules/.tmp/tsconfig.node.tsbuildinfo",
     "target": "ES2023",
-    "lib": ["ES2023"],
+    "lib": ["ES2023", "DOM"],
     "moduleDetection": "force",
     "module": "ESNext",
 
@@ -26,7 +26,7 @@
     "vite.config.ts",
     "tsdown.config.ts",
     "eslint.config.js",
-    "packages/cesium-vector-tileset/build/write-third-party-notices.ts",
+    "packages/cesium-vector-tileset/build/**/*.ts",
     "scripts/**/*.ts"
   ]
 }

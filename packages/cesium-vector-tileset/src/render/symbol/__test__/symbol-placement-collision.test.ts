@@ -5,17 +5,25 @@ import type { SymbolPrimitiveGeometry } from '../symbol-geometry';
 import type { PlacementView } from '../symbol-placement';
 import { BoundingSphere, Cartesian2, Cartesian3, Cartographic, Color, Ellipsoid, EllipsoidalOccluder, GeometryPipeline, Intersect, Matrix4, Primitive, SceneMode, WebMercatorProjection } from 'cesium';
 import { describe, expect, it, vi } from 'vitest';
+// eslint-disable-next-line antfu/no-import-node-modules-by-path -- Real pinned MapLibre camera state and projection oracle.
+import { createCameraContext } from '../../../../../../node_modules/maplibre-gl/src/camera/camera_context';
+// eslint-disable-next-line antfu/no-import-node-modules-by-path -- Real pinned MapLibre camera state and projection oracle.
+import { getCameraMath } from '../../../../../../node_modules/maplibre-gl/src/camera/camera_math_factory';
+// eslint-disable-next-line antfu/no-import-node-modules-by-path -- Real pinned MapLibre camera state and projection oracle.
+import { resize, setBearing, setCenter, setFov, setPitch, setZoom } from '../../../../../../node_modules/maplibre-gl/src/camera/camera_updates';
+// eslint-disable-next-line antfu/no-import-node-modules-by-path -- Real pinned MapLibre camera state and projection oracle.
+import { projectCamera } from '../../../../../../node_modules/maplibre-gl/src/camera/project_camera';
 // eslint-disable-next-line antfu/no-import-node-modules-by-path -- Official variable-anchor foreground selection oracle.
 import { SymbolBucket as MapSymbolBucket } from '../../../../../../node_modules/maplibre-gl/src/data/bucket/symbol_bucket';
 // eslint-disable-next-line antfu/no-import-node-modules-by-path -- Real pinned MapLibre public coordinate contract.
 import { LngLat } from '../../../../../../node_modules/maplibre-gl/src/geo/lng_lat';
 // eslint-disable-next-line antfu/no-import-node-modules-by-path -- Independent official GLOBE surface projection.
 import { projectTileCoordinatesToSphere } from '../../../../../../node_modules/maplibre-gl/src/geo/projection/globe_utils';
-// eslint-disable-next-line antfu/no-import-node-modules-by-path -- Real pinned MapLibre projection oracle.
-import { createMercatorTransform } from '../../../../../../node_modules/maplibre-gl/src/geo/projection/mercator_transform';
+// eslint-disable-next-line antfu/no-import-node-modules-by-path -- Real pinned MapLibre camera state and projection oracle.
+import { createCameraViewState } from '../../../../../../node_modules/maplibre-gl/src/store/camera_view_state';
+
 // eslint-disable-next-line antfu/no-import-node-modules-by-path -- Independent pinned MapLibre oracle; this source API is not exported.
 import { CollisionIndex as MapCollisionIndex } from '../../../../../../node_modules/maplibre-gl/src/symbol/collision_index';
-
 // eslint-disable-next-line antfu/no-import-node-modules-by-path -- Official symbol identity assignment.
 import { CrossTileSymbolIndex as MapCrossTileSymbolIndex } from '../../../../../../node_modules/maplibre-gl/src/symbol/cross_tile_symbol_index';
 // eslint-disable-next-line antfu/no-import-node-modules-by-path -- Official placement owns candidate trials and justification selection.
@@ -242,11 +250,13 @@ describe('symbol collision', () => {
       [longitude, latitude],
     ], tileID, pitchAlignment);
     expect(icon.instances).toHaveLength(1);
-    const map = createMercatorTransform({ maxZoom: 25, maxPitch: 85, renderWorldCopies: true });
-    map.resize(640, 720);
-    map.setFov(45);
-    map.setZoom(zoom);
-    map.setCenter(new LngLat(longitude, latitude));
+    const context = createCameraContext();
+    let state = createCameraViewState({ maxZoom: 25, maxPitch: 85, renderWorldCopies: true });
+    state = resize(state, context, 640, 720);
+    state = setFov(state, 45);
+    state = setZoom(state, context, zoom);
+    state = setCenter(state, context, new LngLat(longitude, latitude));
+    const map = projectCamera(state, context);
     const frame = {
       ...cameraFrame({
         mode: SceneMode.COLUMBUS_VIEW,
@@ -278,7 +288,7 @@ describe('symbol collision', () => {
     const oracle = new MapCollisionIndex(map);
     const expected = oracle.placeCollisionBox(workerBox, 'never', 512 / 8192, mapID, mapID.toUnwrapped(), pitchAlignment === 'map', pitchAlignment === 'map', offset);
     expect(expected.placeable).toBe(true);
-    const mapPoint = map.projectTileCoordinates(instance.anchorX + offset[0], instance.anchorY + offset[1], mapID.toUnwrapped());
+    const mapPoint = getCameraMath(map).projectTileCoordinates(map, instance.anchorX + offset[0], instance.anchorY + offset[1], mapID.toUnwrapped());
     const screen = { x: (mapPoint.point.x * 0.5 + 0.5) * 640, y: (-mapPoint.point.y * 0.5 + 0.5) * 720 };
     if (longitude) {
       expect(screen.x).toBeGreaterThan(390);
@@ -1230,16 +1240,18 @@ async function variableLabels(variable: boolean, multiline = false, count = 2, o
   expect(result.glyphAtlasImage.data.some((value: number) => value > 0)).toBe(true);
   const extracted = symbolBucketGeometry(bucket, tileID, tileID.key, result.collisionBoxArray, layer.id);
   const text = extracted.text!;
-  const map = createMercatorTransform({ maxZoom: 25, maxPitch: 85, renderWorldCopies: true });
-  map.resize(640, 720);
-  map.setFov(45);
-  map.setZoom(zoom);
+  const context = createCameraContext();
+  let state = createCameraViewState({ maxZoom: 25, maxPitch: 85, renderWorldCopies: true });
+  state = resize(state, context, 640, 720);
+  state = setFov(state, 45);
+  state = setZoom(state, context, zoom);
   const focus = bucket.symbolInstances.get(0);
   const focusX = (tileID.canonical.x + focus.anchorX / 8192) / 2 ** sourceZoom;
   const focusY = (tileID.canonical.y + focus.anchorY / 8192) / 2 ** sourceZoom;
-  map.setCenter(new LngLat((focusX - 0.5) * 360 - (options.focusOffset ?? 0) * 360 / (512 * 2 ** zoom), Math.atan(Math.sinh(Math.PI * (1 - 2 * focusY))) * 180 / Math.PI));
-  map.setBearing(options.bearing ?? 0);
-  map.setPitch(options.pitch ?? 0);
+  state = setCenter(state, context, new LngLat((focusX - 0.5) * 360 - (options.focusOffset ?? 0) * 360 / (512 * 2 ** zoom), Math.atan(Math.sinh(Math.PI * (1 - 2 * focusY))) * 180 / Math.PI));
+  state = setBearing(state, options.bearing ?? 0);
+  state = setPitch(state, options.pitch ?? 0);
+  const map = projectCamera(state, context);
   const frame = {
     ...cameraFrame({
       mode: SceneMode.COLUMBUS_VIEW,
@@ -1278,7 +1290,7 @@ async function variableLabels(variable: boolean, multiline = false, count = 2, o
   const view = symbolFrame(snapshot, actualZoom);
   const anchor = bucket.symbolInstances.get(0);
   const nativePoint = projectToScreen(view.viewProjection, 640, 720, text.positions[0], text.positions[1], text.positions[2], view.projectPosition)!;
-  const mapPoint = map.projectTileCoordinates(anchor.anchorX, anchor.anchorY, new MapTileID(sourceZoom, 0, sourceZoom, sourceX, sourceY).toUnwrapped());
+  const mapPoint = getCameraMath(map).projectTileCoordinates(map, anchor.anchorX, anchor.anchorY, new MapTileID(sourceZoom, 0, sourceZoom, sourceX, sourceY).toUnwrapped());
   const mapScreen = { x: (mapPoint.point.x / 2 + 0.5) * 640, y: (0.5 - mapPoint.point.y / 2) * 720 };
   expect(nativePoint.sx).toBeCloseTo(mapScreen.x, 5);
   expect(nativePoint.sy).toBeCloseTo(mapScreen.y, 5);
@@ -1665,7 +1677,7 @@ it('uses original-anchor perspective for the map-pitched render shift at a diffe
   });
   const instance = bucket.symbolInstances.get(0);
   const mapID = new MapTileID(13, 0, 13, tileID.canonical.x, tileID.canonical.y);
-  const original = map.projectTileCoordinates(instance.anchorX, instance.anchorY, mapID.toUnwrapped());
+  const original = getCameraMath(map).projectTileCoordinates(map, instance.anchorX, instance.anchorY, mapID.toUnwrapped());
   const expectedRatio = 0.5 + 0.5 * map.cameraToCenterDistance / original.signedDistanceFromCamera;
   expect(Math.abs(expectedRatio - 1)).toBeGreaterThan(0.01);
   expect(Object.values(placement.placements).filter(value => value.text)).toHaveLength(1);

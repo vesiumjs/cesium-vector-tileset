@@ -40,6 +40,8 @@ export interface UniformLineExtent {
 export function registerDrawBatch(owner: object, batch: DrawBatch): void {
   (owner as Record<symbol, DrawBatch>)[batchKey] = batch;
   layerOwners.set(owner, new Set([batch.layerId]));
+  // Every drawable primitive registers here before Cesium consumes its
+  // geometry instances, which is the last point their input size is readable.
   rememberPrimitiveBytes(owner);
 }
 

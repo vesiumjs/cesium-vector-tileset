@@ -61,14 +61,17 @@ export interface VectorPaintPreparation {
 
 export interface VectorPaintFrame {
   zoom: number;
-  bearing?: number;
+  /** Undefined until the first camera update supplies a bearing. */
+  bearing: number | undefined;
   /** Identifies one StyleEvaluation.evaluate shared by update and upload preparation. */
-  evaluationId?: number;
-  force?: boolean;
-  styleRevision?: number;
-  transitionLayerIds?: ReadonlySet<string>;
-  pixelRatio?: number;
-  lightRevision?: number;
+  evaluationId: number;
+  force: boolean;
+  styleRevision: number;
+  /** Layers with running transitions; undefined forces every layer. */
+  transitionLayerIds: ReadonlySet<string> | undefined;
+  pixelRatio: number;
+  lightRevision: number;
+  /** Absent for synchronous refreshes that must finish in one call. */
   budget?: Budget;
 }
 
@@ -159,7 +162,6 @@ export function createVectorPaintState(seed: VectorPaintSeed): VectorPaintState 
 interface VectorPaintOptions {
   picking: FeaturePicking;
   records: () => Iterable<[string, VectorTileRecord]>;
-  pixelRatio: () => number;
   lighting: () => ExtrusionLighting | undefined;
   dashMaterial?: DashMaterial;
   replace: (
@@ -301,7 +303,7 @@ export class VectorPaintUpdater {
           continue;
         const bucket = record.buckets[collection.layerId];
         if (bucket instanceof CircleBucket) {
-          collection.updatePolicy(bucket, frame.pixelRatio ?? this._options.pixelRatio());
+          collection.updatePolicy(bucket, frame.pixelRatio);
           collection.updateCamera(frame.zoom, frame.bearing);
         }
       }
@@ -322,10 +324,10 @@ export class VectorPaintUpdater {
   update(frame: VectorPaintFrame): VectorCollectionReplacement[] {
     const {
       zoom,
-      force = false,
-      styleRevision = 0,
-      pixelRatio = this._options.pixelRatio(),
-      lightRevision = 0,
+      force,
+      styleRevision,
+      pixelRatio,
+      lightRevision,
       budget,
     } = frame;
     this.needsContinuation = false;
@@ -389,11 +391,11 @@ export class VectorPaintUpdater {
   private _updateRecord(tileId: string, record: VectorTileRecord, frame: VectorPaintFrame, replacements: VectorCollectionReplacement[], budget?: Budget): boolean {
     const {
       zoom,
-      force = false,
-      styleRevision = 0,
+      force,
+      styleRevision,
       transitionLayerIds,
-      pixelRatio = this._options.pixelRatio(),
-      lightRevision = 0,
+      pixelRatio,
+      lightRevision,
     } = frame;
     if (record.paint.frozen) {
       return true;
@@ -418,7 +420,7 @@ export class VectorPaintUpdater {
     // (setLight, light transitions).
     const lightChanged = record.paint.lastLightRevision !== lightRevision;
     const inputsChanged = styleChanged || zoomChanged || paintChanged || pixelRatioChanged || lightChanged;
-    const alreadyEvaluated = frame.evaluationId !== undefined && record.paint.lastEvaluationId === frame.evaluationId;
+    const alreadyEvaluated = record.paint.lastEvaluationId === frame.evaluationId;
     const forceRecord = force
       && !(alreadyEvaluated && !inputsChanged)
       && (!transitionLayerIds || record.layerIds.some(layerId => transitionLayerIds.has(layerId)));
@@ -503,7 +505,7 @@ export class VectorPaintUpdater {
         if (!record.paint.lineBuild || !canResumeLineBuild(record.paint.lineBuild)) {
           if (record.paint.lineBuild)
             discardLineBuild(record.paint.lineBuild);
-          record.paint.lineBuild = beginLineBuild(record.linePrimitives, record.buckets, tileId, record.tileID, record.generationId, zoom, record.mode !== SceneMode.SCENE3D, dash, this._options.picking, record.featureIndex);
+          record.paint.lineBuild = beginLineBuild(record.linePrimitives, record.buckets, tileId, record.tileID, zoom, record.mode !== SceneMode.SCENE3D, dash, this._options.picking, record.featureIndex);
         }
         const build = record.paint.lineBuild;
         build.zoom = zoom;
@@ -673,7 +675,7 @@ export class VectorPaintUpdater {
       }
     }
     if (rebuild) {
-      const replacement = buildExtrusionCollection(record.buckets, record.tileID, tileId, record.generationId, zoom, lighting, this._options.picking, record.featureIndex)
+      const replacement = buildExtrusionCollection(record.buckets, record.tileID, tileId, zoom, lighting, this._options.picking, record.featureIndex)
         ?? new PrimitiveCollection();
       this._options.replace(tileId, 'extrusions', extrusions, replacement, replacements);
     }
@@ -710,9 +712,9 @@ function samePackedColor(a: Color | undefined, b: Color): boolean {
  * vertex, binders), so the zoom walk must be kept alive for their layers too.
  */
 function layerHasZoomDependentConstantPaint(layer: StyleLayer): boolean {
-  const values = layer._transitionablePaint._values;
-  for (const property in values) {
-    if (values[property].value.expression.kind === 'camera')
+  // `_values` inherits every property's default from its prototype.
+  for (const property in layer._transitionablePaint._values) {
+    if (layer.paintExpressionKind(property) === 'camera')
       return true;
   }
   return false;
@@ -779,7 +781,7 @@ function updateStandardRenderEntries(record: VectorTileRecord, zoom: number): vo
     return;
   }
   for (const entry of standard.polygons) {
-    const { layerId, featureIndex } = entry.id;
+    const { layerId, featureIndex } = entry;
     const bucket = record.buckets[layerId];
     if (!(bucket instanceof FillBucket)) {
       continue;
@@ -790,7 +792,7 @@ function updateStandardRenderEntries(record: VectorTileRecord, zoom: number): vo
     if (entry.rgba !== rgba || entry.show !== show) {
       const attributes = entry.primitive.getGeometryInstanceAttributes(entry.id);
       if (!attributes) {
-        throw new Error(`Missing Cesium geometry instance ${entry.id.layerId}/${entry.id.featureIndex} in ${entry.id.tileId}`);
+        throw new Error(`Missing Cesium geometry instance ${layerId}/${featureIndex}`);
       }
       if (entry.rgba !== rgba) {
         attributes.color = ColorGeometryInstanceAttribute.toValue(style.color, colorValue);

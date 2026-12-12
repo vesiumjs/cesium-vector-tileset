@@ -1,6 +1,6 @@
 import * as fs from 'node:fs';
 import process from 'node:process';
-import * as regenerate from 'regenerate';
+import regenerate from 'regenerate';
 
 /**
  * The heuristics in the functions below are based on this version of the
@@ -12,8 +12,8 @@ import * as regenerate from 'regenerate';
  */
 const unicodeVersion = '17.0.0';
 
-async function createSet(blocks: string[], scripts: string[]): Promise<regenerate.regenerate> {
-  const set = regenerate.default();
+async function createSet(blocks: string[], scripts: string[]): Promise<regenerate> {
+  const set = regenerate();
 
   // @unicode/unicode-* v2 ships ESM only (`code-points.mjs`); v1 used
   // `code-points.js`. Import the ESM file so the generator keeps working
@@ -324,8 +324,9 @@ const downloadedRows = new Map<string, Promise<string[][]>>();
  * for the rest of the run.
  */
 function unicodeDataRows(file: string): Promise<string[][]> {
-  if (!downloadedRows.has(file)) {
-    downloadedRows.set(file, (async () => {
+  let rows = downloadedRows.get(file);
+  if (!rows) {
+    rows = (async () => {
       const url = `https://www.unicode.org/Public/${unicodeVersion}/ucd/${file}`;
       const response = await fetch(url);
       if (!response.ok) {
@@ -336,9 +337,10 @@ function unicodeDataRows(file: string): Promise<string[][]> {
         .map(line => line.split('#')[0])
         .filter(line => line.trim())
         .map(line => line.split(';').map(field => field.trim()));
-    })());
+    })();
+    downloadedRows.set(file, rows);
   }
-  return downloadedRows.get(file);
+  return rows;
 }
 
 /**
@@ -513,7 +515,7 @@ async function encodedLigatures(): Promise<string> {
     .sort(([a], [b]) => a.localeCompare(b))
     .map(([pair, { isolated, final }]) => {
       const escaped = [...pair]
-        .map(character => `\\u${character.codePointAt(0).toString(16).padStart(4, '0')}`)
+        .map(character => `\\u${character.codePointAt(0)!.toString(16).padStart(4, '0')}`)
         .join('');
       return `    '${escaped}': [${isolated}, ${final}],`;
     })

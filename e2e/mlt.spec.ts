@@ -1,3 +1,4 @@
+import type { TilesetPickObject } from '../packages/cesium-vector-tileset/index';
 import assert from 'node:assert/strict';
 import { Buffer } from 'node:buffer';
 import { expect } from 'playwright/test';
@@ -124,29 +125,38 @@ test('published MLT UINT64 ID survives decoding, picking and feature-state paint
     viewer.scene.requestRender();
   }), point);
   await expect.poll(async () => (await pixel()).slice(0, 3)).toEqual([0, 0, 255]);
+  // The public pick id is resolved from the retained feature index at build
+  // time, so the UINT64 featureId proves decoding and indexing survived.
   const picked = await page.evaluate((point) => {
-    const validation = window.renderValidation;
-    const picked = validation.viewer.scene.pick(point);
+    const picked = window.renderValidation.viewer.scene.pick(point);
     if (!picked)
       return;
-    const object = picked.id ?? picked;
-    const index = validation.tileset._renderer.residency.featureIndex(object.tileId, object.generationId);
-    if (!index)
-      throw new Error('The picked MLT generation must retain its feature index');
-    const pickedFeature = index.features?.getFeature('layer1', object.featureIndex);
-    if (!pickedFeature)
-      throw new Error('The picked MLT feature must remain decoded');
+    const object = (picked.id ?? picked) as TilesetPickObject;
     return {
       feature: { layerId: object.layerId, properties: object.properties },
-      hasRawData: 'rawTileData' in index,
       id: object.featureId,
     };
   }, point);
   assert.deepEqual(picked, {
     feature: { layerId: 'points', properties: {} },
-    hasRawData: false,
     id: '9007199254740993',
   });
+  // Published generations keep decoded features but release the raw tile bytes.
+  const indexes = await page.evaluate(() => {
+    const renderer = window.renderValidation.tileset._renderer;
+    const pyramid = renderer.style.tilePyramids.points;
+    return pyramid.getRenderableIds().map((key) => {
+      const tileId = `points/${key}`;
+      const generationId = renderer.vector.tileBuildLayers(tileId)?.generationId;
+      const index = generationId === undefined
+        ? undefined
+        : renderer.residency.featureIndex(tileId, generationId);
+      return { tileId, retained: !!index, hasRawData: !!index && 'rawTileData' in index };
+    });
+  });
+  assert.ok(indexes.length > 0);
+  for (const index of indexes)
+    assert.deepEqual(index, { tileId: index.tileId, retained: true, hasRawData: false });
 
   const requestsBeforeState = tileRequests.length;
   await page.evaluate(() => {

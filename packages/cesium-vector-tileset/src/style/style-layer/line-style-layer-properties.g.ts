@@ -46,6 +46,7 @@ function getLayout(): Properties<LineLayoutProps> {
 export interface LinePaintProps {
   'line-opacity': DataDrivenProperty<number>;
   'line-layer-opacity': DataConstantProperty<number>;
+  'line-layer-blend': DataConstantProperty<'normal' | 'multiply' | 'color' | 'luminosity' | 'plus-lighter' | 'screen' | 'overlay' | 'difference' | 'exclusion' | 'soft-light' | 'hard-light' | 'darken' | 'lighten' | 'color-dodge' | 'color-burn' | 'hue' | 'saturation'>;
   'line-color': DataDrivenProperty<Color>;
   'line-translate': DataConstantProperty<[number, number]>;
   'line-translate-anchor': DataConstantProperty<'map' | 'viewport'>;
@@ -60,6 +61,7 @@ export interface LinePaintProps {
 export interface LinePaintPropsPossiblyEvaluated {
   'line-opacity': PossiblyEvaluatedPropertyValue<number>;
   'line-layer-opacity': number;
+  'line-layer-blend': 'normal' | 'multiply' | 'color' | 'luminosity' | 'plus-lighter' | 'screen' | 'overlay' | 'difference' | 'exclusion' | 'soft-light' | 'hard-light' | 'darken' | 'lighten' | 'color-dodge' | 'color-burn' | 'hue' | 'saturation';
   'line-color': PossiblyEvaluatedPropertyValue<Color>;
   'line-translate': [number, number];
   'line-translate-anchor': 'map' | 'viewport';
@@ -76,6 +78,7 @@ function getPaint(): Properties<LinePaintProps> {
   return paint = paint || new Properties({
     'line-opacity': new DataDrivenProperty(styleSpec.paint_line['line-opacity'] as any as StylePropertySpecification, 'line-opacity'),
     'line-layer-opacity': new DataConstantProperty(styleSpec.paint_line['line-layer-opacity'] as any as StylePropertySpecification, 'line-layer-opacity'),
+    'line-layer-blend': new DataConstantProperty(styleSpec.paint_line['line-layer-blend'] as any as StylePropertySpecification, 'line-layer-blend'),
     'line-color': new DataDrivenProperty(styleSpec.paint_line['line-color'] as any as StylePropertySpecification, 'line-color'),
     'line-translate': new DataConstantProperty(styleSpec.paint_line['line-translate'] as any as StylePropertySpecification, 'line-translate'),
     'line-translate-anchor': new DataConstantProperty(styleSpec.paint_line['line-translate-anchor'] as any as StylePropertySpecification, 'line-translate-anchor'),

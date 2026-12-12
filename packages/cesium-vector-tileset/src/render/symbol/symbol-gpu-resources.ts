@@ -1,7 +1,7 @@
 import type { Camera, MapProjection, Material, SceneMode } from 'cesium';
 import type { ProgramConfiguration } from '../../data/program-configuration';
 import type { EvaluatedZoomSize, SizeData } from '../../symbol/symbol-size';
-import type { TilesetPickObject } from '../scene/feature-picking';
+import type { TilesetPickObject } from '../../tileset-types';
 import type { SymbolPrimitiveGeometry } from './symbol-geometry';
 import type { SymbolTranslation } from './symbol-translation';
 import { BoundingSphere, Cartesian2, ComponentDatatype, Geometry, GeometryAttribute, GeometryAttributes, GeometryInstance, GeometryInstanceAttribute, MaterialAppearance, Primitive, PrimitiveCollection, PrimitiveType, ShowGeometryInstanceAttribute } from 'cesium';
@@ -549,7 +549,8 @@ export interface SymbolHalf {
   pickInstances?: Array<{
     vertexStart: number;
     vertexCount: number;
-    id: TilesetPickObject & { tileId: string; generationId?: number; part: 'text' | 'icon'; symbolIndex: number; featureIndex: number };
+    /** One object per symbol: Native keys instance attributes by id identity. */
+    id: TilesetPickObject;
   }>;
   opacity?: {
     geometry: SymbolPrimitiveGeometry;

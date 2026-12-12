@@ -1,5 +1,5 @@
+import type { Style } from '../style/style';
 import type { Evented } from '../util/evented';
-import type { WorkerDispatcher } from '../worker/dispatcher';
 import { ErrorEvent } from '../util/evented';
 
 import { SourceDataEvent } from '../util/events';
@@ -46,7 +46,7 @@ export class CanvasSource extends ImageSource {
    */
   play = (): void => {
     this._playing = true;
-    this.style?.triggerRepaint?.();
+    this.style.triggerRepaint();
   };
 
   /**
@@ -64,8 +64,8 @@ export class CanvasSource extends ImageSource {
   /**
    * @internal
    */
-  constructor(id: string, options: CanvasSourceSpecification, dispatcher: WorkerDispatcher, eventedParent: Evented) {
-    super(id, options, dispatcher, eventedParent);
+  constructor(id: string, options: CanvasSourceSpecification, style: Style, eventedParent: Evented) {
+    super(id, options, style, eventedParent);
     this.type = 'canvas';
 
     this.options = options;

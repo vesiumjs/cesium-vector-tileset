@@ -1,7 +1,7 @@
 import type { CircleLayerSpecification, FillLayerSpecification, StyleSpecification } from '@maplibre/maplibre-gl-style-spec';
 import type { Color } from 'cesium';
+import type { TilesetPickObject } from '../packages/cesium-vector-tileset/index';
 import type { CircleCollection } from '../packages/cesium-vector-tileset/src/render/circle/circle-collection';
-import type { TilePickObject } from '../packages/cesium-vector-tileset/src/render/vector/tile-conversion';
 import type { NativeBufferCollection, NativeBufferMaterial, NativeCommand, NativeVertexArray } from './fixtures/browser-types';
 import assert from 'node:assert/strict';
 import { Buffer } from 'node:buffer';
@@ -9,7 +9,7 @@ import { writeFile } from 'node:fs/promises';
 import { expect } from 'playwright/test';
 import { fromGeojsonVt, test } from './fixtures';
 
-type BufferPick = TilePickObject;
+type BufferPick = TilesetPickObject;
 interface BufferSample { count: number; color?: number[]; picked?: BufferPick; samePick?: boolean }
 interface StrokePhase { fill: number; stroke: number; width: number }
 interface BufferOwner {

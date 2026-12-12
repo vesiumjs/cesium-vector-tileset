@@ -249,7 +249,7 @@ export class TileResidency {
     }
     this._vectorRenderer.removeTile(tileId);
     this._sceneCollections.queueSymbolRemoval(this._symbolRenderer.removeTile(tileId));
-    this._sceneCollections.applyPatternUpdate(this._patternRenderer.removeTile(tileId));
+    this._sceneCollections.applyPrimitiveUpdate(this._patternRenderer.removeTile(tileId));
     this._sceneCollections.applyRasterUpdate(this._rasterRenderer.removeTile(tileId));
     this._tiles.delete(tileId);
     this._pendingFeatureIndexRelease.delete(tileId);
@@ -465,7 +465,7 @@ export class TileResidency {
       this._clearFeatureIndex(tileId);
     }
     this._sceneCollections.queueSymbolRemoval(this._symbolRenderer.setRetiredCapacity(capacity));
-    this._sceneCollections.applyPatternUpdate(this._patternRenderer.setRetiredCapacity(capacity));
+    this._sceneCollections.applyPrimitiveUpdate(this._patternRenderer.setRetiredCapacity(capacity));
   }
 
   /** Evict retired resources when the resident footprint exceeds the budget. */
@@ -493,7 +493,7 @@ export class TileResidency {
         this._sceneCollections.queueSymbolRemoval(this._symbolRenderer.removeTile(tileId));
       }
       else if (track === 'pattern') {
-        this._sceneCollections.applyPatternUpdate(this._patternRenderer.removeTile(tileId));
+        this._sceneCollections.applyPrimitiveUpdate(this._patternRenderer.removeTile(tileId));
       }
     }
     // Renderer caches decide which retired resources survive. A scene tile
@@ -540,7 +540,7 @@ export class TileResidency {
         this._sceneCollections.deferDestroy(collection);
       }
       this._sceneCollections.applyRasterUpdate(this._rasterRenderer.removeTile(tileId));
-      this._sceneCollections.applyPatternUpdate(this._patternRenderer.retireTile(tileId));
+      this._sceneCollections.applyPrimitiveUpdate(this._patternRenderer.retireTile(tileId));
       const replaced = replacements.some(id => id.isChildOf(tile.tileID) || tile.tileID.isChildOf(id));
       // Replacement owns the same region; fading both generations doubles
       // its labels. A pan away can still fade its outgoing symbols normally.
@@ -944,7 +944,7 @@ export class TileResidency {
       let restoredOther = false;
       const published = this._tiles.get(tileId);
       const generation = published?.generation;
-      const matchingPublication = generation?.matches(tile, this._paintFrame().styleRevision ?? 0, mode) === true;
+      const matchingPublication = generation?.matches(tile, this._paintFrame().styleRevision, mode) === true;
       const cancelled = matchingPublication
         ? this._symbolRenderer.cancelFade(tileId, tile.buckets)
         : undefined;

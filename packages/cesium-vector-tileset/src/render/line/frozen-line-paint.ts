@@ -56,7 +56,7 @@ export function freezeLineFeaturePaint(bucket: LineBucket, layerId: string, indi
     const now = layer.paint.get('line-width').parameters.now;
     const transitions = layer._transitioningPaint.snapshot(properties);
     const usesZoom = layer.hasTransition() || properties.some((property) => {
-      const kind = layer._transitionablePaint._values[property]?.value.expression.kind;
+      const kind = layer.paintExpressionKind(property);
       return kind === 'camera' || kind === 'composite';
     });
     let evaluatedZoom: number;

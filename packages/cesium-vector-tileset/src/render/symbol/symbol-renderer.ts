@@ -557,7 +557,6 @@ function updateSymbolAttributePaint(paint: NonNullable<SymbolHalf['paint']>): vo
 /** Main-thread inputs for one tile's symbol batches. */
 export interface SymbolTileInput {
   tileId: string;
-  generationId?: number;
   featureIndex?: FeatureIndex;
   /** Cache key for the geometry extraction (stable per tile bucket instance). */
   tileKey: string;
@@ -661,7 +660,7 @@ export interface SymbolFadeCancel {
  */
 export function symbolEntryBytes(entry: Pick<SymbolTileEntry, 'halves'>): number {
   let bytes = 0;
-  for (const half of entry.halves ?? []) {
+  for (const half of entry.halves) {
     bytes += geometryBytes(half.geometry);
   }
   return bytes;
@@ -1230,14 +1229,7 @@ export class SymbolTileRenderer {
           return {
             vertexStart: instance.vertexStart,
             vertexCount: instance.vertexCount,
-            id: {
-              ...this._picking.feature(layer, input.featureIndex, range.index),
-              tileId: input.tileId,
-              generationId: input.generationId,
-              part: half.part,
-              symbolIndex,
-              featureIndex: range.index,
-            },
+            id: this._picking.feature(layer, input.featureIndex, range.index),
           };
         });
       }
@@ -1389,7 +1381,10 @@ export class SymbolTileRenderer {
    * @internal
    */
   private _releaseMaterial(material: Material): void {
-    const refs = (this._materialRefs.get(material) ?? 0) - 1;
+    const held = this._materialRefs.get(material);
+    if (held === undefined)
+      throw new Error('Symbol material released without a matching retain.');
+    const refs = held - 1;
     if (refs > 0) {
       this._materialRefs.set(material, refs);
       return;
@@ -2040,14 +2035,12 @@ export class SymbolTileRenderer {
             'icon-translate',
             'icon-translate-anchor',
           ] as const) {
-            let value: typeof layer._transitioningPaint._values[typeof property] | undefined = layer._transitioningPaint._values[property];
             // A transition's prior camera value still follows zoom until
             // evaluation expires it, even when its new value is constant.
-            while (value) {
-              const kind = value.value.expression.kind;
+            for (const value of layer._transitioningPaint.valueChain(property)) {
+              const kind = value.expression.kind;
               if (kind === 'camera' || kind === 'composite')
                 return true;
-              value = value.prior;
             }
           }
           return false;
@@ -2380,7 +2373,7 @@ export class SymbolTileRenderer {
    */
   private _fadeTargets(entry: SymbolTileEntry): Array<{ set: (value: number) => void }> | undefined {
     const targets: Array<{ set: (value: number) => void }> = [];
-    for (const primitive of entry.primitives ?? []) {
+    for (const primitive of entry.primitives) {
       const primitiveTargets = primitive.fadeTargets();
       if (!primitiveTargets)
         return undefined;

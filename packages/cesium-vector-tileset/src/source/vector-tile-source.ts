@@ -4,7 +4,6 @@ import type { Tile } from '../tile/tile';
 
 import type { OverscaledTileID } from '../tile/tile-id';
 import type { SourceEventType } from '../util/events';
-import type { WorkerDispatcher } from '../worker/dispatcher';
 import type { WorkerChannel } from '../worker/worker-channel';
 import type { Source } from './source';
 import type { OverzoomParameters, TileEncoding, WorkerTileParameters, WorkerTileResult } from './worker-source';
@@ -56,8 +55,7 @@ export class VectorTileSource extends Evented<SourceEventType> implements Source
 
   _options: VectorSourceSpecification;
   _collectResourceTiming: boolean;
-  dispatcher: WorkerDispatcher;
-  style?: Style;
+  readonly style: Style;
   bounds?: [number, number, number, number];
   tiles: string[];
   tileBounds?: TileBounds;
@@ -69,10 +67,10 @@ export class VectorTileSource extends Evented<SourceEventType> implements Source
 
   private readonly _tileLoads = new Map<Tile, VectorTileLoadRequest>();
 
-  constructor(id: string, options: VectorTileSourceOptions, dispatcher: WorkerDispatcher, eventedParent: Evented) {
+  constructor(id: string, options: VectorTileSourceOptions, style: Style, eventedParent: Evented) {
     super();
     this.id = id;
-    this.dispatcher = dispatcher;
+    this.style = style;
 
     this.type = 'vector';
     this.minzoom = 0;
@@ -108,7 +106,7 @@ export class VectorTileSource extends Evented<SourceEventType> implements Source
     const tileJSONRequest = new AbortController();
     this._tileJSONRequest = tileJSONRequest;
     try {
-      const tileJSON = await loadTileJson(this._options, this.style?.transformRequest, tileJSONRequest);
+      const tileJSON = await loadTileJson(this._options, this.style.transformRequest, tileJSONRequest);
       // A URL/tile-template update or source removal may replace the request
       // while the old promise is unwinding. Ignore that stale response and do
       // not clear the controller belonging to the newer request.
@@ -167,7 +165,7 @@ export class VectorTileSource extends Evented<SourceEventType> implements Source
       this._tileJSONRequest.abort();
       this._tileJSONRequest = undefined;
     }
-    await this.dispatcher.broadcast(MessageType.removeSource, { type: this.type, source: this.id }).catch(() => {});
+    await this.style.dispatcher.broadcast(MessageType.removeSource, { type: this.type, source: this.id }).catch(() => {});
   }
 
   serialize(): VectorSourceSpecification {
@@ -206,23 +204,21 @@ export class VectorTileSource extends Evented<SourceEventType> implements Source
     while (!this._removed && !tile.aborted && !request.controller.signal.aborted) {
       const version = request.version;
       const style = this.style;
-      if (!style)
-        throw new Error('Vector tile data cannot be loaded before the source is attached to a Style.');
       const parseState = style.getSourceParseState(this.id);
       const superseded = () => version !== request.version || parseState !== style.getSourceParseState(this.id);
       try {
         await request.wait(parseState.ready);
         if (superseded())
           continue;
-        const url = tile.tileID.canonical.url(this.tiles, this.style?.pixelRatio ?? 1, this.scheme);
+        const url = tile.tileID.canonical.url(this.tiles, this.style.pixelRatio, this.scheme);
         const params: WorkerTileParameters = {
-          request: await request.wait(transformRequest(url, ResourceType.Tile, this.style?.transformRequest)),
+          request: await request.wait(transformRequest(url, ResourceType.Tile, this.style.transformRequest)),
           uid: tile.uid,
           tileID: tile.tileID,
           zoom: tile.tileID.overscaledZ,
           type: this.type,
           source: this.id,
-          pixelRatio: this.style?.pixelRatio ?? 1,
+          pixelRatio: this.style.pixelRatio,
           promoteId: this.promoteId,
           encoding: this.encoding,
           overzoomParameters: await request.wait(this._getOverzoomParameters(tile)),
@@ -232,7 +228,7 @@ export class VectorTileSource extends Evented<SourceEventType> implements Source
         if (params.request) {
           params.request.collectResourceTiming = this._collectResourceTiming;
         }
-        await request.wait(this.dispatcher.waitForInitComplete());
+        await request.wait(this.style.dispatcher.waitForInitComplete());
         if (this._removed || tile.aborted || request.controller.signal.aborted) {
           return;
         }
@@ -241,7 +237,7 @@ export class VectorTileSource extends Evented<SourceEventType> implements Source
         let messageType: typeof MessageType.loadTile | typeof MessageType.reloadTile = MessageType.reloadTile;
         let channel = tile.channel;
         if (!tile.channel || tile.state === 'expired') {
-          channel = this.dispatcher.getReadyChannel();
+          channel = this.style.dispatcher.getReadyChannel();
           messageType = MessageType.loadTile;
         }
         if (!channel) {
@@ -294,15 +290,15 @@ export class VectorTileSource extends Evented<SourceEventType> implements Source
     if (tile.tileID.canonical.z <= this.maxzoom) {
       return undefined;
     }
-    if (this.style?.zoomLevelsToOverscale === undefined) {
+    if (this.style.zoomLevelsToOverscale === undefined) {
       return undefined;
     }
     const maxZoomTileID = tile.tileID.scaledTo(this.maxzoom).canonical;
-    const maxZoomTileUrl = maxZoomTileID.url(this.tiles, this.style?.pixelRatio ?? 1, this.scheme);
+    const maxZoomTileUrl = maxZoomTileID.url(this.tiles, this.style.pixelRatio, this.scheme);
 
     return {
       maxZoomTileID,
-      overzoomRequest: await transformRequest(maxZoomTileUrl, ResourceType.Tile, this.style?.transformRequest),
+      overzoomRequest: await transformRequest(maxZoomTileUrl, ResourceType.Tile, this.style.transformRequest),
     };
   }
 
@@ -314,16 +310,12 @@ export class VectorTileSource extends Evented<SourceEventType> implements Source
       tile.resourceTiming = data.resourceTiming;
     }
 
-    if (data && (this.style?.refreshExpiredTiles ?? false)) {
+    if (data && this.style.refreshExpiredTiles) {
       tile.setExpiryData(data);
     }
     tile.etag = data?.etag;
 
-    const style = this.style;
-    if (!style) {
-      throw new Error('Vector tile data cannot be loaded before the source is attached to a Style.');
-    }
-    tile.loadVectorData(data, style);
+    tile.loadVectorData(data, this.style);
   }
 
   async abortTile(tile: Tile): Promise<void> {
