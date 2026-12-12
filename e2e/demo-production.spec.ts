@@ -199,7 +199,9 @@ test('built demo loads minified modules and worker with native FPS, paint and mo
     await expect(page).toHaveURL(new RegExp(`mode=${mode}`));
     // A new color after each mode change must come from a new rendered frame.
     await page.getByTestId('source-select').selectOption(source);
-    await expectPaint(mode, source, color);
+    // A mode switch morphs the camera, then reloads every tile for the new
+    // projection; SwiftShader on hosted runners needs more than 15 s for that.
+    await expectPaint(mode, source, color, 30_000);
     await expect(page.locator('.cesium-performanceDisplay')).toBeVisible();
   }
   await expect(page.locator('.cesium-widget-errorPanel')).toHaveCount(0);
