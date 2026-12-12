@@ -31,6 +31,7 @@ import { isClampHeightReference, VectorTileRenderer } from '../vector/vector-til
 import { BackgroundRenderer } from './background-renderer';
 import { DrapedSurfacePass } from './draped-surface-pass';
 import { DrawCommands } from './draw-commands';
+import { DrawVisibility } from './draw-visibility';
 import { FeaturePicking } from './feature-picking';
 import { MAX_TILE_COMMITS } from './frame-budget';
 import { FramePreparation, pixelRatioCompensation } from './frame-preparation';
@@ -893,23 +894,25 @@ export class TilesetRenderer {
     if (frameState.frameNumber === undefined) {
       this._drapeFrameNumber += 1;
     }
-    this.collections.syncDrapedVisibility(this.layerIndex.visibility());
     const retainedStyle = this.residency.retainedStyle;
-    if (this.vector.markDrapedCollections(frameState.frameNumber ?? this._drapeFrameNumber, this.layerIndex.order, retainedStyle)) {
+    const visibility = new DrawVisibility({
+      layerOrder: this.layerIndex.order,
+      layerVisibility: this.layerIndex.visibility(),
+      firstExtrusionLayerId: this.layerIndex.firstExtrusionLayerId,
+      retainedStyle,
+      tileRanks: this.residency.drawRanks,
+      hiddenTiles: this.residency.hiddenStyleTiles,
+      hiddenLayers: this.residency.hiddenSurfaceLayers,
+    });
+    this.collections.syncDrapedVisibility(visibility.layerVisibility);
+    if (this.vector.markDrapedCollections(frameState.frameNumber ?? this._drapeFrameNumber, visibility)) {
       this.wake.request();
     }
     // Draw completed collections after placement and visibility settle.
     // Newly queued resources enter Native preparation on the next frame.
     this.collections.updateChildren(frameState, pumped);
-    this.draped.prepare(frameState, {
-      layerOrder: this.layerIndex.order,
-      retainedStyle,
-      tileRanks: this.residency.drawRanks,
-      hiddenTiles: this.residency.hiddenStyleTiles,
-      hiddenLayers: this.residency.hiddenSurfaceLayers,
-      visibility: this.layerIndex.visibility(),
-    });
-    this.commands.prepare(frameState, firstCommand, this.mode, this.layerIndex.order, this.covering.scene, this.residency.drawRanks, this.residency.hiddenSurfaceLayers, this.residency.hiddenStyleTiles, this.layerIndex.visibility(), this.layerIndex.firstExtrusionLayerId, retainedStyle);
+    this.draped.prepare(frameState, visibility);
+    this.commands.prepare(frameState, firstCommand, this.mode, visibility, this.covering.scene);
     this._lastSubmittedCommands = (frameState.commandList?.length ?? firstCommand) - firstCommand;
     // Symbol atlases and picking data must survive the last old color frame.
     // Native afterRender also covers both date-line viewports before release.
