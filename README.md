@@ -146,7 +146,9 @@ const map = await CesiumVectorTileset.fromUrl(styleUrl, {
 });
 ```
 
-`CLAMP_TO_TERRAIN` and `CLAMP_TO_3D_TILE` are also accepted. Only plain fills drape. Lines, circles, symbols, extrusions and fill patterns stay at ellipsoid height.
+`CLAMP_TO_TERRAIN` and `CLAMP_TO_3D_TILE` are also accepted. Only plain fills drape. Lines, circles, extrusions and fill patterns stay at ellipsoid height.
+
+Labels and icons stand on terrain without this option. With a terrain provider on the viewer, each symbol is drawn at the terrain height under its anchor plus `symbol-height-offset`, and fades out where terrain or 3D Tiles hide it. `symbol-height-anchor: "absolute"` measures the offset from the ellipsoid instead. A label along a line uses the height at its anchor for its whole length, and symbols are not placed on top of 3D Tiles.
 
 ## Tile grids and projections
 
@@ -241,17 +243,17 @@ The library implements a subset of the MapLibre version 8 style specification.
 
 ### Layers and rendering
 
-| Feature                                | Support         | Notes                                                                            |
-| -------------------------------------- | --------------- | -------------------------------------------------------------------------------- |
-| Scene modes                            | Supported       | 3D globe, 2D and Columbus View.                                                  |
-| Layer types                            | Supported       | `background`, `fill`, `line`, `circle`, `symbol`, `fill-extrusion` and `raster`. |
-| Expressions and filters                | Supported       | Data-driven styling, icons and image patterns.                                   |
-| Text                                   | Supported       | Includes bidirectional text. Fonts must cover the glyphs you display.            |
-| Draping                                | Partial         | Plain fills in 3D only; [see above](#draping-on-terrain-and-3d-tiles).           |
-| Feature picking                        | Supported       | Through Cesium's `scene.pick` and `scene.drillPick`, including labels and icons. |
-| `heatmap`, `hillshade`, `color-relief` | **Unsupported** | A style with these layer types fails to load.                                    |
-| `line-gradient`                        | **Unsupported** | A style that uses it fails to load.                                              |
-| `*-layer-blend`                        | Ignored         | Values other than `"normal"` draw as `"normal"`, with a console warning.         |
+| Feature                                | Support         | Notes                                                                                       |
+| -------------------------------------- | --------------- | ------------------------------------------------------------------------------------------- |
+| Scene modes                            | Supported       | 3D globe, 2D and Columbus View.                                                             |
+| Layer types                            | Supported       | `background`, `fill`, `line`, `circle`, `symbol`, `fill-extrusion` and `raster`.            |
+| Expressions and filters                | Supported       | Data-driven styling, icons and image patterns.                                              |
+| Text                                   | Supported       | Includes bidirectional text. Fonts must cover the glyphs you display.                       |
+| Draping                                | Partial         | Plain fills in 3D; symbols stand on terrain. [See above](#draping-on-terrain-and-3d-tiles). |
+| Feature picking                        | Supported       | Through Cesium's `scene.pick` and `scene.drillPick`, including labels and icons.            |
+| `heatmap`, `hillshade`, `color-relief` | **Unsupported** | A style with these layer types fails to load.                                               |
+| `line-gradient`                        | **Unsupported** | A style that uses it fails to load.                                                         |
+| `*-layer-blend`                        | Ignored         | Values other than `"normal"` draw as `"normal"`, with a console warning.                    |
 
 When a style fails to load, `fromUrl()` and `whenReady()` reject and `errorEvent` reports the reason.
 
