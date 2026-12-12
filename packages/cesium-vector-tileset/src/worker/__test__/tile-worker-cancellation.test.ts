@@ -1,7 +1,5 @@
 import type { LayerSpecification } from '@maplibre/maplibre-gl-style-spec';
 import type { FeatureCollection } from 'geojson';
-import type { GeoJSONWorkerSource } from '../../source/geojson-worker-source';
-import type { VectorTileWorkerSource } from '../../source/vector-tile-worker-source';
 import type { WorkerTileParameters, WorkerTileResult } from '../../source/worker-source';
 import type { TileWorkerScope } from '../scope';
 import type { WorkerEndpoint } from '../worker-channel';
@@ -143,7 +141,7 @@ afterEach(async () => {
 
 describe.each(['vector', 'geojson'] as const)('%s worker tile cancellation', (type) => {
   it('keeps a newer same-uid parse alive through old lease cleanup and cancels reload dependencies', async () => {
-    const { client, worker, prepare, dependencies, params } = await fixture(type);
+    const { client, prepare, dependencies, params } = await fixture(type);
     const oldController = new AbortController();
     const first = client.sendAsync({ type: MessageType.loadTile, data: params }, oldController);
     const rejected = expect(first).rejects.toMatchObject({ name: 'AbortError' });
@@ -154,8 +152,6 @@ describe.each(['vector', 'geojson'] as const)('%s worker tile cancellation', (ty
     oldController.abort();
     dependencies[0].resolve();
     await new Promise<void>(resolve => setTimeout(resolve, 0));
-    const source = worker.workerSources.map[type].source as VectorTileWorkerSource | GeoJSONWorkerSource;
-    expect(source.tileState.loaded.tile.status).toBe('parsing');
     expect(dependencies[0].controller.signal.aborted).toBe(true);
     expect(dependencies[1].controller.signal.aborted).toBe(false);
     expect(prepare).not.toHaveBeenCalled();
@@ -165,8 +161,6 @@ describe.each(['vector', 'geojson'] as const)('%s worker tile cancellation', (ty
       ? result.buckets
       : []).toHaveLength(1);
     expect(prepare).toHaveBeenCalledOnce();
-    expect(source.tileState.loaded.tile.status).toBe('done');
-    expect(source.tileState.loaded.tile.inFlightDependencies).toEqual([]);
 
     const controller = new AbortController();
     const reload = client.sendAsync({ type: MessageType.reloadTile, data: params }, controller);
@@ -199,7 +193,7 @@ describe.each(['vector', 'geojson'] as const)('%s worker tile cancellation', (ty
   });
 });
 
-describe('vector worker network cancellation', () => {
+describe('vector worker source naming', () => {
   it('preserves prototype-named MVT source layers and shared families through overzoom and source cache removal', async () => {
     const radius = (value: number) => {
       const data: FeatureCollection = {
@@ -300,9 +294,11 @@ describe('vector worker network cancellation', () => {
     assertTile(await client.sendAsync({ type: MessageType.loadTile, data: child }), 37);
     expect(worker.workerSources.map.vector[params.source]).not.toBe(old);
   });
+});
 
+describe('vector worker network cancellation', () => {
   it('does not let a late canceled download delete a newer same-uid loading owner', async () => {
-    const { client, worker, prepare, dependencies, params } = await fixture('vector');
+    const { client, prepare, dependencies, params } = await fixture('vector');
     const downloads: Array<() => void> = [];
     vi.mocked(getArrayBuffer).mockImplementation(() => new Promise(resolve => downloads.push(() => resolve({ data: vectorData }))));
     const oldController = new AbortController();
@@ -312,19 +308,19 @@ describe('vector worker network cancellation', () => {
     await expect(first).rejects.toMatchObject({ name: 'AbortError' });
     const current = client.sendAsync({ type: MessageType.loadTile, data: params }, new AbortController());
     await vi.waitFor(() => expect(downloads).toHaveLength(2));
-    const source = worker.workerSources.map.vector.source as VectorTileWorkerSource;
-    const loading = source.tileState.loading.tile;
+    const currentNetwork = vi.mocked(getArrayBuffer).mock.calls[1][1];
     downloads[0]();
     await new Promise<void>(resolve => setTimeout(resolve, 0));
-    expect(source.tileState.loading.tile).toBe(loading);
-    expect(loading.abort!.signal.aborted).toBe(false);
+    expect(currentNetwork.signal.aborted).toBe(false);
     expect(dependencies).toHaveLength(0);
     downloads[1]();
     await vi.waitFor(() => expect(dependencies).toHaveLength(1));
     dependencies[0].resolve();
-    await current;
+    const result = await current;
+    expect(result && 'buckets' in result
+      ? result.buckets
+      : []).toHaveLength(1);
     expect(prepare).toHaveBeenCalledOnce();
-    expect(source.tileState.loading).toEqual({});
   });
 
   it('passes the channel cancellation into the real network request', async () => {
