@@ -8,15 +8,15 @@ import type { WorkerChannel } from '../worker/worker-channel';
 import type { GeoJSONWorkerOptions, LoadGeoJSONParameters } from './geojson-worker-source';
 
 import type { Source } from './source';
+import type { TileLoadAttempt } from './tile-loads';
 import type { WorkerTileParameters } from './worker-source';
 import { EXTENT } from '../data/extent';
-import { TileLoadRequest } from '../tile/tile';
-import { isAbortError } from '../util/abort-error';
 import { ensureError, warnOnce } from '../util/errors';
 import { ErrorEvent, Evented } from '../util/evented';
 import { SourceDataEvent } from '../util/events';
 import { ResourceType, transformRequest } from '../util/request';
 import { MessageType } from '../worker/messages';
+import { TileLoads } from './tile-loads';
 
 /**
  * Options object for GeoJSONSource.
@@ -57,7 +57,7 @@ type PreparedGeoJSONWorkerOptions = Omit<GeoJSONWorkerOptions, 'geojsonVtOptions
  * @internal
  */
 export class GeoJSONSource extends Evented<SourceEventType> implements Source {
-  private readonly _tileLoads = new Map<Tile, TileLoadRequest<void>>();
+  private readonly _tileLoads: TileLoads<void>;
   type: 'geojson';
   id: string;
   minzoom: number;
@@ -104,6 +104,12 @@ export class GeoJSONSource extends Evented<SourceEventType> implements Source {
     this._pendingWorkerUpdate = { data: options.data };
 
     this.channelPromise = style.dispatcher.getChannel();
+    this._tileLoads = new TileLoads({
+      source: id,
+      style,
+      removed: () => this._removed,
+      attempt: (tile, attempt) => this._loadTile(tile, attempt),
+    });
     this.setEventedParent(eventedParent);
 
     this._data = typeof options.data === 'string'
@@ -340,87 +346,33 @@ export class GeoJSONSource extends Evented<SourceEventType> implements Source {
   }
 
   loadTile(tile: Tile): Promise<void> {
-    if (this._removed || tile.aborted) {
-      return Promise.resolve();
-    }
-    const active = this._tileLoads.get(tile);
-    if (active) {
-      active.version++;
-      return active.promise;
-    }
-    const request = new TileLoadRequest<void>(current => this._loadTile(tile, current));
-    this._tileLoads.set(tile, request);
-    tile.abortController = request.controller;
-    tile.loadPromise = request.promise;
-    const finish = () => {
-      if (this._tileLoads.get(tile) === request)
-        this._tileLoads.delete(tile);
-      if (tile.loadPromise === request.promise)
-        tile.loadPromise = undefined;
-      if (tile.abortController === request.controller)
-        delete tile.abortController;
-    };
-    void request.promise.then(finish, finish);
-    return request.promise;
+    return this._tileLoads.load(tile);
   }
 
-  private async _loadTile(tile: Tile, request: TileLoadRequest<void>): Promise<void> {
-    while (!this._removed && !tile.aborted && !request.controller.signal.aborted) {
-      const version = request.version;
-      const style = this.style;
-      const parseState = style.getSourceParseState(this.id);
-      const superseded = () => version !== request.version || parseState !== style.getSourceParseState(this.id);
-      try {
-        await request.wait(parseState.ready);
-        if (superseded())
-          continue;
-        const message = !tile.channel
-          ? MessageType.loadTile
-          : MessageType.reloadTile;
-        const channel = await request.wait(this.channelPromise);
-        if (this._removed || tile.aborted || request.controller.signal.aborted) {
-          return;
-        }
-        if (superseded())
-          continue;
-        tile.channel = channel;
-        const params: WorkerTileParameters = {
-          type: this.type,
-          uid: tile.uid,
-          tileID: tile.tileID,
-          world: tile.tileID.canonical.world.descriptor,
-          zoom: tile.tileID.overscaledZ,
-          maxZoom: this.maxzoom,
-          source: this.id,
-          pixelRatio: this.style.pixelRatio,
-          promoteId: this.promoteId,
-        };
+  private async _loadTile(tile: Tile, attempt: TileLoadAttempt): Promise<void> {
+    const message = !tile.channel
+      ? MessageType.loadTile
+      : MessageType.reloadTile;
+    const channel = await attempt.step(this.channelPromise);
+    tile.channel = channel;
+    const params: WorkerTileParameters = {
+      type: this.type,
+      uid: tile.uid,
+      tileID: tile.tileID,
+      world: tile.tileID.canonical.world.descriptor,
+      zoom: tile.tileID.overscaledZ,
+      maxZoom: this.maxzoom,
+      source: this.id,
+      pixelRatio: this.style.pixelRatio,
+      promoteId: this.promoteId,
+    };
 
-        const data = await request.wait(channel.sendAsync({ type: message, data: params }, request.controller));
-        if (this._removed || tile.aborted || request.controller.signal.aborted) {
-          return;
-        }
-        if (superseded())
-          continue;
-        tile.loadVectorData(data, style, message === MessageType.reloadTile);
-        return;
-      }
-      catch (err) {
-        if (this._removed || tile.aborted || request.controller.signal.aborted || isAbortError(err)) {
-          return;
-        }
-        if (superseded())
-          continue;
-        throw err;
-      }
-    }
+    const data = await attempt.step(channel.sendAsync({ type: message, data: params }, attempt.controller));
+    tile.loadVectorData(data, this.style, message === MessageType.reloadTile);
   }
 
   async abortTile(tile: Tile): Promise<void> {
-    if (tile.abortController) {
-      tile.abortController.abort();
-      delete tile.abortController;
-    }
+    this._tileLoads.abort(tile);
     tile.aborted = true;
   }
 
@@ -435,8 +387,7 @@ export class GeoJSONSource extends Evented<SourceEventType> implements Source {
   onRemove(): void {
     this._removed = true;
     this._pendingWorkerUpdate = {};
-    for (const request of this._tileLoads.values())
-      request.controller.abort();
+    this._tileLoads.abortAll();
     void this.channelPromise
       .then(channel => channel.sendAsync({
         type: MessageType.removeSource,

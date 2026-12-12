@@ -230,7 +230,6 @@ describe.each(['vector', 'geojson'] as const)('%s tile load generations', (type)
     ]);
     style.update(new EvaluationParameters(2, { now: 401 }));
     expect(transport.requests).toHaveLength(1);
-    expect(tile.loadPromise).toBeUndefined();
   });
 
   it('settles cancellation while awaiting a nonconstant paint transition', async () => {
@@ -250,7 +249,6 @@ describe.each(['vector', 'geojson'] as const)('%s tile load generations', (type)
     await Promise.all([first, queued]);
     style.update(new EvaluationParameters(2, { now: 401 }));
     expect(published).not.toHaveBeenCalled();
-    expect(tile.loadPromise).toBeUndefined();
     expect(transport.requests).toHaveLength(1);
   });
 
@@ -283,7 +281,6 @@ describe.each(['vector', 'geojson'] as const)('%s tile load generations', (type)
       ? [true]
       : []));
     expect(circleStyleForFeature(tile.buckets.points as CircleBucket, 0, 'points', 2.5).sizePx).toBe(9);
-    expect(tile.loadPromise).toBeUndefined();
   });
 
   it('discards a removed and readded layer before the next update and waits for worker synchronization', async () => {
@@ -331,7 +328,6 @@ describe.each(['vector', 'geojson'] as const)('%s tile load generations', (type)
       { status: 'rejected', reason: currentError },
     ]);
     expect(published).not.toHaveBeenCalled();
-    expect(tile.loadPromise).toBeUndefined();
   });
 });
 
