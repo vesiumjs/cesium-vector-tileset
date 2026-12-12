@@ -36,6 +36,13 @@ export function tileLocalToWorld(tileID: TileLocation, localX: number, localY: n
   };
 }
 
+/** The canonical tile a local point converts in; world copies share it. */
+function tileSquare(tileID: TileLocation): Pick<CanonicalTileID, 'z' | 'x' | 'y'> {
+  return 'canonical' in tileID
+    ? tileID.canonical
+    : tileID;
+}
+
 /**
  * The Web Mercator fraction of a local point inside a tile, whatever world
  * the tile is cut in. Line extrusion and dash distances measure in it.
@@ -47,7 +54,7 @@ export function tileLocalToMercatorFraction(tileID: TileLocation, localX: number
   const point = tileLocalToWorld(tileID, localX, localY);
   if (world.descriptor.kind === 'mercator')
     return point;
-  const { lng, lat } = world.lngLatFromWorld(point.x, point.y);
+  const { lng, lat } = world.lngLatFromWorld(point.x, point.y, tileSquare(tileID));
   return {
     x: mercatorXfromLng(lng),
     y: mercatorYfromLat(Math.max(-MERCATOR_MAX_LATITUDE, Math.min(MERCATOR_MAX_LATITUDE, lat))),
@@ -88,7 +95,7 @@ export function tileLocalToCartographic(tileID: TileLocation, localX: number, lo
     return { lng: 0, lat: -Math.PI / 2 };
   }
   const { x, y } = tileLocalToWorld(tileID, localX, localY);
-  const { lng, lat } = world.lngLatFromWorld(x, y);
+  const { lng, lat } = world.lngLatFromWorld(x, y, tileSquare(tileID));
   if (keepLongitude) {
     return {
       lng: lng * Math.PI / 180,
