@@ -1,6 +1,6 @@
 import type { Cartesian3, Color } from 'cesium';
 import type { LineTileClip } from '../line/line-tile-clip';
-import type { RetainedSourceStyle } from './tile-residency';
+import type { SceneTileId } from './scene-tile-id';
 import { rememberPrimitiveBytes } from './resource-memory';
 
 /** Cesium commands keep their owner across primitive updates and module replacement. */
@@ -12,10 +12,10 @@ const layerOwners = new WeakMap<object, ReadonlySet<string>>();
 const NO_LAYERS: ReadonlySet<string> = new Set();
 
 export type DrawBatch
-  = | { layerId: string; tileId: string; sourceId?: string; kind: 'fill' | 'line' | 'circle' | 'extrusion' | 'pattern' | 'dash' | 'symbol' }
-    | { layerId: string; tileId: string; sourceId?: string; kind: 'fill-outline'; explicit: boolean }
+  = | { layerId: string; tileId: SceneTileId; sourceId?: string; kind: 'fill' | 'line' | 'circle' | 'extrusion' | 'pattern' | 'dash' | 'symbol' }
+    | { layerId: string; tileId: SceneTileId; sourceId?: string; kind: 'fill-outline'; explicit: boolean }
   /** Dynamic raster sources can combine several source tiles in one primitive. */
-    | { layerId: string; tileId?: string; sourceId?: string; kind: 'raster' | 'background' };
+    | { layerId: string; tileId?: SceneTileId; sourceId?: string; kind: 'raster' | 'background' };
 
 export interface LinePaintUniforms {
   clip: LineTileClip;
@@ -69,16 +69,6 @@ export function allDrawLayersHidden(owner: object, hidden: ReadonlySet<string> |
 
 export function drawBatchForOwner(owner: object | undefined): DrawBatch | undefined {
   return owner && (owner as Record<symbol, DrawBatch | undefined>)[batchKey];
-}
-
-/** Only geometry owned by a held source keeps the predecessor's paint order. */
-export function retainedStyleForBatch(batch: DrawBatch | undefined, style: RetainedSourceStyle | undefined): RetainedSourceStyle | undefined {
-  if (!style || !batch)
-    return undefined;
-  const sourceId = batch.sourceId ?? batch.tileId?.slice(0, batch.tileId.lastIndexOf('/'));
-  return sourceId !== undefined && style.retained.has(sourceId)
-    ? style
-    : undefined;
 }
 
 export function registerLinePaint(owner: object, uniforms: LinePaintUniforms, extent?: UniformLineExtent): void {

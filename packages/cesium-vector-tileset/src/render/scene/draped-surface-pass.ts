@@ -3,12 +3,13 @@ import type { NativeRenderState } from '../../cesium-internals';
 import type { VectorDrapingProvider } from '../vector/vector-tile-renderer';
 import type { DrawBatch } from './draw-batch';
 import type { DrawCommands } from './draw-commands';
+import type { DrawVisibility } from './draw-visibility';
 import type { MemoryBudgetVisitor } from './gpu-memory-budget';
 import type { RenderFrameState } from './render-frame';
 import type { RetainedSourceStyle } from './tile-residency';
 import { BlendingState, DepthFunction, HeightReference, SceneMode } from 'cesium';
 import { ClearCommand, GlobeSurfaceShaderSet, Pass, RenderState, ShaderSource, VectorProvider } from '../../cesium-internals';
-import { drawBatchForOwner, registerDrawBatch, retainedStyleForBatch } from './draw-batch';
+import { drawBatchForOwner, registerDrawBatch } from './draw-batch';
 import { DrawCommandReplay } from './draw-command-replay';
 
 interface Texture { readonly sizeInBytes: number }
@@ -170,14 +171,6 @@ interface Run {
   entries: Map<TerrainTile, SurfaceEntry>;
   frame?: RenderFrameState;
   sourceOrder: BufferPolygonCollection[];
-}
-interface DrapedSurfacePaint {
-  layerOrder: ReadonlyMap<string, number>;
-  retainedStyle?: RetainedSourceStyle;
-  tileRanks: ReadonlyMap<string, number>;
-  hiddenTiles: ReadonlySet<string>;
-  hiddenLayers: ReadonlyMap<string, ReadonlySet<string>>;
-  visibility: ReadonlyMap<string, boolean>;
 }
 
 /**
@@ -396,18 +389,16 @@ export class DrapedSurfacePass {
     return this.provider;
   }
 
-  prepare(frame: RenderFrameState, paint: DrapedSurfacePaint): void {
+  prepare(frame: RenderFrameState, visibility: DrawVisibility): void {
     if (!this._hub || !frame.commandList || frame.frameNumber === undefined)
       return;
     const groups = new Map<Run, BufferPolygonCollection[]>();
     for (const [collection, entry] of this._collections) {
       const batch = drawBatchForOwner(collection);
-      if (entry.frameNumber !== frame.frameNumber || !collection.show || !batch
-        || paint.visibility.get(batch.layerId) === false
-        || (batch.tileId && (paint.hiddenTiles.has(batch.tileId) || paint.hiddenLayers.get(batch.tileId)?.has(batch.layerId)))) {
+      if (entry.frameNumber !== frame.frameNumber || !collection.show || !batch || visibility.hides(batch)) {
         continue;
       }
-      const style = retainedStyleForBatch(batch, paint.retainedStyle);
+      const style = visibility.retainedStyleOf(batch);
       let run = this._runs.find(candidate => candidate.layerId === batch.layerId && candidate.style === style);
       if (!run) {
         run = {
@@ -433,8 +424,8 @@ export class DrapedSurfacePass {
         continue;
       }
       group.sort((a, b) => {
-        const aRank = paint.tileRanks.get(drawBatchForOwner(a)!.tileId!);
-        const bRank = paint.tileRanks.get(drawBatchForOwner(b)!.tileId!);
+        const aRank = visibility.tileRanks.get(drawBatchForOwner(a)!.tileId!);
+        const bRank = visibility.tileRanks.get(drawBatchForOwner(b)!.tileId!);
         return aRank === undefined || bRank === undefined
           ? 0
           : bRank - aRank;

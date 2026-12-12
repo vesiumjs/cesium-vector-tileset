@@ -1,7 +1,7 @@
 import type { SymbolTileRenderer } from '../symbol/symbol-renderer';
+import type { FrameStages } from './frame-preparation';
 import type { RenderFrameState } from './render-frame';
 import type { SceneCollections } from './scene-collections';
-import type { RunnableStages, SceneFrameWork } from './scene-frame-budget';
 import type { SceneRenderWake } from './scene-render-wake';
 import type { SceneTileCovering } from './scene-tile-covering';
 import { symbolFrame } from '../symbol/symbol-frame';
@@ -62,7 +62,7 @@ export class SceneSymbolPlacement {
     return changed;
   }
 
-  update(frameState: RenderFrameState, frameWork: SceneFrameWork, runnable: RunnableStages, zoom: number, continuationMs: number): void {
+  update(frameState: RenderFrameState, stages: FrameStages, zoom: number): void {
     if (!this.symbol.hasDrawableSymbols) {
       this.wake.cancelPlacement();
       return;
@@ -97,7 +97,7 @@ export class SceneSymbolPlacement {
     // Composite symbol sizes interpolate in the vertex shader between the two
     // zoom stops packed per vertex; hand the live style zoom to the renderer.
     this.symbol.cameraZoom = zoom;
-    this.symbol.update(view, viewChanged, frameState.context, operation => frameWork.run('placement', runnable, operation, continuationMs));
+    this.symbol.update(view, viewChanged, frameState.context, operation => stages.run('placement', operation));
     this._lastPlacementFrame = frameState.frameNumber;
     this.wake.continuePlacement();
   }

@@ -1,3 +1,5 @@
+import type { SceneTileId } from './scene-tile-id';
+
 /**
  * LRU pool of retired (out-of-view, GPU-resident) tile entries, shared by
  * the bucket/symbol/pattern tracks. Retiring keeps a tile's GPU resources
@@ -16,7 +18,7 @@
  * rebuilt while retired.
  */
 export class RetiredPool<T> {
-  private _entries = new Map<string, T>();
+  private _entries = new Map<SceneTileId, T>();
 
   private _capacity: number;
 
@@ -32,7 +34,7 @@ export class RetiredPool<T> {
     return this._capacity;
   }
 
-  get(key: string): T | undefined {
+  get(key: SceneTileId): T | undefined {
     return this._entries.get(key);
   }
 
@@ -41,12 +43,12 @@ export class RetiredPool<T> {
   }
 
   /** Oldest-first entries (insertion order doubles as LRU order). */
-  entries(): IterableIterator<[string, T]> {
+  entries(): IterableIterator<[SceneTileId, T]> {
     return this._entries.entries();
   }
 
   /** Remove an entry (restore, or direct drop); undefined when absent. */
-  take(key: string): T | undefined {
+  take(key: SceneTileId): T | undefined {
     const entry = this._entries.get(key);
     if (entry === undefined) {
       return undefined;
@@ -62,7 +64,7 @@ export class RetiredPool<T> {
    *
    * @returns entries needing release, replaced-oldest first.
    */
-  retire(key: string, value: T): Array<{ key: string; value: T }> {
+  retire(key: SceneTileId, value: T): Array<{ key: SceneTileId; value: T }> {
     const replaced = this.take(key);
     this._entries.set(key, value);
     return [
@@ -80,13 +82,13 @@ export class RetiredPool<T> {
    *
    * @returns entries needing release.
    */
-  setCapacity(capacity: number): Array<{ key: string; value: T }> {
+  setCapacity(capacity: number): Array<{ key: SceneTileId; value: T }> {
     this._capacity = Math.max(1, Math.floor(capacity));
     return this._trim();
   }
 
-  private _trim(): Array<{ key: string; value: T }> {
-    const evicted: Array<{ key: string; value: T }> = [];
+  private _trim(): Array<{ key: SceneTileId; value: T }> {
+    const evicted: Array<{ key: SceneTileId; value: T }> = [];
     while (this._entries.size > this._capacity) {
       const [key, value] = this._entries.entries().next().value!;
       this._entries.delete(key);

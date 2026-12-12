@@ -4,6 +4,7 @@ import type { DashMaterial } from '../line/dash-material';
 import type { LineBuildState } from '../line/line-renderer';
 import type { FeaturePicking } from '../scene/feature-picking';
 import type { Budget } from '../scene/frame-budget';
+import type { SceneTileId } from '../scene/scene-tile-id';
 import type { ExtrusionLighting } from './extrusion-geometry';
 import type { ExtrusionPrimitive } from './extrusion-primitive';
 import type { VectorCollection, VectorTileRecord } from './vector-tile-renderer';
@@ -48,7 +49,7 @@ function paintZoomKey(zoom: number, zoomDependent: boolean): number {
 }
 
 export interface VectorCollectionReplacement {
-  tileId: string;
+  tileId: SceneTileId;
   old: VectorCollection;
   replacement: VectorCollection;
 }
@@ -161,11 +162,11 @@ export function createVectorPaintState(seed: VectorPaintSeed): VectorPaintState 
 
 interface VectorPaintOptions {
   picking: FeaturePicking;
-  records: () => Iterable<[string, VectorTileRecord]>;
+  records: () => Iterable<[SceneTileId, VectorTileRecord]>;
   lighting: () => ExtrusionLighting | undefined;
   dashMaterial?: DashMaterial;
   replace: (
-    tileId: string,
+    tileId: SceneTileId,
     kind: string,
     old: VectorCollection,
     replacement: VectorCollection,
@@ -338,7 +339,7 @@ export class VectorPaintUpdater {
       && this._lastLightRevision === lightRevision) {
       return [];
     }
-    const replacements: Array<{ tileId: string; old: VectorCollection; replacement: VectorCollection }> = [];
+    const replacements: Array<{ tileId: SceneTileId; old: VectorCollection; replacement: VectorCollection }> = [];
     const buildFrame = budget
       ? frame
       : { ...frame, budget: UNBOUNDED_BUDGET };
@@ -362,7 +363,7 @@ export class VectorPaintUpdater {
   }
 
   /** Refresh one restored owner before its collections can re-enter the scene. */
-  refresh(tileId: string, record: VectorTileRecord, frame: VectorPaintFrame): VectorPaintPreparation {
+  refresh(tileId: SceneTileId, record: VectorTileRecord, frame: VectorPaintFrame): VectorPaintPreparation {
     const replacements: VectorCollectionReplacement[] = [];
     const ready = this._updateRecord(tileId, record, frame, replacements);
     if (!ready) {
@@ -385,7 +386,7 @@ export class VectorPaintUpdater {
     }
   }
 
-  private _updateRecord(tileId: string, record: VectorTileRecord, frame: VectorPaintFrame, replacements: VectorCollectionReplacement[], budget?: Budget): boolean {
+  private _updateRecord(tileId: SceneTileId, record: VectorTileRecord, frame: VectorPaintFrame, replacements: VectorCollectionReplacement[], budget?: Budget): boolean {
     const {
       zoom,
       force,
@@ -622,13 +623,13 @@ export class VectorPaintUpdater {
    * own revisions even when surface paint is cached.
    */
   private _refreshExtrusions(
-    tileId: string,
+    tileId: SceneTileId,
     record: VectorTileRecord,
     zoom: number,
     zoomBucket: number,
     paintRevisions: readonly number[],
     lightRevision: number,
-    replacements: Array<{ tileId: string; old: VectorCollection; replacement: VectorCollection }>,
+    replacements: Array<{ tileId: SceneTileId; old: VectorCollection; replacement: VectorCollection }>,
   ): void {
     const extrusions = record.collections.get('extrusions');
     if (!(extrusions instanceof PrimitiveCollection)) {

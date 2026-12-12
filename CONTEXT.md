@@ -28,7 +28,7 @@ _避免_：把格网称为 Cesium 的 TilingScheme 或场景模式（scene mode�
 
 **发布阶段（Publication stage）**：一次提交到达的边界。代码：`TilePublishResult.stage`，取值 `'surface' | 'lines' | 'vector' | 'pattern' | 'symbol' | 'complete'`。`'surface'` 先提交面；线、圆点和挤出在之后的细节阶段（`'lines'`、`'vector'`）追加到同一代次；图案与符号各自提交。代次已完成的部分记在 `TileGeneration.publication`（`vector: 'pending' | 'surface' | 'complete'`，`pattern`、`symbol` 为布尔值）；`vector` 完成不代表符号已发布。从退役缓存恢复时，未完成的细节阶段在原代次上继续，已完成的几何保持身份。
 
-**场景瓦片（Scene tile）**：已提交瓦片在场景中的身份记录，保存数据源、瓦片坐标、存活状态和当前与上一代次；拾取索引随代次保存。同一场景瓦片的几何资源可以分布在多条渲染轨道上。代码：`SceneTile`（`render/scene/tile-residency.ts`）。
+**场景瓦片（Scene tile）**：已提交瓦片在场景中的身份记录，保存数据源、瓦片坐标、存活状态和当前与上一代次；拾取索引随代次保存。同一场景瓦片的几何资源可以分布在多条渲染轨道上。代码：`SceneTile`（`render/scene/tile-residency.ts`）；身份键为 `SceneTileId`（数据源 ID 与 `OverscaledTileID.key` 以 `/` 连接，只由 `render/scene/scene-tile-id.ts` 的 `sceneTileId` 构造）。
 
 **渲染轨道（Render track）**：按内容类别管理场景资源及其生命周期的渲染器，共四条：`VectorTileRenderer`（实色矢量）、`RasterTileRenderer`、`PatternTileRenderer`、`SymbolTileRenderer`。
 _避免_：把轨道称为样式图层；一条轨道绘制多个图层。

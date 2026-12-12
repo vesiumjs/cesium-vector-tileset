@@ -6,6 +6,7 @@ import type { GeometryPrimitive } from '../geometry/geometry-primitive';
 import type { DashMaterial } from '../line/dash-material';
 import type { LineBuildState } from '../line/line-renderer';
 import type { Budget } from '../scene/frame-budget';
+import type { SceneTileId } from '../scene/scene-tile-id';
 import type { ExtrusionLighting } from './extrusion-geometry';
 import type { TileConversionState, TileRenderResult } from './tile-conversion';
 import type { VectorCollection } from './vector-tile-renderer';
@@ -68,7 +69,7 @@ export interface VectorTileBuildInput {
   /** Resume a generation previously reserved for these buckets and this tile. */
   generationId?: number;
   featureIndex?: FeatureIndex;
-  tileId: string;
+  tileId: SceneTileId;
   buckets: BucketMap;
   tileID: TileID;
   sourceId?: string;
@@ -374,7 +375,7 @@ export class VectorTileBuilder {
 export function buildExtrusionCollection(
   buckets: BucketMap,
   tileID: TileID,
-  tileId: string,
+  tileId: SceneTileId,
   zoom: number,
   lighting?: ExtrusionLighting,
   picking = new FeaturePicking(),
@@ -394,7 +395,7 @@ interface ExtrusionBuildState {
 function beginExtrusionBuild(
   buckets: BucketMap,
   tileID: TileID,
-  tileId: string,
+  tileId: SceneTileId,
   zoom: number,
   lighting?: ExtrusionLighting,
   skipLayerIds?: ReadonlySet<string>,
@@ -436,7 +437,7 @@ function* appendExtrusions(
   collection: PrimitiveCollection,
   buckets: BucketMap,
   tileID: TileID,
-  tileId: string,
+  tileId: SceneTileId,
   zoom: number,
   lighting?: ExtrusionLighting,
   skipLayerIds?: ReadonlySet<string>,
@@ -630,7 +631,7 @@ interface StandardPolygonBuildState {
 
 function beginStandardPolygonBuild(
   polygons: TileRenderResult['polygons'],
-  tileId: string,
+  tileId: SceneTileId,
   tileID: TileID,
   mode: SceneMode,
   allowPicking: boolean,
@@ -665,7 +666,7 @@ function* appendStandardPolygons(
   collection: PrimitiveCollection,
   entries: StandardPolygonEntry[],
   polygons: TileRenderResult['polygons'],
-  tileId: string,
+  tileId: SceneTileId,
   tileID: TileID,
   mode: SceneMode,
   allowPicking: boolean,
@@ -743,7 +744,7 @@ interface BufferPolygonBuildState {
   iterator: Generator<void, void>;
 }
 
-function beginBufferPolygonBuild(polygons: TileRenderResult['polygons'], tileID: TileID, tileId: string, heightReference: HeightReference, buckets: BucketMap, zoom: number, allowPicking: boolean): BufferPolygonBuildState {
+function beginBufferPolygonBuild(polygons: TileRenderResult['polygons'], tileID: TileID, tileId: SceneTileId, heightReference: HeightReference, buckets: BucketMap, zoom: number, allowPicking: boolean): BufferPolygonBuildState {
   const entries: BufferPolygonBuildState['entries'] = [];
   return {
     entries,
@@ -759,7 +760,7 @@ function stepBufferPolygonBuild(state: BufferPolygonBuildState, budget: Budget):
   return false;
 }
 
-function* appendBufferPolygonCollections(polygons: TileRenderResult['polygons'], tileID: TileID, tileId: string, heightReference: HeightReference, buckets: BucketMap, zoom: number, entries: BufferPolygonBuildState['entries'], allowPicking: boolean): Generator<void, void> {
+function* appendBufferPolygonCollections(polygons: TileRenderResult['polygons'], tileID: TileID, tileId: SceneTileId, heightReference: HeightReference, buckets: BucketMap, zoom: number, entries: BufferPolygonBuildState['entries'], allowPicking: boolean): Generator<void, void> {
   const layers = new Map<string, TileRenderResult['polygons']>();
   for (let index = 0; index < polygons.length; index++) {
     const primitive = polygons[index];
@@ -779,7 +780,7 @@ function* appendBufferPolygonCollections(polygons: TileRenderResult['polygons'],
   }
 }
 
-function* appendBufferPolygonCollection(polygons: TileRenderResult['polygons'], tileID: TileID, tileId: string, layerId: string, heightReference: HeightReference, bucket: FillBucket, zoom: number, entries: BufferPolygonBuildState['entries'], allowPicking: boolean): Generator<void, void> {
+function* appendBufferPolygonCollection(polygons: TileRenderResult['polygons'], tileID: TileID, tileId: SceneTileId, layerId: string, heightReference: HeightReference, bucket: FillBucket, zoom: number, entries: BufferPolygonBuildState['entries'], allowPicking: boolean): Generator<void, void> {
   let vertexCount = 0;
   let holeCount = 0;
   let triangleCount = 0;
@@ -842,7 +843,7 @@ function* appendBufferPolygonCollection(polygons: TileRenderResult['polygons'], 
   paint.updateCameraPaint(layerFor(bucket, layerId), zoom);
 }
 
-function* appendCircleCollections(points: TileRenderResult['points'], buckets: BucketMap, tileId: string, pixelRatio: number, mode: SceneMode, entries: VectorTileBuildState['entries'], allowPicking: boolean): Generator<void> {
+function* appendCircleCollections(points: TileRenderResult['points'], buckets: BucketMap, tileId: SceneTileId, pixelRatio: number, mode: SceneMode, entries: VectorTileBuildState['entries'], allowPicking: boolean): Generator<void> {
   const layers = new Map<string, CircleCollection>();
   for (const point of points) {
     const layerId = point.layerId;

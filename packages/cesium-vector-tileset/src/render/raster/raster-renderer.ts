@@ -9,6 +9,7 @@ import type { RasterFade } from '../../tile/tile-pyramid';
 import type { MemoryBudgetVisitor } from '../scene/gpu-memory-budget';
 import type { PrimitiveTileUpdate } from '../scene/primitive-tile-update';
 import type { RetainedSurface } from '../scene/scene-collections';
+import type { SceneTileId } from '../scene/scene-tile-id';
 import type { RasterPrimitiveGeometry, RasterStyle, RasterTileCoordinate } from './raster-geometry';
 import type { RasterTextureLease, RasterTextureSource } from './raster-textures';
 import {
@@ -47,7 +48,7 @@ type RasterMaterialImage = RasterTextureData | OffscreenCanvas;
 type TextureSource = HTMLImageElement | ImageBitmap | HTMLCanvasElement | HTMLVideoElement | OffscreenCanvas;
 
 interface RasterTileGeometry {
-  tileId: string;
+  tileId: SceneTileId;
   tileID: TileID;
   layerId: string;
   geometryKey: string;
@@ -87,7 +88,7 @@ interface DynamicRasterBatch {
   image: TextureSource;
   layer: RasterStyleLayer;
   collection: PrimitiveCollection;
-  entries: Map<string, DynamicRasterEntry>;
+  entries: Map<SceneTileId, DynamicRasterEntry>;
   primitive?: Primitive;
   material?: RasterImageMaterial;
   width: number;
@@ -200,7 +201,7 @@ export interface RasterTileUpdate extends PrimitiveTileUpdate {
   /** At least one tile is mid-crossfade: keep frames coming until it completes. */
   fading?: boolean;
   /** A rebuilt batch replaces the physical owner for all its logical tiles. */
-  replacedOwners?: Array<{ previous: Primitive; next: Primitive; parent: PrimitiveCollection; tileIds: ReadonlySet<string> }>;
+  replacedOwners?: Array<{ previous: Primitive; next: Primitive; parent: PrimitiveCollection; tileIds: ReadonlySet<SceneTileId> }>;
   /** A ready owner kept its geometry while adopting a resized texture. */
   textureChanged?: boolean;
 }
@@ -425,7 +426,7 @@ function buildRasterPrimitive(
   tileID: TileID,
   image: RasterMaterialImage,
   layer: RasterStyleLayer,
-  tileId = tileID.key,
+  tileId: SceneTileId,
   tileCoordinates?: readonly RasterTileCoordinate[],
   flippedWindingOrder = false,
   mode?: SceneMode,
@@ -492,11 +493,11 @@ export class RasterTileRenderer {
 
   private readonly _layerCollections = new LayerCollections();
 
-  private _tiles = new Map<string, RasterPrimitiveEntry[]>();
+  private _tiles = new Map<SceneTileId, RasterPrimitiveEntry[]>();
 
   private _tileIdsCache?: string[];
 
-  private readonly _retained = new Set<RetainedSurface & { tileId: string; entries: RasterPrimitiveEntry[] }>();
+  private readonly _retained = new Set<RetainedSurface & { tileId: SceneTileId; entries: RasterPrimitiveEntry[] }>();
 
   private _dynamicBatches = new Map<string, Set<DynamicRasterBatch>>();
 
@@ -542,8 +543,8 @@ export class RasterTileRenderer {
    */
   visitMemoryEntries(visit: MemoryBudgetVisitor): void {
     const countedBatches = new Set<DynamicRasterBatch>();
-    const totals = new Map<string, number>();
-    const count = (tileId: string, entries: readonly RasterPrimitiveEntry[]): void => {
+    const totals = new Map<SceneTileId, number>();
+    const count = (tileId: SceneTileId, entries: readonly RasterPrimitiveEntry[]): void => {
       let bytes = totals.get(tileId) ?? 0;
       for (const entry of entries) {
         if (entry.type === 'static') {
@@ -591,7 +592,7 @@ export class RasterTileRenderer {
   }
 
   /** Read-only query; shared primitives may be visited more than once. */
-  someTilePrimitive(tileId: string, predicate: (primitive: Primitive) => boolean): boolean {
+  someTilePrimitive(tileId: SceneTileId, predicate: (primitive: Primitive) => boolean): boolean {
     const entries = this._tiles.get(tileId);
     if (entries) {
       for (const entry of entries) {
@@ -605,7 +606,7 @@ export class RasterTileRenderer {
     return false;
   }
 
-  private _retainTile(tileId: string): RasterTileUpdate['retained'] {
+  private _retainTile(tileId: SceneTileId): RasterTileUpdate['retained'] {
     const entries = this._tiles.get(tileId);
     if (!entries)
       return undefined;
@@ -625,7 +626,7 @@ export class RasterTileRenderer {
       if (entry.type === 'dynamic')
         entry.batch.sealed = true;
     }
-    const retained: RetainedSurface & { tileId: string; entries: RasterPrimitiveEntry[] } = {
+    const retained: RetainedSurface & { tileId: SceneTileId; entries: RasterPrimitiveEntry[] } = {
       tileId,
       entries,
       parents,
@@ -690,7 +691,7 @@ export class RasterTileRenderer {
     return this._rebuildDynamicBatch(batch);
   }
 
-  takeDisplacedTile(tileId: string, layers: readonly RasterStyleLayer[]): RasterTileUpdate['retained'] {
+  takeDisplacedTile(tileId: SceneTileId, layers: readonly RasterStyleLayer[]): RasterTileUpdate['retained'] {
     const entries = this._tiles.get(tileId);
     if (!entries || entries.every(entry => layers.some(layer => layer.id === entry.layerId))) {
       return undefined;
@@ -708,7 +709,7 @@ export class RasterTileRenderer {
   }
 
   addTile(
-    tileId: string,
+    tileId: SceneTileId,
     tileID: TileID,
     image: RasterMaterialImage | undefined,
     layers: readonly RasterStyleLayer[],
@@ -825,7 +826,7 @@ export class RasterTileRenderer {
   }
 
   private _addDynamicTile(
-    tileId: string,
+    tileId: SceneTileId,
     tileID: TileID,
     image: RasterMaterialImage,
     layers: readonly RasterStyleLayer[],
@@ -912,7 +913,7 @@ export class RasterTileRenderer {
     return update;
   }
 
-  removeTile(tileId: string): RasterTileUpdate {
+  removeTile(tileId: SceneTileId): RasterTileUpdate {
     const entries = this._tiles.get(tileId);
     const update: RasterTileUpdate = { removed: [], added: [], removedMaterials: [] };
     if (!entries)
@@ -1019,7 +1020,7 @@ export class RasterTileRenderer {
     styleRevision = 0,
     forceStyles = false,
     transitionLayerIds?: ReadonlySet<string>,
-    frameOf?: (tileId: string) => RasterFrame | undefined,
+    frameOf?: (tileId: SceneTileId) => RasterFrame | undefined,
   ): RasterTileUpdate {
     const removed: Primitive[] = [];
     const added: Primitive[] = [];
@@ -1112,7 +1113,7 @@ export class RasterTileRenderer {
     // insertion order, so an in-flight iterator would visit the freshly
     // built tile a second time in the same frame and re-run its style
     // evaluation.
-    const rebuildTiles = new Map<string, StaticRasterEntry[]>();
+    const rebuildTiles = new Map<SceneTileId, StaticRasterEntry[]>();
     const videos = new Map<HTMLVideoElement, Set<RasterStyle['resampling']>>();
     const refreshVideo = (entry: RasterPrimitiveEntry): void => {
       if (entry.type !== 'static' || !(typeof HTMLVideoElement !== 'undefined' && entry.sourceIdentity instanceof HTMLVideoElement)
@@ -1200,7 +1201,7 @@ export class RasterTileRenderer {
    * layer, style and geometry), so parent and descendant lookups stay linear
    * in the number of entries.
    */
-  private _updateCrossfades(frameOf?: (tileId: string) => RasterFrame | undefined): void {
+  private _updateCrossfades(frameOf?: (tileId: SceneTileId) => RasterFrame | undefined): void {
     interface CrossfadeGroup {
       /** The first scene-ready entry for each tile key, a fade parent candidate. */
       readyByKey: Map<string, StaticRasterEntry>;
@@ -1285,7 +1286,7 @@ export class RasterTileRenderer {
       entry.material.setCoverage(entry.tileID, children);
   }
 
-  private _rebuildTile(tileId: string, entries: StaticRasterEntry[]): RasterTileUpdate {
+  private _rebuildTile(tileId: SceneTileId, entries: StaticRasterEntry[]): RasterTileUpdate {
     const first = entries[0];
     const removed = this.removeTile(tileId);
     const replacement = this.addTile(

@@ -1,4 +1,5 @@
 import type { CircleBucket } from '../../data/bucket-runtime';
+import type { SceneTileId } from '../scene/scene-tile-id';
 import type { PointRenderPrimitive } from '../vector/tile-conversion';
 import { BoundingSphere, Cartesian2, Cartesian3, Cartesian4, ColorGeometryInstanceAttribute, ComponentDatatype, Geometry, GeometryAttribute, GeometryAttributes, GeometryInstance, GeometryInstanceAttribute, Material, MaterialAppearance, PrimitiveCollection, PrimitiveType, SceneMode, ShowGeometryInstanceAttribute, WebMercatorProjection } from 'cesium';
 import { GeometryPrimitive } from '../geometry/geometry-primitive';
@@ -334,7 +335,7 @@ export class CircleCollection extends RuntimeCircleCollection {
   readonly layerId: string;
   readonly entries: CircleEntry[] = [];
   private readonly _appearance: MaterialAppearance;
-  private readonly _tileId: string;
+  private readonly _tileId: SceneTileId;
   private readonly _mode: SceneMode;
   private readonly _allowPicking: boolean;
   private _subdivided = false;
@@ -343,7 +344,7 @@ export class CircleCollection extends RuntimeCircleCollection {
   private readonly _translate = new Cartesian2();
   private _translateViewport = false;
 
-  constructor(layerId: string, tileId: string, pixelRatio: number, mode: SceneMode, allowPicking = false) {
+  constructor(layerId: string, tileId: SceneTileId, pixelRatio: number, mode: SceneMode, allowPicking = false) {
     super();
     this.layerId = layerId;
     this._tileId = tileId;

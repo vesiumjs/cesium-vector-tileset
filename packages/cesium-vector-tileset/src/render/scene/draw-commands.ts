@@ -1,13 +1,13 @@
 import type { BoundingSphere } from 'cesium';
 import type { ExtrusionDepthScene } from '../vector/extrusion-depth-pass';
 import type { ReplayDrawCommand } from './draw-command-replay';
+import type { DrawVisibility } from './draw-visibility';
 import type { LineVisibilityScene } from './line-visibility';
 import type { RenderFrameState } from './render-frame';
-import type { RetainedSourceStyle } from './tile-residency';
 import { BufferPolygonCollection, DepthFunction, SceneMode, WebMercatorProjection } from 'cesium';
 import { DrawCommand, Pass, RenderState } from '../../cesium-internals';
 import { ExtrusionDepthPass } from '../vector/extrusion-depth-pass';
-import { drawBatchForOwner, linePaintForOwner, retainedStyleForBatch, tileClipForOwner, uniformLineExtentForOwner } from './draw-batch';
+import { drawBatchForOwner, linePaintForOwner, tileClipForOwner, uniformLineExtentForOwner } from './draw-batch';
 import { LineVisibility } from './line-visibility';
 
 const surfaceStates = new WeakMap<object, { ground: object; overlay: object }>();
@@ -117,11 +117,6 @@ interface DrawCommandEntry {
   preparedState?: FrameCommand['renderState'];
   extrusion?: { depth: NativeCommand; states: ReturnType<typeof extrusionState>; translucent: boolean };
 }
-
-const EMPTY_RANKS: ReadonlyMap<string, number> = new Map();
-const EMPTY_HIDDEN: ReadonlyMap<string, ReadonlySet<string>> = new Map();
-const EMPTY_TILES: ReadonlySet<string> = new Set();
-const EMPTY_VISIBILITY: ReadonlyMap<string, boolean> = new Map();
 
 function commandBatch(command: { owner?: object }): ReturnType<typeof drawBatchForOwner> {
   return drawBatchForOwner(command) ?? drawBatchForOwner(command.owner);
@@ -273,14 +268,8 @@ export class DrawCommands {
     frameState: RenderFrameState,
     firstCommand: number,
     mode: SceneMode,
-    layerOrder: ReadonlyMap<string, number>,
+    visibility: DrawVisibility,
     scene?: VisibleScene,
-    tileRanks: ReadonlyMap<string, number> = EMPTY_RANKS,
-    hiddenLayers: ReadonlyMap<string, ReadonlySet<string>> = EMPTY_HIDDEN,
-    hiddenTiles: ReadonlySet<string> = EMPTY_TILES,
-    layerVisibility: ReadonlyMap<string, boolean> = EMPTY_VISIBILITY,
-    firstExtrusionLayerId?: string,
-    retainedStyle?: RetainedSourceStyle,
   ): void {
     this._lineMercatorProjection = (frameState.mapProjection ?? frameState.camera._scene?.mapProjection) instanceof WebMercatorProjection
       ? 1
@@ -292,9 +281,10 @@ export class DrawCommands {
     try {
       this._lineVisibility.prepare(frameState, mode, scene);
       let lastGeometryLayer = -1;
+      const { firstExtrusionLayerId, retainedStyle } = visibility;
       const firstExtrusionLayer = firstExtrusionLayerId === undefined
         ? Infinity
-        : layerOrder.get(firstExtrusionLayerId) ?? Infinity;
+        : visibility.layerOrder.get(firstExtrusionLayerId) ?? Infinity;
       const retainedFirstExtrusionLayer = retainedStyle?.firstExtrusionLayerId === undefined
         ? Infinity
         : retainedStyle.layerOrder.get(retainedStyle.firstExtrusionLayerId) ?? Infinity;
@@ -302,13 +292,7 @@ export class DrawCommands {
       for (let index = firstCommand; index < commands.length; index++) {
         const source = commands[index];
         const batch = commandBatch(source);
-        // Visibility belongs to the live view, including commands from held
-        // and fading generations that no longer appear in renderer records.
-        if (batch && layerVisibility.get(batch.layerId) === false) {
-          continue;
-        }
-        if (batch?.tileId && (hiddenTiles.has(batch.tileId)
-          || (batch.kind !== 'symbol' && hiddenLayers.get(batch.tileId)?.has(batch.layerId)))) {
+        if (batch && visibility.hides(batch)) {
           continue;
         }
         // Native preparation and paint have already run. Zero uniform paint
@@ -355,10 +339,9 @@ export class DrawCommands {
         }
         let record: DrawCommandEntry | undefined;
         if (batch) {
-          // A retained source still owns its old style; backgrounds and live
-          // sources use the latest order even when their layer IDs are reused.
-          const heldStyle = retainedStyleForBatch(batch, retainedStyle);
-          const layer = (heldStyle?.layerOrder ?? layerOrder).get(batch.layerId);
+          // A retained source still owns its old style.
+          const heldStyle = visibility.retainedStyleOf(batch);
+          const layer = (heldStyle?.layerOrder ?? visibility.layerOrder).get(batch.layerId);
           record = this._records.get(source);
           if (!record) {
             record = {
@@ -380,7 +363,7 @@ export class DrawCommands {
             ? 1
             : 0;
           record.tile = batch.tileId
-            ? tileRanks.get(batch.tileId)
+            ? visibility.tileRanks.get(batch.tileId)
             : undefined;
           record.order = index;
           record.surfaceOverlay = record.layer > (heldStyle ? retainedFirstExtrusionLayer : firstExtrusionLayer);

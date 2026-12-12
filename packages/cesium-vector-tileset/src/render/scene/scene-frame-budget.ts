@@ -8,7 +8,7 @@ const MINIMUM_PROGRESS_MS = 2;
 const OVERLOAD_SERVICE_RATIO = 0.05;
 const SAMPLE_COUNT = 32;
 
-type Stage = 'upload' | 'build' | 'paint' | 'placement';
+export type Stage = 'upload' | 'build' | 'paint' | 'placement';
 export type RunnableStages = Record<Stage, boolean>;
 interface ObservedScene {
   preUpdate?: { addEventListener: (listener: (scene?: object) => void) => () => void };

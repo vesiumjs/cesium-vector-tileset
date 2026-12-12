@@ -1,5 +1,6 @@
 import type { Material, Primitive, PrimitiveCollection } from 'cesium';
 import type { RetainedSurface } from './scene-collections';
+import type { SceneTileId } from './scene-tile-id';
 
 /**
  * Primitive-track (raster, pattern) resources one publication adds or
@@ -11,7 +12,7 @@ export interface PrimitiveTileUpdate {
   added: Primitive[];
   /** Materials own the track's textures and are destroyed with the primitives. */
   removedMaterials: Material[];
-  tileId?: string;
+  tileId?: SceneTileId;
   parents?: ReadonlyMap<Primitive, PrimitiveCollection>;
   retained?: RetainedSurface;
 }

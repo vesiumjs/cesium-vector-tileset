@@ -10,6 +10,7 @@ import type { SceneCollections } from './scene-collections';
 import type { TilePublishQueue } from './tile-publish-queue';
 import type { TileResidency } from './tile-residency';
 import { rasterSourceInfo } from '../raster/raster-renderer';
+import { sceneTileId } from './scene-tile-id';
 
 interface SourceRenderState {
   renderableIds: readonly string[];
@@ -144,7 +145,7 @@ export class SourceRenderSync {
         ready = false;
         continue;
       }
-      const tileId = `${sourceId}/${tileKey}`;
+      const tileId = sceneTileId(sourceId, tileKey);
       if (this._tilePublishQueue.has(tileId)) {
         continue;
       }

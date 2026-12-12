@@ -4,6 +4,7 @@ import type { VectorCollection } from '../vector/vector-tile-renderer';
 import type { Budget } from './frame-budget';
 import type { PrimitiveTileUpdate } from './primitive-tile-update';
 import type { RenderFrameState } from './render-frame';
+import type { SceneTileId } from './scene-tile-id';
 import type { TileGeneration } from './tile-generation';
 import type { SymbolPublication, TilePublishResult, VectorPublication } from './tile-publish-queue';
 import { BufferPolygonCollection, PrimitiveCollection as CesiumPrimitiveCollection, Primitive } from 'cesium';
@@ -25,8 +26,8 @@ export interface RetainedSurface {
 }
 
 interface TileVisibility {
-  hiddenLayers: ReadonlyMap<string, ReadonlySet<string>>;
-  hiddenSymbols: ReadonlySet<string>;
+  hiddenLayers: ReadonlyMap<SceneTileId, ReadonlySet<string>>;
+  hiddenSymbols: ReadonlySet<SceneTileId>;
 }
 interface FirstUpdate {
   index: number;
@@ -35,7 +36,7 @@ interface FirstUpdate {
 }
 interface SceneReplacement {
   kind: 'vector' | 'symbol';
-  tileId: string;
+  tileId: SceneTileId;
   old: Set<SceneCollection>;
   next: Set<SceneCollection>;
   waiting: Set<SceneCollection>;
@@ -179,7 +180,7 @@ function captureUploadedBytes(collection: SceneCollection): void {
 
 export interface SceneCollectionsOptions {
   requestRender: () => void;
-  isSymbolPlaced: (tileId: string) => boolean;
+  isSymbolPlaced: (tileId: SceneTileId) => boolean;
   /** Returns the vector renderer's draped collection to its pool. */
   releaseDrapedCollection: (collection: VectorCollection) => void;
   /** Prepares first paint within the budget; false keeps the collection queued. */
@@ -204,7 +205,7 @@ export class SceneCollections {
 
   private readonly _releaseVectorCollection: (collection: VectorCollection) => void;
 
-  private readonly _isSymbolPlaced: (tileId: string) => boolean;
+  private readonly _isSymbolPlaced: (tileId: SceneTileId) => boolean;
 
   private readonly _preparePaint: (collection: SceneCollection, budget?: Budget) => boolean;
 
@@ -447,7 +448,7 @@ export class SceneCollections {
     this.queueFirstUpdate(update.added, false);
   }
 
-  private _applySymbolPublication(tileId: string, symbol: SymbolPublication): void {
+  private _applySymbolPublication(tileId: SceneTileId, symbol: SymbolPublication): void {
     const firstUpdates = symbol.added.filter(collection => !readyPrimitives(collection));
     const old = new Set<PrimitiveCollection>();
     const abandoned = new Set<PrimitiveCollection>();
@@ -591,7 +592,7 @@ export class SceneCollections {
 
   private _beginReplacement(
     kind: SceneReplacement['kind'],
-    tileId: string,
+    tileId: SceneTileId,
     old: Set<SceneCollection>,
     next: Set<SceneCollection>,
     waiting = new Set(next),
@@ -618,7 +619,7 @@ export class SceneCollections {
   }
 
   /** Restore resident buffers through the existing hidden-upload handoff. */
-  restoreWhenReady(tileId: string, collections: readonly VectorCollection[]): void {
+  restoreWhenReady(tileId: SceneTileId, collections: readonly VectorCollection[]): void {
     let replacement = [...this._replacements].find(item => item.kind === 'vector' && item.tileId === tileId);
     if (!replacement) {
       replacement = this._beginReplacement('vector', tileId, new Set(), new Set(collections));
@@ -641,7 +642,7 @@ export class SceneCollections {
   }
 
   /** Replace a paint collection after the new one completes its first GPU update. */
-  replaceWhenReady(tileId: string, old: VectorCollection, next: VectorCollection): void {
+  replaceWhenReady(tileId: SceneTileId, old: VectorCollection, next: VectorCollection): void {
     const replacements = this._replacementForCollection.get(old);
     if (replacements) {
       for (const replacement of [...replacements]) {
@@ -739,7 +740,7 @@ export class SceneCollections {
 
   /** Query drawable coverage, including partial uploads and every held predecessor. */
   someDrawableCollection(
-    tileId: string,
+    tileId: SceneTileId,
     kind: SceneReplacement['kind'],
     queryCurrent: (predicate: (collection: SceneCollection) => boolean) => boolean,
     predicate: (collection: SceneCollection) => boolean,
@@ -921,7 +922,7 @@ export class SceneCollections {
     }
   }
 
-  hasPendingReplacement(tileId: string): boolean {
+  hasPendingReplacement(tileId: SceneTileId): boolean {
     for (const replacement of this._replacements) {
       if (replacement.tileId === tileId) {
         return true;

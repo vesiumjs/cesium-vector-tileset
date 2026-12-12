@@ -1,4 +1,5 @@
 import type { RetainedSurface, SceneCollectionsOptions } from '../../scene/scene-collections';
+import type { SceneTileId } from '../../scene/scene-tile-id';
 import type { TilePublishResult } from '../../scene/tile-publish-queue';
 import { PrimitiveCollection, SceneMode, TextureMagnificationFilter, TextureMinificationFilter } from 'cesium';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -11,6 +12,7 @@ import { UNBOUNDED_BUDGET } from '../../scene/frame-budget';
 import { destroyPrimitiveResources } from '../../scene/primitive-tile-update';
 import { collectionGpuBytes } from '../../scene/resource-memory';
 import { SceneCollections } from '../../scene/scene-collections';
+import { sceneTileId } from '../../scene/scene-tile-id';
 import { TileGeneration } from '../../scene/tile-generation';
 import { RasterCoverage } from '../raster-coverage';
 import { RasterTileRenderer } from '../raster-renderer';
@@ -77,7 +79,12 @@ function fixture() {
   return { layer, renderer, image, tileID };
 }
 
-function publishSurface(scene: SceneCollections, tileId: string, tileID: OverscaledTileID, retained: RetainedSurface, complete = true): { next: PrimitiveCollection; generation: TileGeneration } {
+const FIRST_TILE = sceneTileId('source', 'first');
+const SECOND_TILE = sceneTileId('source', 'second');
+const THIRD_TILE = sceneTileId('source', 'third');
+const VIDEO_TILE = sceneTileId('source', 'video');
+
+function publishSurface(scene: SceneCollections, tileId: SceneTileId, tileID: OverscaledTileID, retained: RetainedSurface, complete = true): { next: PrimitiveCollection; generation: TileGeneration } {
   const next = new PrimitiveCollection();
   const tile = new Tile(tileID, 512);
   const progress = {
@@ -120,8 +127,8 @@ describe('raster resource ownership', () => {
       (primitive.appearance.material as typeof primitive.appearance.material & { update: (context: object) => void }).update(context);
     };
     try {
-      const parent = renderer.addTile('source/parent', tileID, image, [layer], layer).added[0];
-      const child = renderer.addTile('source/child', childID, childImage, [layer], layer).added[0];
+      const parent = renderer.addTile(sceneTileId('source', 'parent'), tileID, image, [layer], layer).added[0];
+      const child = renderer.addTile(sceneTileId('source', 'child'), childID, childImage, [layer], layer).added[0];
       vi.spyOn(parent, 'ready', 'get').mockReturnValue(true);
       vi.spyOn(child, 'ready', 'get').mockReturnValue(true);
       const frame = (id: string) => ({
@@ -142,7 +149,7 @@ describe('raster resource ownership', () => {
       expect(child.appearance.material.uniforms.parentImage).toBe(parentSampler);
       const parentUploads = textures.uploads.filter(upload => upload.source === image);
       expect(parentUploads).toHaveLength(1);
-      destroyPrimitiveResources(renderer.removeTile('source/parent'));
+      destroyPrimitiveResources(renderer.removeTile(sceneTileId('source', 'parent')));
       expect(parentUploads[0].destroy).not.toHaveBeenCalled();
       renderer.update(0, false, undefined, frame);
       expect(child.appearance.material.uniforms.u_mix).toBe(0);
@@ -167,7 +174,7 @@ describe('raster resource ownership', () => {
       videoHeight: { value: 4 },
     });
     try {
-      const update = renderer.addTile('video', tileID, video, [layer, overlay], layer);
+      const update = renderer.addTile(VIDEO_TILE, tileID, video, [layer, overlay], layer);
       const copies = update.added.map(primitive => vi.spyOn(primitive.appearance.material as typeof primitive.appearance.material & { copyImage: (image: HTMLVideoElement) => void }, 'copyImage'));
       renderer.update();
       expect(copies.reduce((sum, copy) => sum + copy.mock.calls.length, 0)).toBe(1);
@@ -219,8 +226,8 @@ describe('raster resource ownership', () => {
     const childImage = document.createElement('canvas');
     childImage.width = childImage.height = 64;
     try {
-      const parent = renderer.addTile('source/parent', tileID, image, [layer], layer).added[0];
-      const child = renderer.addTile('source/child', childID, childImage, [layer], layer).added[0];
+      const parent = renderer.addTile(sceneTileId('source', 'parent'), tileID, image, [layer], layer).added[0];
+      const child = renderer.addTile(sceneTileId('source', 'child'), childID, childImage, [layer], layer).added[0];
       vi.spyOn(parent, 'ready', 'get').mockReturnValue(true);
       const ready = vi.spyOn(child, 'ready', 'get').mockReturnValue(false);
       const fade = (id: string) => id === 'source/child'
@@ -266,7 +273,7 @@ describe('raster resource ownership', () => {
       expect(child.appearance.material.uniforms.u_fade).toBe(1);
       // An outgoing source retains its complete existing presentation;
       // current-source fade state cannot mutate or bind its generation.
-      const removed = renderer.removeTile('source/parent');
+      const removed = renderer.removeTile(sceneTileId('source', 'parent'));
       destroyPrimitiveResources(removed);
       renderer.update(0, false, undefined, fade);
       expect(child.appearance.material.uniforms.u_mix).toBe(0);
@@ -292,8 +299,8 @@ describe('raster resource ownership', () => {
     };
     const maskUploads = () => textures.uploads.filter(upload => 'arrayBufferView' in upload.source);
     try {
-      const parent = renderer.addTile('source/parent', tileID, image, [layer], layer).added[0];
-      const a = renderer.addTile('source/a', childA, canvas(), [layer], layer).added[0];
+      const parent = renderer.addTile(sceneTileId('source', 'parent'), tileID, image, [layer], layer).added[0];
+      const a = renderer.addTile(sceneTileId('source', 'a'), childA, canvas(), [layer], layer).added[0];
       vi.spyOn(parent, 'ready', 'get').mockReturnValue(true);
       vi.spyOn(a, 'ready', 'get').mockReturnValue(true);
       renderer.update(0, false, undefined, () => ({ source: layer }));
@@ -301,10 +308,10 @@ describe('raster resource ownership', () => {
       expect(parent.appearance.material.uniforms.u_coverage_size).toBe(2);
       // A hidden or first-update-queued primitive reaches Cesium's update
       // without ever reaching RasterImageMaterial.update.
-      destroyPrimitiveResources(renderer.removeTile('source/a'));
+      destroyPrimitiveResources(renderer.removeTile(sceneTileId('source', 'a')));
       renderer.update(0, false, undefined, () => ({ source: layer }));
       expect(parent.appearance.material.uniforms.u_coverage_size).toBe(0);
-      const b = renderer.addTile('source/b', childB, canvas(), [layer], layer).added[0];
+      const b = renderer.addTile(sceneTileId('source', 'b'), childB, canvas(), [layer], layer).added[0];
       vi.spyOn(b, 'ready', 'get').mockReturnValue(true);
       renderer.update(0, false, undefined, () => ({ source: layer }));
       expect(parent.appearance.material.uniforms.u_coverage_size).toBe(2);
@@ -318,18 +325,18 @@ describe('raster resource ownership', () => {
   it('preserves a ready batch when neighbouring tiles and its texture dimensions change', () => {
     const { layer, renderer, image, tileID } = fixture();
     try {
-      const initial = renderer.addTile('first', tileID, image, [layer], layer, true);
+      const initial = renderer.addTile(FIRST_TILE, tileID, image, [layer], layer, true);
       const ready = initial.added[0];
       vi.spyOn(ready, 'ready', 'get').mockReturnValue(true);
-      const neighbour = renderer.addTile('second', tileID, image, [layer], layer, true);
+      const neighbour = renderer.addTile(SECOND_TILE, tileID, image, [layer], layer, true);
       expect(neighbour.removed).not.toContain(ready);
       expect(renderer.collections.get(layer.id)!.contains(ready)).toBe(true);
       destroyPrimitiveResources(neighbour);
-      const third = renderer.addTile('third', tileID, image, [layer], layer, true);
+      const third = renderer.addTile(THIRD_TILE, tileID, image, [layer], layer, true);
       destroyPrimitiveResources(third);
       const neighbourOwner = third.added[0];
       vi.spyOn(neighbourOwner, 'ready', 'get').mockReturnValue(true);
-      const removing = renderer.removeTile('second');
+      const removing = renderer.removeTile(SECOND_TILE);
       expect(removing.removed).not.toContain(neighbourOwner);
       expect(renderer.collections.get(layer.id)!.contains(neighbourOwner)).toBe(true);
       const appearance = ready.appearance;
@@ -354,7 +361,7 @@ describe('raster resource ownership', () => {
       expect(ready.appearance.material).toBe(material);
       expect(material.minificationFilter).toBe(TextureMinificationFilter.NEAREST);
       expect(material.magnificationFilter).toBe(TextureMagnificationFilter.NEAREST);
-      const last = renderer.removeTile('third');
+      const last = renderer.removeTile(THIRD_TILE);
       expect(last.removed).toContain(neighbourOwner);
       destroyPrimitiveResources(last);
       expect(ready.isDestroyed()).toBe(false);
@@ -368,20 +375,20 @@ describe('raster resource ownership', () => {
     const scene = new SceneCollections(root, RASTER_ONLY_SCENE);
     root.add(renderer.collections.get(layer.id)!);
     try {
-      destroyPrimitiveResources(renderer.addTile('first', tileID, image, [layer], layer, true));
-      destroyPrimitiveResources(renderer.addTile('second', tileID, image, [layer], layer, true));
+      destroyPrimitiveResources(renderer.addTile(FIRST_TILE, tileID, image, [layer], layer, true));
+      destroyPrimitiveResources(renderer.addTile(SECOND_TILE, tileID, image, [layer], layer, true));
       const nextImage = document.createElement('canvas');
       nextImage.width = image.width;
       nextImage.height = image.height;
-      const first = renderer.addTile('first', tileID, nextImage, [layer], layer, true);
+      const first = renderer.addTile(FIRST_TILE, tileID, nextImage, [layer], layer, true);
       scene.applyRasterUpdate(first);
-      const second = renderer.addTile('second', tileID, nextImage, [layer], layer, true);
+      const second = renderer.addTile(SECOND_TILE, tileID, nextImage, [layer], layer, true);
       scene.applyRasterUpdate(second);
       scene.flushRemovals();
       expect(first.retained!.visible).toBe(true);
       expect(second.retained!.visible).toBe(true);
-      expect(scene.hasPendingReplacement('first')).toBe(true);
-      expect(scene.hasPendingReplacement('second')).toBe(true);
+      expect(scene.hasPendingReplacement(FIRST_TILE)).toBe(true);
+      expect(scene.hasPendingReplacement(SECOND_TILE)).toBe(true);
       // No upload allowance: neither logical tile can complete merely because
       // adding its neighbour replaced the shared Native owner.
       scene.pumpFirstUpdates({ mode: SceneMode.SCENE3D, commandList: [] } as never, { exhausted: true }, undefined, false);
@@ -401,8 +408,8 @@ describe('raster resource ownership', () => {
       scene.flushRemovals();
       expect(first.retained!.visible).toBe(false);
       expect(second.retained!.visible).toBe(false);
-      expect(scene.hasPendingReplacement('first')).toBe(false);
-      expect(scene.hasPendingReplacement('second')).toBe(false);
+      expect(scene.hasPendingReplacement(FIRST_TILE)).toBe(false);
+      expect(scene.hasPendingReplacement(SECOND_TILE)).toBe(false);
       expect(finalOwner.show).toBe(true);
       expect(scene.pendingFirstUpdateCount).toBe(0);
       // Evicting one logical tile during another shared successor build must
@@ -410,16 +417,16 @@ describe('raster resource ownership', () => {
       const lastImage = document.createElement('canvas');
       lastImage.width = nextImage.width;
       lastImage.height = nextImage.height;
-      const nextFirst = renderer.addTile('first', tileID, lastImage, [layer], layer, true);
+      const nextFirst = renderer.addTile(FIRST_TILE, tileID, lastImage, [layer], layer, true);
       scene.applyRasterUpdate(nextFirst);
-      const nextSecond = renderer.addTile('second', tileID, lastImage, [layer], layer, true);
+      const nextSecond = renderer.addTile(SECOND_TILE, tileID, lastImage, [layer], layer, true);
       scene.applyRasterUpdate(nextSecond);
-      scene.applyRasterUpdate(renderer.removeTile('first'));
+      scene.applyRasterUpdate(renderer.removeTile(FIRST_TILE));
       scene.flushRemovals();
       expect(nextFirst.retained!.visible).toBe(false);
       expect(nextSecond.retained!.visible).toBe(true);
-      expect(scene.hasPendingReplacement('first')).toBe(false);
-      expect(scene.hasPendingReplacement('second')).toBe(true);
+      expect(scene.hasPendingReplacement(FIRST_TILE)).toBe(false);
+      expect(scene.hasPendingReplacement(SECOND_TILE)).toBe(true);
     }
     finally {
       scene.clearPendingReplacements();
@@ -443,18 +450,18 @@ describe('raster resource ownership', () => {
     for (const parent of renderer.collections.values())
       root.add(parent);
     try {
-      const original = renderer.addTile('first', tileID, image, [layer, overlay], layer);
-      const retained = renderer.takeDisplacedTile('first', [])!;
-      publishSurface(scene, 'first', tileID, retained, false);
+      const original = renderer.addTile(FIRST_TILE, tileID, image, [layer, overlay], layer);
+      const retained = renderer.takeDisplacedTile(FIRST_TILE, [])!;
+      publishSurface(scene, FIRST_TILE, tileID, retained, false);
       const clear = {
-        hiddenLayers: new Map<string, ReadonlySet<string>>(),
-        hiddenSymbols: new Set<string>(),
+        hiddenLayers: new Map<SceneTileId, ReadonlySet<string>>(),
+        hiddenSymbols: new Set<SceneTileId>(),
       };
       const covered = {
         ...clear,
         hiddenLayers: new Map([
           [
-            'first',
+            FIRST_TILE,
             new Set([layer.id]),
           ],
         ]),
@@ -481,15 +488,15 @@ describe('raster resource ownership', () => {
     root.add(renderer.collections.get(layer.id)!);
     let cancelled: PrimitiveCollection | undefined;
     try {
-      destroyPrimitiveResources(renderer.addTile('first', tileID, image, [layer], layer, true));
-      const shared = renderer.addTile('second', tileID, image, [layer], layer, true);
+      destroyPrimitiveResources(renderer.addTile(FIRST_TILE, tileID, image, [layer], layer, true));
+      const shared = renderer.addTile(SECOND_TILE, tileID, image, [layer], layer, true);
       destroyPrimitiveResources(shared);
       const primitive = shared.added[0];
       const destroy = vi.spyOn(primitive, 'destroy');
-      const first = renderer.takeDisplacedTile('first', [])!;
-      const second = renderer.takeDisplacedTile('second', [])!;
-      cancelled = publishSurface(scene, 'first', tileID, first, false).next;
-      publishSurface(scene, 'second', tileID, second, false);
+      const first = renderer.takeDisplacedTile(FIRST_TILE, [])!;
+      const second = renderer.takeDisplacedTile(SECOND_TILE, [])!;
+      cancelled = publishSurface(scene, FIRST_TILE, tileID, first, false).next;
+      publishSurface(scene, SECOND_TILE, tileID, second, false);
       scene.detach(cancelled);
       expect(scene.flushRemovals()).toBe(true);
       expect(scene.flushRemovals()).toBe(false);
@@ -530,19 +537,19 @@ describe('raster resource ownership', () => {
     };
     const otherTileID = new OverscaledTileID(12, 0, 12, 2049, 1362, mercatorWorld);
     try {
-      destroyPrimitiveResources(renderer.addTile('first', tileID, image, [layer], layer, true));
+      destroyPrimitiveResources(renderer.addTile(FIRST_TILE, tileID, image, [layer], layer, true));
       const singletonBytes = memory();
-      const shared = renderer.addTile('second', otherTileID, image, [layer], layer, true);
+      const shared = renderer.addTile(SECOND_TILE, otherTileID, image, [layer], layer, true);
       destroyPrimitiveResources(shared);
       expect(renderer.collections.get(layer.id)!.length).toBe(1);
       expect(memory() - collectionGpuBytes(shared.added[0])).toBe(textureBytes);
       const oldBytes = memory();
 
       // A held old batch counts once alongside its new generation.
-      const first = renderer.takeDisplacedTile('first', [])!;
-      const second = renderer.takeDisplacedTile('second', [])!;
+      const first = renderer.takeDisplacedTile(FIRST_TILE, [])!;
+      const second = renderer.takeDisplacedTile(SECOND_TILE, [])!;
       expect(memory()).toBe(oldBytes);
-      const successor = renderer.addTile('first', tileID, image, [layer], layer, true);
+      const successor = renderer.addTile(FIRST_TILE, tileID, image, [layer], layer, true);
       expect(memory()).toBe(oldBytes + singletonBytes);
       first.setVisible(false);
       first.release();
@@ -554,11 +561,11 @@ describe('raster resource ownership', () => {
 
       // Removing the tile charged for a batch transfers the texture to the
       // surviving tile rather than dropping or duplicating it.
-      destroyPrimitiveResources(renderer.addTile('second', otherTileID, image, [layer], layer, true));
-      destroyPrimitiveResources(renderer.removeTile('first'));
+      destroyPrimitiveResources(renderer.addTile(SECOND_TILE, otherTileID, image, [layer], layer, true));
+      destroyPrimitiveResources(renderer.removeTile(FIRST_TILE));
       const surviving = renderer.collections.get(layer.id)!.get(0);
       expect(memory() - collectionGpuBytes(surviving)).toBe(textureBytes);
-      destroyPrimitiveResources(renderer.removeTile('second'));
+      destroyPrimitiveResources(renderer.removeTile(SECOND_TILE));
       expect(memory()).toBe(0);
     }
     finally { destroyPrimitiveResources(renderer.clear()); }
@@ -570,26 +577,26 @@ describe('raster resource ownership', () => {
     const scene = new SceneCollections(root, RASTER_ONLY_SCENE);
     root.add(renderer.collections.get(layer.id)!);
     try {
-      destroyPrimitiveResources(renderer.addTile('first', tileID, image, [layer], layer, true));
+      destroyPrimitiveResources(renderer.addTile(FIRST_TILE, tileID, image, [layer], layer, true));
       const secondTileID = new OverscaledTileID(12, 0, 12, 2049, 1362, mercatorWorld);
-      const shared = renderer.addTile('second', secondTileID, image, [layer], layer, true);
+      const shared = renderer.addTile(SECOND_TILE, secondTileID, image, [layer], layer, true);
       destroyPrimitiveResources(shared);
       const primitive = shared.added[0];
       const destroy = vi.spyOn(primitive, 'destroy');
       const destroyMaterial = vi.spyOn(primitive.appearance.material, 'destroy');
-      const first = renderer.takeDisplacedTile('first', []);
-      const second = renderer.takeDisplacedTile('second', []);
+      const first = renderer.takeDisplacedTile(FIRST_TILE, []);
+      const second = renderer.takeDisplacedTile(SECOND_TILE, []);
       expect(first).toBeDefined();
       expect(second).toBeDefined();
       const parent = renderer.collections.get(layer.id)!;
       destroyPrimitiveResources(renderer.setLayers([], new Map([
         [layer.id, 0],
       ])));
-      const firstNext = publishSurface(scene, 'first', tileID, first!);
-      const secondNext = publishSurface(scene, 'second', secondTileID, second!, false);
-      const hasHeldCoverage = (tileId: string) => scene.someDrawableCollection(tileId, 'vector', () => false, owner => owner === primitive);
-      expect(hasHeldCoverage('first')).toBe(true);
-      expect(hasHeldCoverage('second')).toBe(true);
+      const firstNext = publishSurface(scene, FIRST_TILE, tileID, first!);
+      const secondNext = publishSurface(scene, SECOND_TILE, secondTileID, second!, false);
+      const hasHeldCoverage = (tileId: SceneTileId) => scene.someDrawableCollection(tileId, 'vector', () => false, owner => owner === primitive);
+      expect(hasHeldCoverage(FIRST_TILE)).toBe(true);
+      expect(hasHeldCoverage(SECOND_TILE)).toBe(true);
       // Give only the first successor its readiness turn. The second remains
       // queued, so the old texture and its second tile must remain drawable.
       scene.pumpFirstUpdates({ mode: SceneMode.SCENE3D, commandList: [] } as never, UNBOUNDED_BUDGET);
@@ -599,8 +606,8 @@ describe('raster resource ownership', () => {
       expect(primitive.show).toBe(true);
       expect(first!.visible).toBe(false);
       expect(second!.visible).toBe(true);
-      expect(hasHeldCoverage('first')).toBe(false);
-      expect(hasHeldCoverage('second')).toBe(true);
+      expect(hasHeldCoverage(FIRST_TILE)).toBe(false);
+      expect(hasHeldCoverage(SECOND_TILE)).toBe(true);
       expect(primitive.isDestroyed()).toBe(false);
       expect(renderer.collectUnusedLayerCollections()).toEqual([]);
       expect(destroy).not.toHaveBeenCalled();

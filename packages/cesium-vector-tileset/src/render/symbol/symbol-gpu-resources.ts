@@ -2,6 +2,7 @@ import type { Camera, MapProjection, Material, SceneMode } from 'cesium';
 import type { ProgramConfiguration } from '../../data/program-configuration';
 import type { EvaluatedZoomSize, SizeData } from '../../symbol/symbol-size';
 import type { TilesetPickObject } from '../../tileset-types';
+import type { SceneTileId } from '../scene/scene-tile-id';
 import type { SymbolPrimitiveGeometry } from './symbol-geometry';
 import type { SymbolTranslation } from './symbol-translation';
 import { BoundingSphere, Cartesian2, ComponentDatatype, Geometry, GeometryAttribute, GeometryAttributes, GeometryInstance, GeometryInstanceAttribute, MaterialAppearance, Primitive, PrimitiveCollection, PrimitiveType, ShowGeometryInstanceAttribute } from 'cesium';
@@ -1005,7 +1006,7 @@ function pickGeometries(half: SymbolHalf): Geometry[] {
  * textures are still shared, while every Primitive remains a reorderable
  * unit in painter order. Each instance keeps its per-layer pick identity.
  */
-export function mergeSymbolHalves(tileId: string, halves: readonly SymbolHalf[]): MergedSymbolCollections | undefined {
+export function mergeSymbolHalves(tileId: SceneTileId, halves: readonly SymbolHalf[]): MergedSymbolCollections | undefined {
   interface Group {
     instances: GeometryInstance[];
     halves: Array<{ half: SymbolHalf; vertexStart: number }>;

@@ -13,9 +13,11 @@ import { CesiumVectorTileset } from '../cesium-vector-tileset';
 import { mercatorWorld } from '../geo/world-coordinate-helper';
 import { cameraFrame } from '../render/scene/__test__/camera-helper';
 import { drawBatchForOwner, registerDrawLayers } from '../render/scene/draw-batch';
+import { DrawVisibility } from '../render/scene/draw-visibility';
 import { UNBOUNDED_BUDGET } from '../render/scene/frame-budget';
 import { sourceTileLodForFrame, zoomForFrame } from '../render/scene/render-frame';
 import { SceneCollections } from '../render/scene/scene-collections';
+import { sceneTileId } from '../render/scene/scene-tile-id';
 import { TileGeneration } from '../render/scene/tile-generation';
 import { buildVectorTile, squareFillBucket } from '../render/vector/__test__/vector-tile-helper';
 import { EvaluationParameters } from '../style/evaluation-parameters';
@@ -139,7 +141,7 @@ async function uploadedWaterLifecycle(tileID = new OverscaledTileID(13, 0, 13, 4
   data.uses = 1;
   data.buckets.water = bucket;
   pyramid._activeTiles.setTile(tileID.key, data);
-  const tileId = `world/${tileID.key}`;
+  const tileId = sceneTileId('world', tileID.key);
   buildVectorTile(internals.vector, {
     mode,
     tileId,
@@ -712,26 +714,31 @@ describe('primitive frame lifecycle', () => {
       layer.recalculate(new EvaluationParameters(0), []);
       const bucket = squareFillBucket(layer, 0, tileID.canonical);
       buildVectorTile(renderer, {
-        tileId: `land/${tileID.key}`,
+        tileId: sceneTileId('land', tileID.key),
         buckets: { land: bucket },
         tileID,
       });
-      const [collection] = renderer.getTileCollections(`land/${tileID.key}`);
+      const [collection] = renderer.getTileCollections(sceneTileId('land', tileID.key));
       expect(collection).toBeInstanceOf(BufferPolygonCollection);
       expect((collection as BufferPolygonCollection).heightReference).toBe(HeightReference.CLAMP_TO_GROUND);
       sceneCollections.add(collection!);
-      renderer.markDrapedCollections(1, new Map([
-        ['land', 0],
-      ]));
+      const landVisibility = new DrawVisibility({
+        layerOrder: new Map([
+          ['land', 0],
+        ]),
+        layerVisibility: new Map(),
+        tileRanks: new Map(),
+        hiddenTiles: new Set(),
+        hiddenLayers: new Map(),
+      });
+      renderer.markDrapedCollections(1, landVisibility);
       expect(provider.markForFrame).toHaveBeenCalledWith(collection, 1, HeightReference.CLAMP_TO_GROUND);
 
       provider.markForFrame.mockClear();
       sceneCollections.syncDrapedVisibility(new Map([
         ['land', false],
       ]));
-      renderer.markDrapedCollections(2, new Map([
-        ['land', 0],
-      ]));
+      renderer.markDrapedCollections(2, landVisibility);
       expect(provider.markForFrame).not.toHaveBeenCalled();
       expect(provider.remove).toHaveBeenCalledWith(collection);
       // Cesium's next Native collection pass sees show, not our provider removal.
@@ -739,9 +746,7 @@ describe('primitive frame lifecycle', () => {
       sceneCollections.syncDrapedVisibility(new Map([
         ['land', true],
       ]));
-      renderer.markDrapedCollections(3, new Map([
-        ['land', 0],
-      ]));
+      renderer.markDrapedCollections(3, landVisibility);
       expect(collection!.show).toBe(true);
       expect(provider.markForFrame).toHaveBeenCalledWith(collection, 3, HeightReference.CLAMP_TO_GROUND);
 
@@ -750,9 +755,7 @@ describe('primitive frame lifecycle', () => {
       tileset.show = false;
       tileset.update(state);
       expect(provider.remove).toHaveBeenCalledWith(collection);
-      renderer.markDrapedCollections(2, new Map([
-        ['land', 0],
-      ]));
+      renderer.markDrapedCollections(2, landVisibility);
       expect(replacement.markForFrame).toHaveBeenCalledWith(collection, 2, HeightReference.CLAMP_TO_GROUND);
       tileset.destroy();
       expect(replacement.remove).toHaveBeenCalledWith(collection);
@@ -822,8 +825,8 @@ describe('primitive frame lifecycle', () => {
       expect(nativeVisible()).toEqual([]);
 
       // Repaint while hidden still owns an upload handoff.
-      scene.replaceWhenReady('land/tile', old, next);
-      expect(scene.hasPendingReplacement('land/tile')).toBe(true);
+      scene.replaceWhenReady(sceneTileId('land', 'tile'), old, next);
+      expect(scene.hasPendingReplacement(sceneTileId('land', 'tile'))).toBe(true);
       scene.syncDrapedVisibility(new Map([
         ['land', true],
       ]));
@@ -846,7 +849,7 @@ describe('primitive frame lifecycle', () => {
       ]));
       vi.spyOn(next, 'update').mockImplementation(() => {});
       scene.pumpFirstUpdates(frame(), UNBOUNDED_BUDGET);
-      expect(scene.hasPendingReplacement('land/tile')).toBe(false);
+      expect(scene.hasPendingReplacement(sceneTileId('land', 'tile'))).toBe(false);
       expect(nativeVisible()).toEqual([]);
       scene.syncDrapedVisibility(new Map([
         ['land', true],

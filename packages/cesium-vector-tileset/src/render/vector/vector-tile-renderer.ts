@@ -6,9 +6,10 @@ import type {
 import type { DashAtlas } from '../../assets/dash-atlas';
 import type { FeatureIndex } from '../../data/feature-index';
 import type { DashRow } from '../../source/worker-source';
+import type { DrawVisibility } from '../scene/draw-visibility';
 import type { MemoryBudgetVisitor } from '../scene/gpu-memory-budget';
+import type { SceneTileId } from '../scene/scene-tile-id';
 import type { TileGeneration } from '../scene/tile-generation';
-import type { RetainedSourceStyle } from '../scene/tile-residency';
 import type { ExtrusionLighting } from './extrusion-geometry';
 import type { TileRenderResult } from './tile-conversion';
 import type { VectorCameraPaintSnapshot, VectorCollectionReplacement, VectorPaintFrame, VectorPaintPreparation, VectorPaintState } from './vector-paint-updater';
@@ -20,7 +21,7 @@ import {
 } from 'cesium';
 import { DashMaterial } from '../line/dash-material';
 import { discardLineBuild } from '../line/line-renderer';
-import { drawBatchForOwner, drawLayersForOwner, registerDrawLayers, retainedStyleForBatch } from '../scene/draw-batch';
+import { drawBatchForOwner, drawLayersForOwner, registerDrawLayers } from '../scene/draw-batch';
 import { FeaturePicking } from '../scene/feature-picking';
 import { collectionGpuBytes } from '../scene/resource-memory';
 import { RetiredPool } from '../scene/retired-pool';
@@ -77,9 +78,9 @@ export interface VectorTileRecord {
  * every kind after the first non-empty one.
  */
 export class VectorTileRenderer {
-  private _records: Map<string, VectorTileRecord> = new Map();
+  private _records: Map<SceneTileId, VectorTileRecord> = new Map();
 
-  private readonly _tileForCollection = new WeakMap<object, string>();
+  private readonly _tileForCollection = new WeakMap<object, SceneTileId>();
 
   // Scene owns destruction after a record hands off its physical collections.
   // Keep their allocation identities until that destruction actually happens.
@@ -213,7 +214,7 @@ export class VectorTileRenderer {
    * the fills and they vanish. Call after all publishes and replacements so
    * same-frame collections are marked without a one-frame gap.
    */
-  markDrapedCollections(frameNumber: number, layerOrder: ReadonlyMap<string, number>, retainedStyle?: RetainedSourceStyle): boolean {
+  markDrapedCollections(frameNumber: number, visibility: DrawVisibility): boolean {
     if (!this._isDraping()) {
       return false;
     }
@@ -231,8 +232,7 @@ export class VectorTileRenderer {
     for (const collection of this._drapeHolds)
       owned.add(collection);
     const ordered = [...owned].filter(collection => collection.show).map((collection) => {
-      const heldStyle = retainedStyleForBatch(drawBatchForOwner(collection), retainedStyle);
-      const order = heldStyle?.layerOrder ?? layerOrder;
+      const order = visibility.layerOrderOf(drawBatchForOwner(collection));
       let rank = Infinity;
       for (const layerId of drawLayersForOwner(collection)) {
         rank = Math.min(rank, order.get(layerId) ?? Infinity);
@@ -390,7 +390,7 @@ export class VectorTileRenderer {
   }
 
   /** Return every Cesium collection currently owned by a tile. */
-  getTileCollections(tileId: string): VectorCollection[] {
+  getTileCollections(tileId: SceneTileId): VectorCollection[] {
     const record = this._records.get(tileId);
     return record
       ? [
@@ -400,7 +400,7 @@ export class VectorTileRenderer {
   }
 
   /** Query live owners without copying the publication/retirement snapshot. */
-  someTileCollection(tileId: string, predicate: (collection: VectorCollection) => boolean): boolean {
+  someTileCollection(tileId: SceneTileId, predicate: (collection: VectorCollection) => boolean): boolean {
     const record = this._records.get(tileId);
     if (record) {
       for (const collection of record.collections.values()) {
@@ -489,7 +489,7 @@ export class VectorTileRenderer {
     return added;
   }
 
-  removeTile(tileId: string, retainDrape = false): boolean {
+  removeTile(tileId: SceneTileId, retainDrape = false): boolean {
     const record = this._records.get(tileId);
     if (record) {
       if (record.paint.lineBuild)
@@ -514,14 +514,14 @@ export class VectorTileRenderer {
   }
 
   /** The publication lifecycle follows geometry into and out of its resident cache. */
-  tileGeneration(tileId: string): TileGeneration | undefined {
+  tileGeneration(tileId: SceneTileId): TileGeneration | undefined {
     return (this._records.get(tileId) ?? this._retired.get(tileId))?.generation;
   }
 
   /**
    * Baked layer info for live and pooled tiles.
    */
-  tileBuildLayers(tileId: string): { generationId: number; layerIds: readonly string[]; skipLayerIds: ReadonlySet<string> | undefined; complete: boolean; mode: SceneMode; frozen: boolean } | undefined {
+  tileBuildLayers(tileId: SceneTileId): { generationId: number; layerIds: readonly string[]; skipLayerIds: ReadonlySet<string> | undefined; complete: boolean; mode: SceneMode; frozen: boolean } | undefined {
     const record = this._records.get(tileId) ?? this._retired.get(tileId);
     return record
       ? {
@@ -546,8 +546,8 @@ export class VectorTileRenderer {
   evictRetiredIntersectingLayers(
     flippedLayerIds: ReadonlySet<string>,
     isExcluded: (layerId: string) => boolean,
-  ): Array<{ tileId: string; collections: VectorCollection[] }> {
-    const evicted: Array<{ tileId: string; collections: VectorCollection[] }> = [];
+  ): Array<{ tileId: SceneTileId; collections: VectorCollection[] }> {
+    const evicted: Array<{ tileId: SceneTileId; collections: VectorCollection[] }> = [];
     for (const [tileId, entry] of [
       ...this._retired.entries(),
     ]) {
@@ -623,7 +623,7 @@ export class VectorTileRenderer {
    * publish pipeline. The LRU bound is enforced here; evicted collections are
    * returned for the caller to destroy.
    */
-  retireTile(tileId: string, mode: SceneMode): VectorCollection[] {
+  retireTile(tileId: SceneTileId, mode: SceneMode): VectorCollection[] {
     const record = this._records.get(tileId);
     if (!record) {
       return [];
@@ -664,8 +664,8 @@ export class VectorTileRenderer {
    * TileResidency.syncRetiredCapacity); shrinking past the new capacity evicts
    * oldest-first for destruction, grouped by tile for feature-index cleanup.
    */
-  setRetiredCapacity(capacity: number): Array<{ tileId: string; collections: VectorCollection[] }> {
-    const byTile = new Map<string, VectorCollection[]>();
+  setRetiredCapacity(capacity: number): Array<{ tileId: SceneTileId; collections: VectorCollection[] }> {
+    const byTile = new Map<SceneTileId, VectorCollection[]>();
     for (const gone of this._retired.setCapacity(capacity)) {
       const collections: VectorCollection[] = [];
       for (const collection of gone.value.collections.values()) {
@@ -685,7 +685,7 @@ export class VectorTileRenderer {
    * zoom may have moved while the tile was retired. A different mode leaves
    * the entry pooled until fresh publication or eviction releases it.
    */
-  restoreTile(tileId: string, mode: SceneMode): boolean {
+  restoreTile(tileId: SceneTileId, mode: SceneMode): boolean {
     const record = this._retired.get(tileId);
     if (record?.mode !== mode || record.paint.frozen) {
       return false;
@@ -700,7 +700,7 @@ export class VectorTileRenderer {
   }
 
   /** Restored resources receive current paint before residency shows them. */
-  refreshTilePaint(tileId: string, frame: VectorPaintFrame): VectorPaintPreparation {
+  refreshTilePaint(tileId: SceneTileId, frame: VectorPaintFrame): VectorPaintPreparation {
     return this._paint.refresh(tileId, this._records.get(tileId)!, frame);
   }
 
@@ -723,7 +723,7 @@ export class VectorTileRenderer {
    * Drop a retired tile's collections (e.g. the tile is being re-published
    * with fresh data). Returns the collections for the caller to destroy.
    */
-  takeRetired(tileId: string): VectorCollection[] {
+  takeRetired(tileId: SceneTileId): VectorCollection[] {
     const entry = this._retired.take(tileId);
     if (!entry) {
       return [];
@@ -742,11 +742,11 @@ export class VectorTileRenderer {
    * opaque boundary requires a rebuild.
    */
   private _replaceCollection(
-    tileId: string,
+    tileId: SceneTileId,
     kind: string,
     old: VectorCollection,
     replacement: VectorCollection,
-    replacements: Array<{ tileId: string; old: VectorCollection; replacement: VectorCollection }>,
+    replacements: Array<{ tileId: SceneTileId; old: VectorCollection; replacement: VectorCollection }>,
   ): void {
     const record = this._records.get(tileId);
     if (!record) {
@@ -771,7 +771,7 @@ export class VectorTileRenderer {
       this._heldCollections.set(collection, ++this._nextHeldId);
   }
 
-  private _registerDrawLayers(kind: string, collection: VectorCollection, linePrimitives: TileRenderResult['linePrimitives'], tileId: string): void {
+  private _registerDrawLayers(kind: string, collection: VectorCollection, linePrimitives: TileRenderResult['linePrimitives'], tileId: SceneTileId): void {
     this._tileForCollection.set(collection, tileId);
     if (kind === 'lines') {
       registerDrawLayers(collection, linePrimitives.map(line => line.layerId));

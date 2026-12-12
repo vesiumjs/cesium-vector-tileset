@@ -10,6 +10,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { CesiumVectorTileset } from '../cesium-vector-tileset';
 import { mercatorWorld } from '../geo/world-coordinate-helper';
 import { UNBOUNDED_BUDGET } from '../render/scene/frame-budget';
+import { sceneTileId } from '../render/scene/scene-tile-id';
 import { TileGeneration } from '../render/scene/tile-generation';
 import { buildVectorTile, squareFillBucket } from '../render/vector/__test__/vector-tile-helper';
 import { EvaluationParameters } from '../style/evaluation-parameters';
@@ -46,11 +47,11 @@ async function loadedSurface(initial: StyleSpecification = style()) {
   layer.recalculate(new EvaluationParameters(12), []);
   const bucket = squareFillBucket(layer, 12, tileID.canonical);
   buildVectorTile(internals.vector, {
-    tileId: `land/${tileID.key}`,
+    tileId: sceneTileId('land', tileID.key),
     buckets: { land: bucket },
     tileID,
   });
-  const [surface] = internals.vector.getTileCollections(`land/${tileID.key}`);
+  const [surface] = internals.vector.getTileCollections(sceneTileId('land', tileID.key));
   tileset.add(surface);
   return { tileset, internals, surface, tileID };
 }
@@ -303,26 +304,30 @@ describe('style replacement resource lifetime', () => {
       internals.residency.syncSource('land', pyramid, [childID.key], SceneMode.SCENE3D);
       expect(tileset.contains(surface)).toBe(true);
       expect(surface.show).toBe(true);
-      expect(internals.vector.getTileCollections(`land/${tileID.key}`)).toContain(surface);
+      expect(internals.vector.getTileCollections(sceneTileId('land', tileID.key))).toContain(surface);
 
       const layer = internals.style.getLayer('land') as FillStyleLayer;
       layer.recalculate(new EvaluationParameters(13), []);
       const bucket = squareFillBucket(layer, 13, childID.canonical);
       child.buckets = { land: bucket };
       child.state = 'loaded';
-      buildVectorTile(internals.vector, { tileId: `land/${childID.key}`, buckets: child.buckets, tileID: childID });
+      buildVectorTile(internals.vector, {
+        tileId: sceneTileId('land', childID.key),
+        buckets: child.buckets,
+        tileID: childID,
+      });
       internals.residency.commit({
         sourceId: 'land',
-        tileId: `land/${childID.key}`,
+        tileId: sceneTileId('land', childID.key),
         tileID: childID,
-        generationId: internals.vector.tileBuildLayers(`land/${childID.key}`)!.generationId,
+        generationId: internals.vector.tileBuildLayers(sceneTileId('land', childID.key))!.generationId,
         stage: 'complete',
         progress: { vector: 'complete', pattern: true, symbol: true },
-        generation: new TileGeneration(child, internals.style.styleRevision, SceneMode.SCENE3D, internals.vector.tileBuildLayers(`land/${childID.key}`)!.generationId, { vector: 'complete', pattern: true, symbol: true }),
+        generation: new TileGeneration(child, internals.style.styleRevision, SceneMode.SCENE3D, internals.vector.tileBuildLayers(sceneTileId('land', childID.key))!.generationId, { vector: 'complete', pattern: true, symbol: true }),
         featureIndex: child.latestFeatureIndex,
         retainPreviousGeneration: false,
       });
-      const [successor] = internals.vector.getTileCollections(`land/${childID.key}`);
+      const [successor] = internals.vector.getTileCollections(sceneTileId('land', childID.key));
       tileset.add(successor);
       internals.collections.queueFirstUpdate([successor]);
       internals.residency.syncSource('land', pyramid, [childID.key], SceneMode.SCENE3D);
@@ -363,11 +368,11 @@ describe('style replacement resource lifetime', () => {
       const layer = internals.style.getLayer('land') as FillStyleLayer;
       const bucket = squareFillBucket(layer, 12, tileID.canonical);
       buildVectorTile(internals.vector, {
-        tileId: `land/${tileID.key}`,
+        tileId: sceneTileId('land', tileID.key),
         buckets: { land: bucket },
         tileID,
       });
-      const [successor] = internals.vector.getTileCollections(`land/${tileID.key}`) as BufferPolygonCollection[];
+      const [successor] = internals.vector.getTileCollections(sceneTileId('land', tileID.key)) as BufferPolygonCollection[];
       expect(successor).not.toBe(surface);
       tileset.add(successor);
       const painted = style('#22aa55');

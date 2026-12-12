@@ -12,6 +12,7 @@ import type { VectorPaintFrame } from '../vector/vector-paint-updater';
 import type { VectorCollection } from '../vector/vector-tile-renderer';
 import type { Budget } from './frame-budget';
 import type { RenderFrameState, UpdateFrameState } from './render-frame';
+import type { SceneTileId } from './scene-tile-id';
 import {
   Cartesian2,
   DeveloperError,
@@ -31,6 +32,7 @@ import { isClampHeightReference, VectorTileRenderer } from '../vector/vector-til
 import { BackgroundRenderer } from './background-renderer';
 import { DrapedSurfacePass } from './draped-surface-pass';
 import { DrawCommands } from './draw-commands';
+import { DrawVisibility } from './draw-visibility';
 import { FeaturePicking } from './feature-picking';
 import { MAX_TILE_COMMITS } from './frame-budget';
 import { FramePreparation, pixelRatioCompensation } from './frame-preparation';
@@ -41,6 +43,7 @@ import { SceneCollections } from './scene-collections';
 import { SceneRenderWake } from './scene-render-wake';
 import { SceneSymbolPlacement } from './scene-symbol-placement';
 import { SceneTileCovering } from './scene-tile-covering';
+import { sceneTileKey, sceneTileSourceId } from './scene-tile-id';
 import { SourceCredits } from './source-credits';
 import { SourceRenderSync } from './source-render-sync';
 import { classifyStyleChange } from './style-change';
@@ -796,20 +799,15 @@ export class TilesetRenderer {
     // Native first-update queue. New commits request the following frame.
     this._memoryBudgetDirty ||= this.collections.pendingFirstUpdateCount > 0;
     const renderUpload = this.collections.hasRunnableFirstUpdates;
-    const runnable = {
-      upload: renderUpload || this.collections.hasRunnableResourceUploads,
-      build: this.publishQueue.size > 0,
-      paint: this.vector.needsPaintUpdate,
-      placement: this.symbol.hasRunnableWork,
-    };
+    const stages = this.preparation.updateStages(frameWork, renderUpload);
     const uploadBudget = renderUpload
-      ? frameWork.continuation('upload', runnable, this.preparation.continuationMs) ?? frameBudget
+      ? stages.continuation('upload') ?? frameBudget
       : frameBudget;
     const pumped = this.collections.pumpFirstUpdates(frameState, uploadBudget, operation => frameWork.measure(operation), uploadBudget !== frameBudget, frameWork.tileBudget);
     // Select the current camera's tiles before spending the publish budget.
     // A quick pan can invalidate jobs queued by the preceding frame; drain()
     // must see the updated TilePyramid renderable set before building them.
-    const buildBudget = frameWork.continuation('build', runnable, this.preparation.continuationMs) ?? frameBudget;
+    const buildBudget = stages.continuation('build') ?? frameBudget;
     if (this.publishQueue.size > 0 && frameWork.measure(() => this.publishQueue.drain(
       buildBudget,
       MAX_TILE_COMMITS,
@@ -836,8 +834,8 @@ export class TilesetRenderer {
       lightRevision: evaluatedStyle.lightRevision,
       budget: frameBudget,
     };
-    const collectionReplacements = frameWork.run('paint', runnable, budget =>
-      this.vector.updatePaint({ ...paintFrame, budget }), this.preparation.continuationMs);
+    const collectionReplacements = stages.run('paint', budget =>
+      this.vector.updatePaint({ ...paintFrame, budget }));
     if (this.vector.needsPaintUpdate) {
       // Resume the records left by the frame paint budget.
       this.wake.request();
@@ -845,12 +843,11 @@ export class TilesetRenderer {
     for (const { tileId, old, replacement } of collectionReplacements) {
       this.collections.replaceWhenReady(tileId, old, replacement);
     }
-    const rasterFrameOf = (tileId: string) => {
-      const slash = tileId.lastIndexOf('/');
-      const tilePyramid = this.style.tilePyramids[tileId.slice(0, slash)];
+    const rasterFrameOf = (tileId: SceneTileId) => {
+      const tilePyramid = this.style.tilePyramids[sceneTileSourceId(tileId)];
       return tilePyramid && {
         source: tilePyramid.getSource(),
-        fade: tilePyramid.getRasterFade(tileId.slice(slash + 1)),
+        fade: tilePyramid.getRasterFade(sceneTileKey(tileId)),
       };
     };
     const rasterUpdate = this.raster.update(
@@ -877,7 +874,7 @@ export class TilesetRenderer {
       this.style.getLayer(this.style.getLayerOrder()[0])?.getCrossfadeParameters(),
     );
     this._memoryBudgetDirty = this.placement.tickFades() || this._memoryBudgetDirty;
-    this.placement.update(frameState, frameWork, runnable, this.evaluation.zoom, this.preparation.continuationMs);
+    this.placement.update(frameState, stages, this.evaluation.zoom);
     // Publishing can add several renderer records after the renderable IDs
     // have already stabilized. Sync after all tracks' mutations, while a
     // settled frame still pays only the O(1) dirty check.
@@ -898,23 +895,25 @@ export class TilesetRenderer {
     if (frameState.frameNumber === undefined) {
       this._drapeFrameNumber += 1;
     }
-    this.collections.syncDrapedVisibility(this.layerIndex.visibility());
     const retainedStyle = this.residency.retainedStyle;
-    if (this.vector.markDrapedCollections(frameState.frameNumber ?? this._drapeFrameNumber, this.layerIndex.order, retainedStyle)) {
+    const visibility = new DrawVisibility({
+      layerOrder: this.layerIndex.order,
+      layerVisibility: this.layerIndex.visibility(),
+      firstExtrusionLayerId: this.layerIndex.firstExtrusionLayerId,
+      retainedStyle,
+      tileRanks: this.residency.drawRanks,
+      hiddenTiles: this.residency.hiddenStyleTiles,
+      hiddenLayers: this.residency.hiddenSurfaceLayers,
+    });
+    this.collections.syncDrapedVisibility(visibility.layerVisibility);
+    if (this.vector.markDrapedCollections(frameState.frameNumber ?? this._drapeFrameNumber, visibility)) {
       this.wake.request();
     }
     // Draw completed collections after placement and visibility settle.
     // Newly queued resources enter Native preparation on the next frame.
     this.collections.updateChildren(frameState, pumped);
-    this.draped.prepare(frameState, {
-      layerOrder: this.layerIndex.order,
-      retainedStyle,
-      tileRanks: this.residency.drawRanks,
-      hiddenTiles: this.residency.hiddenStyleTiles,
-      hiddenLayers: this.residency.hiddenSurfaceLayers,
-      visibility: this.layerIndex.visibility(),
-    });
-    this.commands.prepare(frameState, firstCommand, this.mode, this.layerIndex.order, this.covering.scene, this.residency.drawRanks, this.residency.hiddenSurfaceLayers, this.residency.hiddenStyleTiles, this.layerIndex.visibility(), this.layerIndex.firstExtrusionLayerId, retainedStyle);
+    this.draped.prepare(frameState, visibility);
+    this.commands.prepare(frameState, firstCommand, this.mode, visibility, this.covering.scene);
     this._lastSubmittedCommands = (frameState.commandList?.length ?? firstCommand) - firstCommand;
     // Symbol atlases and picking data must survive the last old color frame.
     // Native afterRender also covers both date-line viewports before release.

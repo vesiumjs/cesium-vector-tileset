@@ -35,6 +35,7 @@ import { projectWorkerBuckets } from '../../vector/bucket-geometry';
 import { VectorTileRenderer } from '../../vector/vector-tile-renderer';
 import { UNBOUNDED_BUDGET } from '../frame-budget';
 import { SceneCollections } from '../scene-collections';
+import { sceneTileId } from '../scene-tile-id';
 import { TilePublishQueue } from '../tile-publish-queue';
 import { TileResidency } from '../tile-residency';
 
@@ -478,7 +479,7 @@ describe('detached vector preparation on idle ticks', () => {
       for (let turn = 0; turn < 1024 && build.phase !== 'extrusions' && build.phase !== 'points' && build.phase !== 'done'; turn++)
         state.queue.drain(minimumBudget(), 1, undefined, true);
       expect(build.phase).toBe('extrusions');
-      const tileId = `source/${state.tile.tileID.key}`;
+      const tileId = sceneTileId('source', state.tile.tileID.key);
       const staged = build.entries.find(([kind]) => kind === 'lines')?.[1];
       const lines = (staged ?? state.vector.getTileCollections(tileId).find(collection =>
         collection instanceof PrimitiveCollection && collection.length > 0 && collection.get(0) instanceof GeometryPrimitive)) as PrimitiveCollection;
@@ -593,7 +594,7 @@ describe('detached vector preparation on idle ticks', () => {
     });
     await loadTransferredVectors(state, true, true);
     try {
-      const tileId = `source/${state.tile.tileID.key}`;
+      const tileId = sceneTileId('source', state.tile.tileID.key);
       const oldIndex = state.tile.latestFeatureIndex = new FeatureIndex();
       state.queue.enqueue('source', state.tile);
       state.queue.drain(UNBOUNDED_BUDGET, 100);
@@ -647,15 +648,15 @@ describe('visibility changes during tile publication', () => {
       expect(early!.symbol!.added).toHaveLength(1);
       expect(early!.symbol!.added[0].get(0)).toBeInstanceOf(Primitive);
       expect(state.published.some(result => result.stage === 'complete')).toBe(false);
-      expect(state.queue.hasPendingSurfaces(`source/${state.tile.tileID.key}`)).toBe(true);
+      expect(state.queue.hasPendingSurfaces(sceneTileId('source', state.tile.tileID.key))).toBe(true);
       const material = early!.symbol!.added[0].get(0).appearance.material;
       const destroy = vi.spyOn(material, 'destroy');
       state.queue.clear();
       state.queue.clear();
       expect(state.symbol.releaseBuild, 'committed ownership belongs to the renderer').not.toHaveBeenCalled();
-      expect(renderer.getTileCollections(`source/${state.tile.tileID.key}`)).toEqual(early!.symbol!.added);
+      expect(renderer.getTileCollections(sceneTileId('source', state.tile.tileID.key))).toEqual(early!.symbol!.added);
       expect(destroy).not.toHaveBeenCalled();
-      renderer.removeTile(`source/${state.tile.tileID.key}`);
+      renderer.removeTile(sceneTileId('source', state.tile.tileID.key));
       expect(destroy).toHaveBeenCalledOnce();
       renderer.removeAll();
       expect(destroy).toHaveBeenCalledOnce();
