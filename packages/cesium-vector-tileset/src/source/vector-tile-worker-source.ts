@@ -21,7 +21,6 @@ import { throwIfAborted } from '../util/abort-error';
 import { AJAXError, getArrayBuffer, parseCacheControl } from '../util/ajax';
 import { ensureError } from '../util/errors';
 import { RequestPerformance } from '../util/request-performance';
-import { MLTVectorTile } from './vector-tile-mlt';
 import { sliceVectorTileLayer, VectorTileOverzoomed } from './vector-tile-overzoomed';
 import { WorkerTile } from './worker-tile';
 import { WorkerTileState } from './worker-tile-state';
@@ -40,7 +39,8 @@ interface PendingParentTile {
   response: Promise<ParentTile['response']>;
   abort: AbortController;
   consumers: Set<AbortController>;
-  decoded?: LoadVectorTileResult;
+  /** One decode shared by the siblings, which may await it concurrently. */
+  decoded?: Promise<LoadVectorTileResult>;
 }
 
 /**
@@ -80,13 +80,18 @@ export class VectorTileWorkerSource implements WorkerSource {
   }
 
   /**
-   * Loads a vector tile
+   * Loads a vector tile. The MLT decoder is a sixth of the worker bundle and
+   * most styles never use it, so it loads on the first MLT tile; a failed
+   * module load rejects with its own error rather than as a parse error.
    */
-  loadVectorTile(params: WorkerTileParameters, rawData: ArrayBuffer): LoadVectorTileResult {
+  async loadVectorTile(params: WorkerTileParameters, rawData: ArrayBuffer): Promise<LoadVectorTileResult> {
+    const MLTVectorTile = params.encoding === 'mlt'
+      ? (await import('./vector-tile-mlt')).MLTVectorTile
+      : undefined;
     try {
-      const vectorTile = params.encoding !== 'mlt'
-        ? new VectorTile(new PbfReader(rawData))
-        : new MLTVectorTile(rawData);
+      const vectorTile = MLTVectorTile
+        ? new MLTVectorTile(rawData)
+        : new VectorTile(new PbfReader(rawData));
 
       return { vectorTile };
     }
@@ -146,7 +151,8 @@ export class VectorTileWorkerSource implements WorkerSource {
         return this._getEtagUnmodifiedResult(tileResponse, timing);
       }
 
-      const tileResult = parent?.decoded ?? this.loadVectorTile(params, tileResponse.data);
+      const tileResult = parent?.decoded ?? await this.loadVectorTile(params, tileResponse.data);
+      throwIfAborted(abortController.signal);
       this.tileState.finishLoading(uid, workerTile);
       let { vectorTile } = tileResult;
       if (overzoomParameters) {
@@ -253,6 +259,7 @@ export class VectorTileWorkerSource implements WorkerSource {
         return { response };
       }
       shared.decoded ??= this.loadVectorTile(params, response.data);
+      const decoded = await Promise.race([shared.decoded, aborted]);
       const cacheControl = response.cacheControl
         ? parseCacheControl(response.cacheControl)
         : undefined;
@@ -264,7 +271,7 @@ export class VectorTileWorkerSource implements WorkerSource {
           : response.expires
             ? new Date(response.expires).getTime()
             : 0;
-      const parent = { response, decoded: shared.decoded, expiresAt };
+      const parent = { response, decoded, expiresAt };
       // Keep decoded bytes between siblings only while the server permits
       // reuse. Without an expiry, a later pan or source refresh must fetch
       // again rather than serving stale parent geometry indefinitely.

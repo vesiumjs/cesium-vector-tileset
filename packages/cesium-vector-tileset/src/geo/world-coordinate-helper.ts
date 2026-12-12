@@ -4,7 +4,7 @@ import { latFromMercatorY, lngFromMercatorX, mercatorXfromLng, mercatorYfromLat 
 /**
  * A square, power-of-two quad tile matrix set over a planar CRS: tile 0/0/0 is
  * the square of side `extentAtZoom0` whose top-left corner is `origin`, and
- * every zoom level splits each tile in four. Same shape as MapLibre 6.21.
+ * every zoom level splits each tile in four. Same shape as MapLibre 6.22.
  */
 export interface TileMatrixSet {
   /** CRS coordinates of the top-left corner of tile 0/0/0 (min x, max y), in `projection.forward` order. */
@@ -16,7 +16,7 @@ export interface TileMatrixSet {
 /**
  * A planar coordinate reference system with the quad tile grid its tiles are
  * cut in, registered with `CesiumVectorTileset.addProjection`. Same shape as
- * MapLibre 6.21's `CRS`, except that `definition` is required: every vector
+ * MapLibre 6.22's `CRS`, except that `definition` is required: every vector
  * tile and GeoJSON source is converted in the workers, where `projection`
  * cannot go, so they rebuild the converter from this string with proj4.
  */
@@ -129,7 +129,7 @@ class MercatorWorld implements WorldCoordinateHelper {
 /**
  * EPSG:4326 as a square grid: tile 0/0/0 spans lng -180..180 and lat
  * 90..-270, so the usual 2x1 plate carrée level 0 is zoom 1 here and the lower
- * half of every level lies past the south pole. This is how a MapLibre 6.21
+ * half of every level lies past the south pole. This is how a MapLibre 6.22
  * `tileMatrixSet` can express it, `{origin: [-180, 90], extentAtZoom0: 360}`.
  */
 class GeographicWorld implements WorldCoordinateHelper {
@@ -187,13 +187,13 @@ const RECTANGLE_EDGE_SAMPLES = 8;
 const SCALE_STEP = 1e-4;
 /**
  * How many times its stretch at the centre of the tile matrix set a CRS may
- * stretch the meridian before GeoJSON stops being placed there (MapLibre 6.21).
+ * stretch the meridian before GeoJSON stops being placed there (MapLibre 6.22).
  */
 const MAX_MERIDIAN_STRETCH = 10;
 
 /**
  * A registered planar CRS. The square is bounded: no world copies, and no
- * latitude clamp, as in MapLibre 6.21's `CRSWorldCoordinateHelper`.
+ * latitude clamp, as in MapLibre 6.22's `CRSWorldCoordinateHelper`.
  */
 export class CRSWorld implements WorldCoordinateHelper {
   readonly name: string;
@@ -226,12 +226,14 @@ export class CRSWorld implements WorldCoordinateHelper {
   /**
    * A position without an answer, such as the buffer of an edge tile or the
    * space around a world projection, uses the nearest position inside the
-   * square, then the last position with an answer towards its centre.
+   * square, then the last position with an answer towards its centre, then,
+   * for a converter that never leads back within the tolerance, the
+   * converter's own finite answer.
    */
   lngLatFromWorld(x: number, y: number): { lng: number; lat: number } {
     const insideX = Math.max(0, Math.min(1, x));
     const insideY = Math.max(0, Math.min(1, y));
-    const position = this._inverse(x, y) ?? this._inverse(insideX, insideY) ?? this._inverseTowardCenter(insideX, insideY);
+    const position = this._inverse(x, y) ?? this._inverse(insideX, insideY) ?? this._inverseTowardCenter(insideX, insideY) ?? this._finiteInverse(insideX, insideY);
     if (!position)
       throw new Error(`The inverse of the projection "${this.name}" has no answer inside its tile matrix set.`);
     return {
@@ -324,20 +326,34 @@ export class CRSWorld implements WorldCoordinateHelper {
    * @internal
    */
   private _inverse(x: number, y: number): number[] | null {
+    const position = this._finiteInverse(x, y);
+    if (!position)
+      return null;
     const { origin: [originX, originY], extentAtZoom0: extent } = this.tileMatrixSet;
-    const crsX = originX + x * extent;
-    const crsY = originY - y * extent;
+    const [forwardX, forwardY] = this._projection.forward(position);
+    return Math.hypot(forwardX - (originX + x * extent), forwardY - (originY - y * extent)) <= ROUND_TRIP_TOLERANCE * extent
+      ? position
+      : null;
+  }
+
+  /**
+   * The converter's own inverse at a world position, or `null` where it gives
+   * `null`, a value that is not finite or an error, as proj4 does past the
+   * edge of some projections. Unlike {@link _inverse} it skips the round trip,
+   * so it is the last answer for a converter that never leads back within
+   * {@link ROUND_TRIP_TOLERANCE}.
+   * @internal
+   */
+  private _finiteInverse(x: number, y: number): number[] | null {
+    const { origin: [originX, originY], extentAtZoom0: extent } = this.tileMatrixSet;
     let position: number[] | null;
     try {
-      position = this._projection.inverse([crsX, crsY]);
+      position = this._projection.inverse([originX + x * extent, originY - y * extent]);
     }
     catch {
       return null;
     }
-    if (!position || !Number.isFinite(position[0]) || !Number.isFinite(position[1]))
-      return null;
-    const [forwardX, forwardY] = this._projection.forward(position);
-    return Math.hypot(forwardX - crsX, forwardY - crsY) <= ROUND_TRIP_TOLERANCE * extent
+    return position && Number.isFinite(position[0]) && Number.isFinite(position[1])
       ? position
       : null;
   }

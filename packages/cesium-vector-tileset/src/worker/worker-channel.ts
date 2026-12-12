@@ -55,6 +55,18 @@ export type MessageHandler<T extends MessageTypeValue> = {
 
 const addEventDefaultOptions: AddEventListenerOptions = { once: true };
 
+/**
+ * Raise a failure that has no caller to reject (a notification, or a response
+ * that could not be posted) as an uncaught error. In a Worker that fires the
+ * Worker's `error` event, which the pool turns into a channel failure; on the
+ * main thread it reaches the page's error reporting.
+ */
+function rethrowUnhandled(error: unknown): void {
+  queueMicrotask(() => {
+    throw ensureError(error);
+  });
+}
+
 /** Sends cancellable tile-processing messages and restores transferred responses. */
 export class WorkerChannel implements WorkerMessageSender {
   target: WorkerEndpoint;
@@ -268,7 +280,7 @@ export class WorkerChannel implements WorkerMessageSender {
     }
     // In the main thread, process messages immediately so that other work does not slip in
     // between getting partial data back from workers.
-    void this.handleMessage(id, data).catch(() => {});
+    void this.handleMessage(id, data).catch(rethrowUnhandled);
   }
 
   /**
@@ -306,7 +318,7 @@ export class WorkerChannel implements WorkerMessageSender {
       return;
     }
 
-    void this.handleMessage(id, task).catch(() => {});
+    void this.handleMessage(id, task).catch(rethrowUnhandled);
   }
 
   /**
@@ -316,17 +328,23 @@ export class WorkerChannel implements WorkerMessageSender {
     if (task.type === '<response>') {
       // The `sendResponse` function in the counterpart channel has been called, and we are now
       // resolving or rejecting the promise in the originating channel, if there is one.
+      // Settling removes the pending entry, so a response that cannot be
+      // deserialized still rejects its caller instead of leaving it waiting.
       const pendingRequest = this.pendingRequests[id];
-      delete this.pendingRequests[id];
       if (!pendingRequest) {
         // If we get a response, but don't have a resolve or reject, the request was canceled.
         return;
       }
-      if (task.error) {
-        pendingRequest.reject(ensureError(this.transferRegistry.deserialize(task.error)));
+      try {
+        if (task.error) {
+          pendingRequest.reject(ensureError(this.transferRegistry.deserialize(task.error)));
+        }
+        else {
+          pendingRequest.resolve(this.transferRegistry.deserialize(task.data) as RequestResponseMessageMap[MessageTypeValue][1]);
+        }
       }
-      else {
-        pendingRequest.resolve(this.transferRegistry.deserialize(task.data) as RequestResponseMessageMap[MessageTypeValue][1]);
+      catch (err) {
+        pendingRequest.reject(ensureError(err));
       }
       return;
     }
@@ -343,14 +361,18 @@ export class WorkerChannel implements WorkerMessageSender {
       }
       return;
     }
-    const params = this.transferRegistry.deserialize(task.data) as RequestResponseMessageMap[MessageTypeValue][0];
     if (task.notification) {
-      await handler(task.sourceMapId as string | number, params);
+      // A notification has no caller to answer; its failure escapes to
+      // `rethrowUnhandled` from the receive loop.
+      await handler(task.sourceMapId as string | number, this.transferRegistry.deserialize(task.data) as RequestResponseMessageMap[MessageTypeValue][0]);
       return;
     }
     const abortController = new AbortController();
     this.abortControllers[id] = abortController;
     try {
+      // Deserialization can throw (unregistered class, malformed payload);
+      // the caller must receive that failure as its response.
+      const params = this.transferRegistry.deserialize(task.data) as RequestResponseMessageMap[MessageTypeValue][0];
       const data = await handler(task.sourceMapId as string | number, params, abortController);
       this.sendResponse(id, undefined, data);
     }

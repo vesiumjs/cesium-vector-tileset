@@ -1,12 +1,27 @@
 import type { CompositeExpression, Feature, FeatureState, FormattedSection, ICanonicalTileID, PropertyValueSpecification, SourceExpression, StylePropertyExpression, StylePropertySpecification, TransitionSpecification, Type } from '@maplibre/maplibre-gl-style-spec';
 import type { TransferRegistry } from '../worker/transfer-registry';
 import { interpolates, normalizePropertyExpression } from '@maplibre/maplibre-gl-style-spec';
-import { Math as CesiumMath, EasingFunction } from 'cesium';
 import { numericEvaluationFeature } from '../data/evaluation-feature';
 import { warnOnce } from '../util/errors';
 import { clone } from '../util/objects';
 
 import { EvaluationParameters } from './evaluation-parameters';
+
+/**
+ * MapLibre's `easeCubicInOut`, clamped to 0..1. Cesium's `EasingFunction`
+ * gives the same curve but would bundle tween.js into the tile worker.
+ */
+function easeCubicInOut(t: number): number {
+  if (t <= 0)
+    return 0;
+  if (t >= 1)
+    return 1;
+  const t2 = t * t;
+  const t3 = t2 * t;
+  return 4 * (t < 0.5
+    ? t3
+    : 3 * (t - t2) + t3 - 0.75);
+}
 
 type TimePoint = number;
 
@@ -288,7 +303,7 @@ class TransitioningPropertyValue<T, R> {
     else {
       // Interpolate between recursively-calculated prior value and final.
       const t = (now - this.begin) / (this.end - this.begin);
-      return this.property.interpolate(prior.possiblyEvaluate(parameters, canonical, availableImages), finalValue, EasingFunction.CUBIC_IN_OUT(CesiumMath.clamp(t, 0, 1)));
+      return this.property.interpolate(prior.possiblyEvaluate(parameters, canonical, availableImages), finalValue, easeCubicInOut(t));
     }
   }
 }

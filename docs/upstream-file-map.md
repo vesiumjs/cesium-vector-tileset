@@ -1,8 +1,8 @@
 # 与 MapLibre GL JS 源码的文件对应
 
-本项目移植 MapLibre GL JS 的样式、瓦片、Worker 与符号处理。文件名统一为 `kebab-case`（`style_layer/` → `style-layer/`、`symbol_bucket.ts` → `symbol-bucket.ts`），目录与基名对应时不再列出。下表只记录改名、移动或拆分的文件，供同步上游时查找对应实现。参考版本为根 `package.json` 中开发依赖 `maplibre-gl` 的版本，源码位于 `node_modules/maplibre-gl/src/`。
+本项目移植了 MapLibre GL JS 的样式、瓦片、Worker 与符号处理，文件名统一改为 `kebab-case`（如 `style_layer/` → `style-layer/`、`symbol_bucket.ts` → `symbol-bucket.ts`）。目录和基名都能直接对上的文件不再列出，下表只记录改名、移动或拆分的文件，供同步上游时查找。参考版本是根 `package.json` 开发依赖中 `maplibre-gl` 的版本，源码在 `node_modules/maplibre-gl/src/`。
 
-`render/`、`render/scene/` 与 `tileset-*` 等 Cesium 渲染、调度和公开入口是本项目自有实现，没有上游对应文件。
+`render/`、`render/scene/`、`tileset-*`、`cesium-internals.ts` 与 `render/symbol/symbol-camera-filter.ts` 负责 Cesium 渲染、调度、公开入口和 Cesium 内部接口，是本项目自有实现，没有上游对应文件。
 
 ## 改名或拆分
 
@@ -20,12 +20,15 @@
 | `assets/style-images.ts`（`StyleImages`） | `render/image_manager.ts`（`ImageManager`） | |
 | `assets/dash-atlas.ts`（`DashAtlas`） | `render/line_atlas.ts`（`LineAtlas`） | |
 | `assets/glyph-atlas.ts`、`assets/image-atlas.ts` | `render/glyph_atlas.ts`、`render/image_atlas.ts` | 从 `render/` 移到 `assets/` |
-| `util/events.ts` | `ui/events.ts` | 只保留样式、来源与缺图事件 |
+| `geo/world-coordinate-helper.ts`（`CRSWorld`、`CRS`、`TileMatrixSet`） | `geo/projection/crs.ts`（`CRSWorldCoordinateHelper`）、`geo/projection/tile_matrix_set.ts` | 合并为一个文件，另含 Web Mercator 与内置 EPSG:4326 格网 |
+| `geo/projection-registry.ts` | `geo/projection/projection_crud.ts` | 注册表按名称保存格网；`mercator`、`globe`、`vertical-perspective` 都解析为 Web Mercator |
+| `util/events.ts` | `ui/events.ts` | 只保留样式、数据源与缺图事件 |
 
 ## 移动目录
 
 | 本项目 | MapLibre |
 | --- | --- |
 | `geo/intersection-tests.ts`、`geo/world-bounds.ts` | `util/intersection_tests.ts`、`util/world_bounds.ts` |
+| `source/geojson-reproject.ts` | `util/geojson_reproject.ts` |
 | `style/resolve-tokens.ts` | `util/resolve_tokens.ts` |
 | `symbol/find-pole-of-inaccessibility.ts`、`symbol/script-detection.ts`、`symbol/verticalize-punctuation.ts` | `util/` 下同名文件 |

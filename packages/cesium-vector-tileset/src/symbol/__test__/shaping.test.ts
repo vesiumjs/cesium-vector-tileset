@@ -20,7 +20,7 @@ import { transformText } from '../transform-text';
 function shape(text: Formatted, availableText = text.toString(), maxWidth = Infinity, writingMode: Shaping['writingMode'] = WritingMode.horizontal): Shaping {
   const glyphs: Record<string, StyleGlyph> = {};
   const availableGlyphs = new Set(availableText);
-  for (const { segment } of segmentGraphemes(availableText)) {
+  for (const segment of segmentGraphemes(availableText)) {
     for (const glyph of getBidiGlyphDependencies(segment))
       availableGlyphs.add(glyph);
   }

@@ -1,0 +1,35 @@
+# 更新日志
+
+本文件记录 `cesium-vector-tileset` 包对使用者可见的变化。版本号遵循[语义化版本](https://semver.org/lang/zh-CN/)。
+
+## 未发布
+
+### 破坏性变更
+
+- **拾取结果只含公开字段。** `scene.pick` / `scene.drillPick` 返回的 `id` 只包含 `type`、`layerId`、`source`、`properties`，以及可用时的 `featureId`、`sourceLayer`，不再带 `tileId`、`featureIndex`、`generationId`、`part`、`symbolIndex`。
+  迁移：按 `layerId` 与 `featureId`（或 `properties`）识别要素；类型改用 `TilesetPickObject`，栅格图层可收窄为 `RasterPickObject`，其 `properties` 恒为 `{}`。
+- **移除导出类型 `TilePickObject` 与 `PatternPickObject`。** 两者描述的是上面删除的内部字段。
+  迁移：改用 `TilesetPickObject`。
+
+### 新增
+
+- 支持 EPSG:4326 与自定义投影瓦片格网。样式 `projection.type` 写格网名称即可选择它；其他投影用 `CesiumVectorTileset.addProjection` / `removeProjection` 注册，新增导出类型 `CRS` 与 `TileMatrixSet`。只有字符串形式的 `projection.type` 会选择已注册的格网，投影表达式不会。瓦片地址新增 `{bbox}` 占位符。
+- 符号图层的 `filter` 支持 `["pitch"]` 与 `["bearing"]` 表达式，按 MapLibre 的语义随相机求值。
+- 支持 `fill-rounded-corner-distance`。
+- `*-layer-blend` 取 `"normal"` 以外的值时，按 `"normal"` 绘制并输出警告，样式照常加载。`line-gradient` 仍会使样式加载失败。
+
+### 修复
+
+- 样式初始化中被吞掉的错误（例如添加数据源或创建图层时抛出的异常）改为通过 `errorEvent` 报告，`whenReady()` 与 `fromUrl()` 随之拒绝，不再一直等待。
+- Worker 中的样式广播与消息注册失败改为通过 `errorEvent` 报告，同一失败只报告一次。
+
+### 其他
+
+- MapLibre GL JS 参考版本升级到 6.22.0，`@maplibre/maplibre-gl-style-spec` 升级到 27。
+- 新增运行时依赖 `proj4`，由 Worker 按需加载，用于重建自定义格网的坐标换算。
+- Cesium 未写入类型声明的运行时导出集中检查；升级 Cesium 后缺失时，加载模块即报出具名错误。
+- 压缩版 Worker 不再打包主线程的请求调度代码，体积减少约 52 KB。
+
+## 1.1.0 及更早
+
+这些版本没有更新日志，变化见 `git log v1.1.0`。

@@ -1,5 +1,6 @@
 import type { ProjectionSpecification } from '@maplibre/maplibre-gl-style-spec';
 import type { CRS, WorldCoordinateHelper } from './world-coordinate-helper';
+import { warnOnce } from '../util/errors';
 import { CRSWorld, geographicWorld, mercatorWorld } from './world-coordinate-helper';
 
 /** Built-in names. Names without a colon are MapLibre's own render projections. */
@@ -48,26 +49,29 @@ function worldForName(name: string): WorldCoordinateHelper | undefined {
 }
 
 /**
- * The world a style's tiles are cut in. MapLibre projection transitions are
- * expressions over names; one naming a CRS selects that CRS, as in MapLibre.
- * A `loaded` world stays selected by its name after `removeProjection`.
- * @throws Error for a name that is neither built in nor registered
+ * The world a style's tiles are cut in. As in MapLibre 6.22, a CRS works only
+ * as a plain name: a projection expression is a transition between MapLibre
+ * render projections, whose tiles are all Web Mercator, so one naming a CRS
+ * warns and falls back to Web Mercator. A `loaded` world stays selected by its
+ * name after `removeProjection`.
+ * @throws Error for a plain name that is neither built in nor registered
  */
 export function worldForStyleProjection(projection: ProjectionSpecification | undefined, loaded?: WorldCoordinateHelper): WorldCoordinateHelper {
   const type = projection?.type;
   if (type === undefined)
     return mercatorWorld;
-  const names = typeof type === 'string'
-    ? [type]
-    : (type as unknown[]).flat(Infinity).filter((item): item is string => typeof item === 'string');
-  for (const name of names) {
-    const world = name === loaded?.name
-      ? loaded
-      : worldForName(name);
-    if (world && world !== mercatorWorld)
-      return world;
+  if (typeof type !== 'string') {
+    const crsName = (type as unknown[]).flat(Infinity).find((item): item is string => typeof item === 'string'
+      && (item === loaded?.name || worldForName(item) !== undefined)
+      && !mercatorProjectionTypes.has(item));
+    if (crsName !== undefined)
+      warnOnce(`Projection expressions cannot use the projection "${crsName}", which only works as a plain name. Falling back to the Web Mercator tile grid.`);
+    return mercatorWorld;
   }
-  if (typeof type === 'string' && type !== loaded?.name && !worldForName(type))
+  const world = type === loaded?.name
+    ? loaded
+    : worldForName(type);
+  if (!world)
     throw new Error(`The style projection "${type}" is not registered. Register it with CesiumVectorTileset.addProjection before loading the style.`);
-  return mercatorWorld;
+  return world;
 }

@@ -20,6 +20,7 @@
   },
   "types": "./dist/index.d.mts",
   "files": [
+    "CHANGELOG.md",
     "dist"
   ],
   "engines": {

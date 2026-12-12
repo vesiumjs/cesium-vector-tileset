@@ -5,11 +5,15 @@ import { Cartesian3, Math as CesiumMath, SceneMode, WebMercatorProjection } from
 import { demoPresets } from './preset-catalog';
 
 export const widgetOptions = {
+  // The style draws the whole map, including its background, so the globe
+  // needs no imagery layer.
   baseLayer: false,
+  // 2D and Columbus View then use the same Web Mercator plane as the tiles.
   mapProjection: new WebMercatorProjection(),
+  // Render only when the camera moves or the tileset requests a frame; the
+  // tileset requests frames itself while tiles load and labels fade.
   requestRenderMode: true,
   maximumRenderTimeChange: Infinity,
-  useBrowserRecommendedResolution: false,
 } satisfies NonNullable<ConstructorParameters<typeof CesiumWidget>[1]>;
 
 const sceneModes = {

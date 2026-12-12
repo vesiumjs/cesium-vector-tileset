@@ -16,6 +16,7 @@ dist.zip
 
 # Package documentation copied by the publish workflow
 /packages/cesium-vector-tileset/README.md
+/packages/cesium-vector-tileset/CHANGELOG.md
 /packages/cesium-vector-tileset/LICENSE
 
 # Editor directories and files

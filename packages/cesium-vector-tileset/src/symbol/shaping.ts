@@ -266,7 +266,7 @@ function runIsUpright(run: number[]): boolean {
 
 /** Return one orientation per code point, retaining each one's independent section style. */
 function determineLineVerticals(line: TaggedString): boolean[] {
-  const graphemes = Array.from(segmentGraphemes(line.text), value => value.segment);
+  const graphemes = Array.from(segmentGraphemes(line.text));
   const codePoints = graphemes.map(grapheme => grapheme.codePointAt(0)!);
   const verticals = codePoints.map(codePointHasUprightVerticalOrientation);
   let sectionIndex = 0;
