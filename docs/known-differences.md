@@ -13,6 +13,7 @@
 - **背景**：`background` 是不依赖瓦片加载的地面绘制批次，借助地球深度遮罩跟随地形，并参与样式绘制顺序（`render/scene/background-ground.ts`）。
 - **文字光晕**：MapLibre 在 `text-halo-width > 1` 时分两遍绘制文字，格式化文字中的内联图片也画两遍，因而偏亮。本库在一个着色器中同时画光晕和文字（`render/symbol/symbol-gpu-resources.ts`），不复制这一行为。
 - **自定义格网**：不跨越日期变更线循环；投影有效范围外的数据无法正确放置。2D 和 Columbus View 中，大瓦片弯曲边上的线与轮廓裁剪是近似结果。2D 和 Columbus View 中，非 Web Mercator 格网的栅格瓦片沿用球面网格细分，栅格与面的极点顶点停在 ±89.9999°，以保留经度（`render/geometry/tile-to-ecef.ts`）；线、圆点、符号和挤出没有这一处理，正好落在极点上的顶点在平面上会丢失经度。
+- **署名**：数据源的 `attribution` 只在可见图层使用该数据源、且它在视野中有可绘制瓦片时显示为 Cesium 署名（`render/scene/source-credits.ts`）。MapLibre 只看图层是否可见，不看视野；Cesium 每个署名单独显示，MapLibre 用 ` | ` 连接成一行。
 
 ## 保留的设计及理由
 

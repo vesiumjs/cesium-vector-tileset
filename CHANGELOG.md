@@ -16,6 +16,7 @@
 - 支持 EPSG:4326 与自定义投影瓦片格网。样式 `projection.type` 写格网名称即可选择它；其他投影用 `CesiumVectorTileset.addProjection` / `removeProjection` 注册，新增导出类型 `CRS` 与 `TileMatrixSet`。只有字符串形式的 `projection.type` 会选择已注册的格网，投影表达式不会。瓦片地址新增 `{bbox}` 占位符。
 - 符号图层的 `filter` 支持 `["pitch"]` 与 `["bearing"]` 表达式，按 MapLibre 的语义随相机求值。
 - 支持 `fill-rounded-corner-distance`。
+- 数据源的 `attribution`（来自样式或 TileJSON）显示为 Cesium 署名：只列出可见图层正在视野中绘制的数据源，空白署名与被其他署名包含的署名按 MapLibre 的规则去掉，HTML 经 Cesium 净化后显示。署名默认显示在画面上，新增选项与属性 `showCreditsOnScreen` 可改为放入 Cesium 的数据署名弹窗。
 - `*-layer-blend` 取 `"normal"` 以外的值时，按 `"normal"` 绘制并输出警告，样式照常加载。`line-gradient` 仍会使样式加载失败。
 
 ### 修复

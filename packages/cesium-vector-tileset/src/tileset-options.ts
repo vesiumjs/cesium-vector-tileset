@@ -48,6 +48,12 @@ export interface CesiumVectorTilesetOptions {
    * only packs polygons and polylines.
    */
   heightReference?: HeightReference;
+  /**
+   * Whether the `attribution` of the drawn sources shows on screen, as
+   * MapLibre shows it on the map, rather than in Cesium's attribution popup.
+   * Defaults to true.
+   */
+  showCreditsOnScreen?: boolean;
 }
 
 export type CesiumVectorTilesetFromUrlOptions = Omit<CesiumVectorTilesetOptions, 'style'> & {

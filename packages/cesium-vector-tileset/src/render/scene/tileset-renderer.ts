@@ -11,7 +11,7 @@ import type { RequestTransformFunction } from '../../util/request';
 import type { VectorPaintFrame } from '../vector/vector-paint-updater';
 import type { VectorCollection } from '../vector/vector-tile-renderer';
 import type { Budget } from './frame-budget';
-import type { RenderFrameState } from './render-frame';
+import type { RenderFrameState, UpdateFrameState } from './render-frame';
 import {
   Cartesian2,
   DeveloperError,
@@ -41,6 +41,7 @@ import { SceneCollections } from './scene-collections';
 import { SceneRenderWake } from './scene-render-wake';
 import { SceneSymbolPlacement } from './scene-symbol-placement';
 import { SceneTileCovering } from './scene-tile-covering';
+import { SourceCredits } from './source-credits';
 import { SourceRenderSync } from './source-render-sync';
 import { classifyStyleChange } from './style-change';
 import { StyleEvaluation } from './style-evaluation';
@@ -92,6 +93,9 @@ export class TilesetRenderer {
 
   mode: SceneMode = SceneMode.SCENE3D;
   private readonly _zoomLevelsToOverscale: number;
+  private readonly _credits = new SourceCredits();
+  /** Whether source attributions show on screen rather than in Cesium's attribution popup. */
+  showCreditsOnScreen: boolean;
   private readonly _localIdeographFontFamily: string | false;
 
   readonly covering: SceneTileCovering;
@@ -153,6 +157,7 @@ export class TilesetRenderer {
     this._heightReference = options.heightReference ?? HeightReference.NONE;
     this._transformRequest = options.transformRequest;
     this._zoomLevelsToOverscale = Math.max(0, options.zoomLevelsToOverscale ?? 4);
+    this.showCreditsOnScreen = options.showCreditsOnScreen ?? true;
     // MapLibre renders CJK ideographs locally by default; a tileset created
     // without the option must keep that behavior or Chinese/Japanese/Korean
     // labels vanish whenever the glyph server does not carry the range.
@@ -614,7 +619,7 @@ export class TilesetRenderer {
    * Cesium PrimitiveCollection#update: drives the covering computation from
    * the camera and refreshes the Buffer*Collections for loaded tiles.
    */
-  update(frameState: RenderFrameState): void {
+  update(frameState: UpdateFrameState): void {
     this._assertNotDestroyed();
     // A later viewport must also finish successfully before the physical
     // frame may consume its old wake. An exception retains the pending debt.
@@ -725,6 +730,7 @@ export class TilesetRenderer {
     let retiredCapacity = 0;
     let residentChanged = false;
     let sourceFeatureStateChanged = false;
+    const attributions: string[] = [];
     for (const { sourceId, tilePyramid, covering } of coverings) {
       const result = frameWork.measure(() => this.sourceSync.updateSource(sourceId, tilePyramid, covering, {
         mode: this.mode,
@@ -741,11 +747,17 @@ export class TilesetRenderer {
       if (tilePyramid.hasRasterTransition())
         this.wake.request();
       totalRenderable += result.renderableCount;
+      // MapLibre credits every source a visible layer uses; a Cesium view
+      // also skips sources with no tile in view, like imagery layers do.
+      const attribution = tilePyramid.getSource().attribution;
+      if (attribution !== undefined && tilePyramid.used && result.renderableCount > 0)
+        attributions.push(attribution);
       retiredCapacity += tilePyramid._tileCache.max;
       residentChanged ||= result.changed;
       sourceFeatureStateChanged ||= result.featureStateChanged;
       this._memoryBudgetDirty ||= result.memoryChanged;
     }
+    this._credits.addToFrame(frameState.creditDisplay, attributions, this.showCreditsOnScreen);
     if (evaluatedStyle.visibility)
       this._publishVisibleLayers(evaluatedStyle.visibility.newlyVisible);
     this.residency.syncRetiredCapacity(retiredCapacity);

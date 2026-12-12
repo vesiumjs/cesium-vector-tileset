@@ -1,4 +1,4 @@
-import type { Camera, CullingVolume, MapProjection, Scene } from 'cesium';
+import type { Camera, CreditDisplay, CullingVolume, MapProjection, Scene } from 'cesium';
 import type { WorldCoordinateHelper } from '../../geo/world-coordinate-helper';
 import type { OverscaledTileID } from '../../tile/tile-id';
 import type { TileCovering } from '../../tile/tile-pyramid';
@@ -43,7 +43,12 @@ export interface RenderFrameState {
     drawingBufferWidth?: number;
   };
   mapProjection?: MapProjection;
+  /** Present in every frame Cesium passes to `update`; only that hook reads it. */
+  creditDisplay?: Pick<CreditDisplay, 'addCreditToNextFrame'>;
 }
+
+/** The frame state of Cesium's `update` hook, which submits this frame's credits. */
+export type UpdateFrameState = RenderFrameState & Required<Pick<RenderFrameState, 'creditDisplay'>>;
 
 export interface CoveringSource {
   type?: string;
