@@ -55,19 +55,26 @@ export function tileLocalToMercatorFraction(tileID: TileLocation, localX: number
 }
 
 /**
- * Stop planar positions this far short of a pole, in degrees. 2D and Columbus
- * View draw a pole as a whole map edge, but Cesium projects each ECEF vertex
- * back to a cartographic point, where an exact pole has no longitude: the
- * top edge of an EPSG:4326 tile would collapse into one point and shear the
- * tile into a triangle. Web Mercator clamps these rows to its ±85.05° edge.
+ * Stop positions that keep their longitude this far short of a pole, in
+ * degrees (about 11 m). 2D and Columbus View draw a pole as a whole map edge,
+ * but Cesium projects each ECEF vertex back to a cartographic point, where an
+ * exact pole has no longitude: the top edge of an EPSG:4326 tile would
+ * collapse into one point and shear the tile into a triangle, and a circle,
+ * label or line vertex on it would jump to longitude 0. Web Mercator clamps
+ * these rows to its ±85.05° edge.
  */
-const PLANAR_POLE_LATITUDE = 89.9999;
+const POLE_LONGITUDE_LATITUDE = 89.9999;
 
 /**
  * Convert a local point in a canonical tile to WGS84 lon/lat in radians.
- * `planar` positions serve 2D and Columbus View, where a pole is an edge.
+ *
+ * With `keepLongitude`, a point at a pole stops {@link POLE_LONGITUDE_LATITUDE}
+ * short of it and keeps its longitude. Raster and fill meshes are built per
+ * scene mode and pass it only for 2D and Columbus View, so their 3D meshes
+ * still close at one pole vertex. Lines, circles, symbols and extrusions reuse
+ * one ECEF buffer in every scene mode and always pass it.
  */
-export function tileLocalToCartographic(tileID: TileLocation, localX: number, localY: number, planar = false): { lng: number; lat: number } {
+export function tileLocalToCartographic(tileID: TileLocation, localX: number, localY: number, keepLongitude = false): { lng: number; lat: number } {
   const world = 'canonical' in tileID
     ? tileID.canonical.world
     : tileID.world;
@@ -82,10 +89,10 @@ export function tileLocalToCartographic(tileID: TileLocation, localX: number, lo
   }
   const { x, y } = tileLocalToWorld(tileID, localX, localY);
   const { lng, lat } = world.lngLatFromWorld(x, y);
-  if (planar) {
+  if (keepLongitude) {
     return {
       lng: lng * Math.PI / 180,
-      lat: Math.max(-PLANAR_POLE_LATITUDE, Math.min(PLANAR_POLE_LATITUDE, lat)) * Math.PI / 180,
+      lat: Math.max(-POLE_LONGITUDE_LATITUDE, Math.min(POLE_LONGITUDE_LATITUDE, lat)) * Math.PI / 180,
     };
   }
   // EPSG:4326 edge rows reach the poles at every longitude. Give the pole one
@@ -101,9 +108,9 @@ export function tileLocalToCartographic(tileID: TileLocation, localX: number, lo
 
 /**
  * Convert a local point in a canonical tile to WGS84 ECEF coordinates
- * (meters on the ellipsoid surface). See {@link tileLocalToCartographic} for `planar`.
+ * (meters on the ellipsoid surface). See {@link tileLocalToCartographic} for `keepLongitude`.
  */
-export function tileLocalToWgs84Ecef(tileID: TileLocation, localX: number, localY: number, planar = false): { x: number; y: number; z: number } {
-  const { lng, lat } = tileLocalToCartographic(tileID, localX, localY, planar);
+export function tileLocalToWgs84Ecef(tileID: TileLocation, localX: number, localY: number, keepLongitude = false): { x: number; y: number; z: number } {
+  const { lng, lat } = tileLocalToCartographic(tileID, localX, localY, keepLongitude);
   return Cartesian3.fromRadians(lng, lat, 0, Ellipsoid.WGS84);
 }
