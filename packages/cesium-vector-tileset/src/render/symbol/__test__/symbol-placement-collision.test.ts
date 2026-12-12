@@ -1,39 +1,22 @@
 import type { FilterSpecification, SymbolLayerSpecification } from '@maplibre/maplibre-gl-style-spec';
+import type { Geometry, GeometryAttribute } from 'cesium';
 import type { SymbolBucket } from '../../../data/bucket/symbol-bucket';
 import type { WorkerMessageSender } from '../../../worker/worker-channel';
 import type { SymbolPrimitiveGeometry } from '../symbol-geometry';
 import type { PlacementView } from '../symbol-placement';
 import { BoundingSphere, Cartesian2, Cartesian3, Cartographic, Color, Ellipsoid, EllipsoidalOccluder, GeometryPipeline, Intersect, Matrix4, Primitive, SceneMode, WebMercatorProjection } from 'cesium';
 import { describe, expect, it, vi } from 'vitest';
-// eslint-disable-next-line antfu/no-import-node-modules-by-path -- Real pinned MapLibre camera context.
-import { createCameraContext } from '../../../../../../node_modules/maplibre-gl/src/camera/camera_context';
-// eslint-disable-next-line antfu/no-import-node-modules-by-path -- Real pinned MapLibre projection oracle.
+/* eslint-disable antfu/no-import-node-modules-by-path -- Independent pinned primary-source oracle; MapLibre does not export these source APIs. */
 import { getCameraMath } from '../../../../../../node_modules/maplibre-gl/src/camera/camera_math_factory';
-// eslint-disable-next-line antfu/no-import-node-modules-by-path -- Real pinned MapLibre camera constraints.
-import { resize, setBearing, setCenter, setFov, setPitch, setZoom } from '../../../../../../node_modules/maplibre-gl/src/camera/camera_updates';
-// eslint-disable-next-line antfu/no-import-node-modules-by-path -- Real pinned MapLibre projected camera.
-import { projectCamera } from '../../../../../../node_modules/maplibre-gl/src/camera/project_camera';
-// eslint-disable-next-line antfu/no-import-node-modules-by-path -- Official variable-anchor foreground selection oracle.
 import { SymbolBucket as MapSymbolBucket } from '../../../../../../node_modules/maplibre-gl/src/data/bucket/symbol_bucket';
-// eslint-disable-next-line antfu/no-import-node-modules-by-path -- Real pinned MapLibre public coordinate contract.
-import { LngLat } from '../../../../../../node_modules/maplibre-gl/src/geo/lng_lat';
-// eslint-disable-next-line antfu/no-import-node-modules-by-path -- Independent official GLOBE surface projection.
 import { projectTileCoordinatesToSphere } from '../../../../../../node_modules/maplibre-gl/src/geo/projection/globe_utils';
-// eslint-disable-next-line antfu/no-import-node-modules-by-path -- Real pinned MapLibre camera limits.
-import { createCameraViewState } from '../../../../../../node_modules/maplibre-gl/src/store/camera_view_state';
-// eslint-disable-next-line antfu/no-import-node-modules-by-path -- Independent pinned MapLibre oracle; this source API is not exported.
 import { CollisionIndex as MapCollisionIndex } from '../../../../../../node_modules/maplibre-gl/src/symbol/collision_index';
-// eslint-disable-next-line antfu/no-import-node-modules-by-path -- Official symbol identity assignment.
 import { CrossTileSymbolIndex as MapCrossTileSymbolIndex } from '../../../../../../node_modules/maplibre-gl/src/symbol/cross_tile_symbol_index';
-
-// eslint-disable-next-line antfu/no-import-node-modules-by-path -- Official placement owns candidate trials and justification selection.
 import { Placement as MapPlacement } from '../../../../../../node_modules/maplibre-gl/src/symbol/placement';
-// eslint-disable-next-line antfu/no-import-node-modules-by-path -- Official map-pitched viewport label axes.
 import { getTileSkewVectors } from '../../../../../../node_modules/maplibre-gl/src/symbol/projection';
-// eslint-disable-next-line antfu/no-import-node-modules-by-path -- Real pinned MapLibre tile projection identity.
 import { OverscaledTileID as MapTileID } from '../../../../../../node_modules/maplibre-gl/src/tile/tile_id';
-// eslint-disable-next-line antfu/no-import-node-modules-by-path -- Independent MapLibre paint-to-tile conversion.
 import { translatePosition } from '../../../../../../node_modules/maplibre-gl/src/util/util';
+/* eslint-enable antfu/no-import-node-modules-by-path */
 import { GEOJSON_TILE_LAYER_NAME } from '../../../data/feature-index';
 import { mercatorWorld } from '../../../geo/world-coordinate-helper';
 import { GeoJSONWorkerSource } from '../../../source/geojson-worker-source';
@@ -41,6 +24,7 @@ import { StyleLayerIndex } from '../../../style/style-layer-index';
 import { OverscaledTileID } from '../../../tile/tile-id';
 import { AlphaImage, RGBAImage } from '../../../util/image';
 import { cameraFrame } from '../../scene/__test__/camera-helper';
+import { maplibreCamera } from '../../scene/__test__/maplibre-camera-helper';
 import { UNBOUNDED_BUDGET } from '../../scene/frame-budget';
 import { captureCameraForFrame, zoomForFrame } from '../../scene/render-frame';
 import { SymbolCameraFilter } from '../symbol-camera-filter';
@@ -80,6 +64,11 @@ const VIEW = {
   orthographic: true,
   cameraToCenterDistance: undefined,
 };
+
+/** Reads a custom vertex attribute; Cesium's typings only name its built-in attributes. */
+function attributeValues(source: Geometry, name: string) {
+  return (source.attributes as unknown as Record<string, GeometryAttribute>)[name].values;
+}
 
 function geometry(centers: number[][], line = false): SymbolPrimitiveGeometry {
   const positions: number[] = [];
@@ -255,13 +244,13 @@ describe('symbol collision', () => {
       [longitude, latitude],
     ], tileID, pitchAlignment);
     expect(icon.instances).toHaveLength(1);
-    const context = createCameraContext();
-    let mapView = createCameraViewState({ maxZoom: 25, maxPitch: 85, renderWorldCopies: true });
-    mapView = resize(mapView, context, 640, 720);
-    mapView = setFov(mapView, 45);
-    mapView = setZoom(mapView, context, zoom);
-    mapView = setCenter(mapView, context, new LngLat(longitude, latitude));
-    const map = projectCamera(mapView, context);
+    const map = maplibreCamera({
+      width: 640,
+      height: 720,
+      fov: 45,
+      zoom,
+      center: [longitude, latitude],
+    }).camera;
     const frame = {
       ...cameraFrame({
         mode: SceneMode.COLUMBUS_VIEW,
@@ -306,7 +295,7 @@ describe('symbol collision', () => {
     }
     const native = symbolGeometry(icon, icon.indices)!;
     GeometryPipeline.projectTo2D(native, 'position', 'position3D', 'position2D', frame.mapProjection);
-    const original = native.attributes.position2D.values;
+    const original = attributeValues(native, 'position2D');
     const gpuPosition = new Cartesian3(original[2], original[0] + dx * symbolMetersPerPixel(actualZoom), original[1] - dy * symbolMetersPerPixel(actualZoom));
     const gpuPixel = projectToScreen(view.viewProjection, 640, 720, gpuPosition.x, gpuPosition.y, gpuPosition.z)!;
     expect(gpuPixel.sx).toBeCloseTo(screen.x, 5);
@@ -429,7 +418,7 @@ describe('symbol collision', () => {
     // projection and translation follow the real current Native camera zoom.
     const view = symbolFrame(snapshot, zoom);
     const occluder = new EllipsoidalOccluder(Ellipsoid.WGS84, frame.camera.positionWC);
-    expect(occluder.isPointVisible(line.anchorECEF)).toBe(false);
+    expect(occluder.isPointVisible(Cartesian3.fromElements(line.anchorECEF.x, line.anchorECEF.y, line.anchorECEF.z))).toBe(false);
     const row = (result.buckets[0] as SymbolBucket).symbolInstances.get(0);
     const sphere = projectTileCoordinatesToSphere(row.anchorX, row.anchorY, 85, 64, 7);
     const movedTileX = row.anchorX - 40 * 8192 / 512 * 2 ** (7 - zoom);
@@ -554,6 +543,8 @@ describe('symbol collision', () => {
       y: 150,
       perspectiveRatio: 1,
       isOccluded: false,
+      // The distance at which MapLibre's perspective ratio is exactly 1.
+      signedDistanceFromCamera: 100,
     }));
     const expected: number[] = [];
     for (let index = 0; index < 2; index++) {
@@ -870,9 +861,13 @@ it('walks map glyphs in the Mercator label plane before actual CV projection', (
   };
   expect(shared.line(label, 0, copyPlacementView(view))!.points).not.toEqual(current.points);
   view.projectPosition = projectPosition;
-  matrix[12] += 1e-7;
+  // Mutate the shared view matrix in place: the projection cache must compare its contents.
+  const original = Matrix4.toArray(matrix);
+  const nudged = [...original];
+  nudged[12] += 1e-7;
+  Matrix4.unpack(nudged, 0, matrix);
   expect(shared.line(label, 0, copyPlacementView(view))!.points).not.toEqual(current.points);
-  matrix[12] -= 1e-7;
+  Matrix4.unpack(original, 0, matrix);
   view.cameraZoom++;
   expect(shared.line(label, 0, copyPlacementView(view))!.points).not.toEqual(current.points);
   view.cameraZoom--;
@@ -1250,18 +1245,18 @@ async function variableLabels(variable: boolean, multiline = false, count = 2, o
   expect(result.glyphAtlasImage.data.some((value: number) => value > 0)).toBe(true);
   const extracted = symbolBucketGeometry(bucket, tileID, tileID.key, result.collisionBoxArray, layer.id);
   const text = extracted.text!;
-  const context = createCameraContext();
-  let mapView = createCameraViewState({ maxZoom: 25, maxPitch: 85, renderWorldCopies: true });
-  mapView = resize(mapView, context, 640, 720);
-  mapView = setFov(mapView, 45);
-  mapView = setZoom(mapView, context, zoom);
   const focus = bucket.symbolInstances.get(0);
   const focusX = (tileID.canonical.x + focus.anchorX / 8192) / 2 ** sourceZoom;
   const focusY = (tileID.canonical.y + focus.anchorY / 8192) / 2 ** sourceZoom;
-  mapView = setCenter(mapView, context, new LngLat((focusX - 0.5) * 360 - (options.focusOffset ?? 0) * 360 / (512 * 2 ** zoom), Math.atan(Math.sinh(Math.PI * (1 - 2 * focusY))) * 180 / Math.PI));
-  mapView = setBearing(mapView, options.bearing ?? 0);
-  mapView = setPitch(mapView, options.pitch ?? 0);
-  const map = projectCamera(mapView, context);
+  const map = maplibreCamera({
+    width: 640,
+    height: 720,
+    fov: 45,
+    zoom,
+    center: [(focusX - 0.5) * 360 - (options.focusOffset ?? 0) * 360 / (512 * 2 ** zoom), Math.atan(Math.sinh(Math.PI * (1 - 2 * focusY))) * 180 / Math.PI],
+    bearing: options.bearing,
+    pitch: options.pitch,
+  }).camera;
   const frame = {
     ...cameraFrame({
       mode: SceneMode.COLUMBUS_VIEW,
@@ -1527,7 +1522,7 @@ it('publishes variable displacement with a complete renderer pass before the fir
     // Each 36px label chooses a box edge plus the requested 12px radial gap.
     expect(extracted.text!.dynamics[0]).toBeCloseTo(30, 5);
     expect(extracted.text!.dynamics[12 * 3]).toBeCloseTo(-30, 5);
-    expect(halves[0].geometry.attributes.a_dynamic.values).toBe(extracted.text!.dynamics);
+    expect(attributeValues(halves[0].geometry, 'a_dynamic')).toBe(extracted.text!.dynamics);
   }
   finally {
     renderer.removeAll();
@@ -1643,7 +1638,7 @@ it('expands the real owner command for a variable label shifted back from outsid
   const text = extracted.text!;
   const nativeGeometry = symbolGeometry(text, text.indices)!;
   GeometryPipeline.projectTo2D(nativeGeometry, 'position', 'position3D', 'position2D', frame.mapProjection);
-  const values = nativeGeometry.attributes.position2D.values;
+  const values = attributeValues(nativeGeometry, 'position2D');
   const points = Array.from({ length: values.length / 3 }, (_, vertex) => [values[vertex * 3 + 2], values[vertex * 3], values[vertex * 3 + 1]]).flat();
   const base = BoundingSphere.fromVertices(points);
   const volume = frame.camera.frustum.computeCullingVolume(frame.camera.positionWC, frame.camera.directionWC, frame.camera.upWC);
@@ -1720,7 +1715,7 @@ it('keeps held variable choices and frozen paint on the live camera, then restor
     expect(next.extracted.text!.dynamics[0]).toBeLessThan(0);
     expect(original.halves[0].translationOffset.x).toBeCloseTo(20 / (512 * 2 ** 15), 12);
     expect(replacement.halves[0].translationOffset.x).toBeCloseTo(80 / (512 * 2 ** 15), 12);
-    expect(original.halves[0].geometry.attributes.a_dynamic.values).toBe(oldDynamics);
+    expect(attributeValues(original.halves[0].geometry, 'a_dynamic')).toBe(oldDynamics);
     replacement.change.retained!.release();
     const retired = renderer.retireTile('variable', 0);
     expect(retired.retired).toContain(replacement.merged.collection);
@@ -1728,7 +1723,7 @@ it('keeps held variable choices and frozen paint on the live camera, then restor
     renderer.update(next.view, true, undefined, operation => operation(UNBOUNDED_BUDGET));
     expect(next.extracted.text!.dynamics[0]).toBeLessThan(0);
     expect(next.extracted.text!.opacities.filter(value => value > 0)).toHaveLength(12);
-    expect(replacement.halves[0].geometry.attributes.a_dynamic.values).toBe(next.extracted.text!.dynamics);
+    expect(attributeValues(replacement.halves[0].geometry, 'a_dynamic')).toBe(next.extracted.text!.dynamics);
   }
   finally {
     renderer.removeAll();
@@ -1820,7 +1815,7 @@ it('publishes a refiltered fixed-justify anchor while the new full pass is still
     expect(renderer.hasPendingWork).toBe(true);
     expect(text.opacities).toEqual(mask);
     expect(text.dynamics[0]).toBeCloseTo(-30, 5);
-    expect(published.halves[0].geometry.attributes.a_dynamic.values).toBe(text.dynamics);
+    expect(attributeValues(published.halves[0].geometry, 'a_dynamic')).toBe(text.dynamics);
     expect(published.halves[0].dynamic!.dirty).toBe(true);
   }
   finally {
