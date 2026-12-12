@@ -1,5 +1,7 @@
 import type { DrawBatch } from './draw-batch';
+import type { SceneTileId } from './scene-tile-id';
 import type { RetainedSourceStyle } from './tile-residency';
+import { sceneTileSourceId } from './scene-tile-id';
 
 export interface DrawVisibilityState {
   /** Live style paint order. */
@@ -9,12 +11,12 @@ export interface DrawVisibilityState {
   readonly firstExtrusionLayerId?: string;
   /** The predecessor style still drawn by sources awaiting replacement. */
   readonly retainedStyle?: RetainedSourceStyle;
-  /** Stable tile draw order, by scene tile id. */
-  readonly tileRanks: ReadonlyMap<string, number>;
+  /** Stable tile draw order. */
+  readonly tileRanks: ReadonlyMap<SceneTileId, number>;
   /** Staged tiles of a replacing source, hidden until the replacement completes. */
-  readonly hiddenTiles: ReadonlySet<string>;
+  readonly hiddenTiles: ReadonlySet<SceneTileId>;
   /** Surface layers each held tile must not draw while a descendant covers them. */
-  readonly hiddenLayers: ReadonlyMap<string, ReadonlySet<string>>;
+  readonly hiddenLayers: ReadonlyMap<SceneTileId, ReadonlySet<string>>;
 }
 
 /**
@@ -30,9 +32,9 @@ export class DrawVisibility implements DrawVisibilityState {
   readonly layerVisibility: ReadonlyMap<string, boolean>;
   readonly firstExtrusionLayerId?: string;
   readonly retainedStyle?: RetainedSourceStyle;
-  readonly tileRanks: ReadonlyMap<string, number>;
-  readonly hiddenTiles: ReadonlySet<string>;
-  readonly hiddenLayers: ReadonlyMap<string, ReadonlySet<string>>;
+  readonly tileRanks: ReadonlyMap<SceneTileId, number>;
+  readonly hiddenTiles: ReadonlySet<SceneTileId>;
+  readonly hiddenLayers: ReadonlyMap<SceneTileId, ReadonlySet<string>>;
 
   constructor(state: DrawVisibilityState) {
     this.layerOrder = state.layerOrder;
@@ -56,7 +58,9 @@ export class DrawVisibility implements DrawVisibilityState {
     const style = this.retainedStyle;
     if (!style || !batch)
       return undefined;
-    const sourceId = batch.sourceId ?? batch.tileId?.slice(0, batch.tileId.lastIndexOf('/'));
+    const sourceId = batch.sourceId ?? (batch.tileId === undefined
+      ? undefined
+      : sceneTileSourceId(batch.tileId));
     return sourceId !== undefined && style.retained.has(sourceId)
       ? style
       : undefined;

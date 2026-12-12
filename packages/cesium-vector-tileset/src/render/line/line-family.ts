@@ -6,6 +6,7 @@ import type { LineStyleLayer } from '../../style/style-layer/line-style-layer';
 import type { GeometryBatchTable } from '../geometry/geometry-primitive';
 import type { LinePaintUniforms } from '../scene/draw-batch';
 import type { ReplayDrawCommand } from '../scene/draw-command-replay';
+import type { SceneTileId } from '../scene/scene-tile-id';
 import type { LineFeatureStyle } from '../vector/feature-attributes';
 import type { FrozenLineCameraPaint } from './frozen-line-paint';
 import type { LineTileClip } from './line-tile-clip';
@@ -150,7 +151,7 @@ export class LineFamilyChunk {
   constructor(
     instances: GeometryInstance[],
     layers: readonly LineFamilyLayer[],
-    tileId: string,
+    tileId: SceneTileId,
     zoom: number,
     appearance: Cesium.PolylineColorAppearance,
     clip: LineTileClip,

@@ -13,6 +13,7 @@ import type { VectorCollection, VectorTileRenderer } from '../vector/vector-tile
 import type { Budget } from './frame-budget';
 import type { PrimitiveTileUpdate } from './primitive-tile-update';
 import type { RetainedSurface } from './scene-collections';
+import type { SceneTileId } from './scene-tile-id';
 import type { TileGenerationData, TilePublicationProgress } from './tile-generation';
 import { Math as CesiumMath } from 'cesium';
 import { browser } from '../../util/browser';
@@ -20,6 +21,7 @@ import { isPatternStyleLayer } from '../pattern/pattern-layer';
 import { paintRevision } from '../vector/feature-attributes';
 import { tileZoomOf } from '../vector/vector-tile-builder';
 import { MAX_LATITUDE } from './globe-covering';
+import { sceneTileId } from './scene-tile-id';
 import { TileGeneration } from './tile-generation';
 
 type SurfacePhase = 'surface' | 'surface-ready' | 'vector' | 'lines-ready' | 'vector-ready' | 'pattern' | 'done';
@@ -54,7 +56,7 @@ interface PublishJob {
   sourceId: string;
   tile: Tile;
   generation: TileGeneration;
-  tileId: string;
+  tileId: SceneTileId;
   surfaces: SurfacePhase;
   symbols: SymbolPhase;
   excludedLayerIds?: Set<string>;
@@ -82,7 +84,7 @@ interface PatternRefreshJob {
 
 export interface TilePublishResult {
   sourceId: string;
-  tileId: string;
+  tileId: SceneTileId;
   tileID: Tile['tileID'];
   generationId: number;
   stage: 'surface' | 'lines' | 'vector' | 'pattern' | 'symbol' | 'complete';
@@ -164,13 +166,13 @@ export class TilePublishQueue {
 
   private _minimumJob?: string;
 
-  private _idleJob?: string;
+  private _idleJob?: SceneTileId;
 
   private _nextTrack: PublishTrack = 'surfaces';
 
-  private readonly _jobs = new Map<string, PublishJob>();
+  private readonly _jobs = new Map<SceneTileId, PublishJob>();
 
-  private readonly _patternRefreshes = new Map<string, PatternRefreshJob>();
+  private readonly _patternRefreshes = new Map<SceneTileId, PatternRefreshJob>();
 
   private readonly _options: TilePublishOptions;
 
@@ -289,16 +291,16 @@ export class TilePublishQueue {
       this._options.requestRender();
   }
 
-  has(tileId: string): boolean {
+  has(tileId: SceneTileId): boolean {
     return this._jobs.has(tileId);
   }
 
-  hasPendingSurfaces(tileId: string): boolean {
+  hasPendingSurfaces(tileId: SceneTileId): boolean {
     const job = this._jobs.get(tileId);
     return !!job && job.surfaces !== 'done';
   }
 
-  hasPendingSymbols(tileId: string): boolean {
+  hasPendingSymbols(tileId: SceneTileId): boolean {
     const job = this._jobs.get(tileId);
     return !!job && job.symbols !== 'done';
   }
@@ -325,7 +327,7 @@ export class TilePublishQueue {
     });
     if (layers.length === 0)
       return;
-    const tileId = `${sourceId}/${tile.tileID.key}`;
+    const tileId = sceneTileId(sourceId, tile.tileID.key);
     const pending = this._jobs.get(tileId);
     if (pending) {
       const excluded = layers.filter(layer => pending.excludedLayerIds?.has(layer.id));
@@ -378,7 +380,7 @@ export class TilePublishQueue {
     if (tile.state === 'reloading') {
       return;
     }
-    const tileId = `${sourceId}/${tile.tileID.key}`;
+    const tileId = sceneTileId(sourceId, tile.tileID.key);
     const existing = this._jobs.get(tileId);
     if (existing?.tile === tile
       && existing.generation.data.buckets === tile.buckets
@@ -416,7 +418,7 @@ export class TilePublishQueue {
     }
   }
 
-  cancelPatternRefresh(tileId: string): void {
+  cancelPatternRefresh(tileId: SceneTileId): void {
     const refresh = this._patternRefreshes.get(tileId);
     if (refresh) {
       this._patternRefreshes.delete(tileId);
@@ -424,7 +426,7 @@ export class TilePublishQueue {
     }
   }
 
-  cancelPatternRefreshesOutside(sourceId: string, activeTileIds: ReadonlySet<string>): void {
+  cancelPatternRefreshesOutside(sourceId: string, activeTileIds: ReadonlySet<SceneTileId>): void {
     for (const [tileId, refresh] of this._patternRefreshes) {
       if (refresh.sourceId === sourceId && !activeTileIds.has(tileId)) {
         this.cancelPatternRefresh(tileId);
@@ -443,7 +445,7 @@ export class TilePublishQueue {
     if (tile.state === 'reloading') {
       return;
     }
-    const tileId = `${sourceId}/${tile.tileID.key}`;
+    const tileId = sceneTileId(sourceId, tile.tileID.key);
     if (this._jobs.has(tileId)) {
       return;
     }
@@ -907,7 +909,7 @@ export class TilePublishQueue {
     });
   }
 
-  private _removeUnusedSymbols(sourceId: string, tileId: string): readonly PrimitiveCollection[] {
+  private _removeUnusedSymbols(sourceId: string, tileId: SceneTileId): readonly PrimitiveCollection[] {
     const style = this._options.style();
     // The visible-layer plan can be empty solely because of min/maxzoom.
     // Keep those extracted symbols cached; only removal of the source's last

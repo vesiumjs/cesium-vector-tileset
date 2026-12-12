@@ -27,6 +27,7 @@ import { cameraFrame } from '../../scene/__test__/camera-helper';
 import { maplibreCamera } from '../../scene/__test__/maplibre-camera-helper';
 import { UNBOUNDED_BUDGET } from '../../scene/frame-budget';
 import { captureCameraForFrame, zoomForFrame } from '../../scene/render-frame';
+import { sceneTileId } from '../../scene/scene-tile-id';
 import { SymbolCameraFilter } from '../symbol-camera-filter';
 import { symbolFrame } from '../symbol-frame';
 import { projectGlyphsAlongLine, symbolBucketGeometry } from '../symbol-geometry';
@@ -1387,11 +1388,12 @@ async function variableLabels(variable: boolean, multiline = false, count = 2, o
   };
 }
 
-function publishVariableTile(renderer: SymbolTileRenderer, data: Awaited<ReturnType<typeof variableLabels>>, tileId = 'variable') {
+function publishVariableTile(renderer: SymbolTileRenderer, data: Awaited<ReturnType<typeof variableLabels>>, tileKey = 'variable') {
+  const tileId = sceneTileId('source', tileKey);
   const { extracted, tileID, bucket, result } = data;
   const state = beginSymbolBuild({
     tileId,
-    tileKey: tileId,
+    tileKey,
     tileID,
     buckets: {},
     collisionBoxArray: result.collisionBoxArray,
@@ -1709,9 +1711,9 @@ describe('variable anchor labels', () => {
       expect(replacement.halves[0].translationOffset.x).toBeCloseTo(80 / (512 * 2 ** 15), 12);
       expect(attributeValues(original.halves[0].geometry, 'a_dynamic')).toBe(oldDynamics);
       replacement.change.retained!.release();
-      const retired = renderer.retireTile('variable', 0);
+      const retired = renderer.retireTile(sceneTileId('source', 'variable'), 0);
       expect(retired.retired).toContain(replacement.merged.collection);
-      expect(renderer.restoreTile('variable')).toContain(replacement.merged.collection);
+      expect(renderer.restoreTile(sceneTileId('source', 'variable'))).toContain(replacement.merged.collection);
       renderer.update(next.view, true, undefined, operation => operation(UNBOUNDED_BUDGET));
       expect(next.extracted.text!.dynamics[0]).toBeLessThan(0);
       expect(next.extracted.text!.opacities.filter(value => value > 0)).toHaveLength(12);

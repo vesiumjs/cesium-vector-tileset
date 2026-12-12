@@ -9,11 +9,12 @@ import type { FillStyleLayer } from '../../style/style-layer/fill-style-layer';
 import type { CanonicalTileID, OverscaledTileID } from '../../tile/tile-id';
 import type { PickableLayerType } from '../../tileset-options';
 import type { FrozenLineCameraPaint } from '../line/frozen-line-paint';
-
 import type { Budget } from '../scene/frame-budget';
+
 import type { MemoryBudgetVisitor } from '../scene/gpu-memory-budget';
 import type { PrimitiveTileUpdate } from '../scene/primitive-tile-update';
 import type { RetainedSurface } from '../scene/scene-collections';
+import type { SceneTileId } from '../scene/scene-tile-id';
 import type { ExtrusionLighting, ExtrusionPrimitiveGeometry } from '../vector/extrusion-geometry';
 import type { PatternAtlasRect } from './pattern-geometry';
 import type { PatternStyleLayer } from './pattern-layer';
@@ -94,7 +95,7 @@ interface PatternPrimitiveEntry {
    */
   atlasKey: string;
   atlasVersion: string;
-  tileId: string;
+  tileId: SceneTileId;
   collection: PrimitiveCollection;
   /** Geometry instance id; see {@link FeaturePicking.instanceId}. */
   id: object;
@@ -214,7 +215,7 @@ export type PatternBuildBegun
     | { status: 'resumable'; state: PatternBuildState };
 
 interface PatternBuildInput {
-  tileId: string;
+  tileId: SceneTileId;
   tileID: TileID;
   tileFeatureIndex: FeatureIndex | undefined;
   buckets: { [layerId: string]: Bucket };
@@ -231,7 +232,7 @@ interface PatternBuildInput {
 /** Resumable per-layer pattern build state (see beginPatternBuild). */
 export interface PatternBuildState {
   patternGeometry: Map<string, string>;
-  tileId: string;
+  tileId: SceneTileId;
   tileID: TileID;
   tileFeatureIndex: FeatureIndex | undefined;
   buckets: { [layerId: string]: Bucket };
@@ -567,17 +568,17 @@ export class PatternTileRenderer {
 
   private readonly _layerCollections = new LayerCollections();
 
-  private _tiles = new Map<string, PatternPrimitiveEntry[]>();
+  private _tiles = new Map<SceneTileId, PatternPrimitiveEntry[]>();
 
   private readonly _builds = new Set<PatternBuildState>();
 
-  private readonly _retainedSurfaces = new Set<RetainedSurface & { tileId: string; entries: PatternPrimitiveEntry[] }>();
+  private readonly _retainedSurfaces = new Set<RetainedSurface & { tileId: SceneTileId; entries: PatternPrimitiveEntry[] }>();
 
-  private _hiddenTiles = new Set<string>();
+  private _hiddenTiles = new Set<SceneTileId>();
 
   private _tileIdsCache?: string[];
 
-  private _tileStates = new Map<string, PatternTileState>();
+  private _tileStates = new Map<SceneTileId, PatternTileState>();
 
   private _atlases = new Map<string, PatternAtlasEntry>();
 
@@ -635,7 +636,7 @@ export class PatternTileRenderer {
   }
 
   /** Toggle only this tile's live primitives without changing their paint visibility. */
-  setTileVisible(tileId: string, visible: boolean): void {
+  setTileVisible(tileId: SceneTileId, visible: boolean): void {
     if (visible) {
       this._hiddenTiles.delete(tileId);
     }
@@ -678,7 +679,7 @@ export class PatternTileRenderer {
       }
       return bytes;
     };
-    const pinned = new Map<string, number>();
+    const pinned = new Map<SceneTileId, number>();
     for (const [tileId, entries] of this._tiles)
       pinned.set(tileId, bytesOf(entries));
     for (const retained of this._retainedSurfaces)
@@ -799,7 +800,7 @@ export class PatternTileRenderer {
         paint.frozen = true;
       }
     }
-    const retained: RetainedSurface & { tileId: string; entries: PatternPrimitiveEntry[] } = {
+    const retained: RetainedSurface & { tileId: SceneTileId; entries: PatternPrimitiveEntry[] } = {
       tileId: entries[0].tileId,
       entries,
       parents: new Map(entries.map(entry => [entry.primitive, entry.collection])),
@@ -823,7 +824,7 @@ export class PatternTileRenderer {
     return retained;
   }
 
-  takeDisplacedTile(tileId: string, layers: readonly PatternStyleLayer[]): PrimitiveTileUpdate['retained'] {
+  takeDisplacedTile(tileId: SceneTileId, layers: readonly PatternStyleLayer[]): PrimitiveTileUpdate['retained'] {
     const entries = this._tiles.get(tileId);
     if (!entries) {
       return undefined;
@@ -834,14 +835,14 @@ export class PatternTileRenderer {
     return this._retainEntries(displaced);
   }
 
-  getTilePrimitives(tileId: string): readonly Primitive[] {
+  getTilePrimitives(tileId: SceneTileId): readonly Primitive[] {
     return [
       ...new Set(this._tiles.get(tileId)?.map(entry => entry.primitive) ?? []),
     ];
   }
 
   /** Read-only query; shared primitives may be visited more than once. */
-  someTilePrimitive(tileId: string, predicate: (primitive: Primitive) => boolean): boolean {
+  someTilePrimitive(tileId: SceneTileId, predicate: (primitive: Primitive) => boolean): boolean {
     const entries = this._tiles.get(tileId);
     if (entries) {
       for (const entry of entries) {
@@ -1316,7 +1317,7 @@ export class PatternTileRenderer {
   }
 
   private _renderLayer(
-    tileId: string,
+    tileId: SceneTileId,
     tileID: TileID,
     tileFeatureIndex: FeatureIndex | undefined,
     bucket: FillBucket | LineBucket | FillExtrusionBucket,
@@ -1676,7 +1677,7 @@ export class PatternTileRenderer {
     return { entries };
   }
 
-  removeTile(tileId: string): PrimitiveTileUpdate {
+  removeTile(tileId: SceneTileId): PrimitiveTileUpdate {
     this._hiddenTiles.delete(tileId);
     const entries = this._tiles.get(tileId);
     // A retired tile dropped by direct removal (style teardown paths) must
@@ -1712,14 +1713,14 @@ export class PatternTileRenderer {
   /**
    * Take a retired entry, releasing and destroying it like an eviction.
    */
-  private _evictRetiredEntry(tileId: string): Material[] {
+  private _evictRetiredEntry(tileId: SceneTileId): Material[] {
     const retired = this._retired.take(tileId);
     return retired
       ? this._evictRetiredEntries(tileId, retired)
       : [];
   }
 
-  private _evictRetiredEntries(tileId: string, entries: PatternPrimitiveEntry[]): Material[] {
+  private _evictRetiredEntries(tileId: SceneTileId, entries: PatternPrimitiveEntry[]): Material[] {
     // A completed state is owned by its live or pooled entries, including
     // legitimate empty tiles. Replacing a pooled owner must preserve the
     // state of a newer live/pooled owner with the same key.
@@ -1736,7 +1737,7 @@ export class PatternTileRenderer {
    * primitives are pooled, never destroyed - routing them through the
    * removal queue would destroy the pool).
    */
-  retireTile(tileId: string): PrimitiveTileUpdate {
+  retireTile(tileId: SceneTileId): PrimitiveTileUpdate {
     const entries = this._tiles.get(tileId);
     if (!entries) {
       // No live entries: a leftover retired entry is gone for good, release
@@ -1771,7 +1772,7 @@ export class PatternTileRenderer {
    * Returns false when nothing was retired (caller falls through to a full
    * build). No rebuild, no re-upload: refs never left.
    */
-  restoreTile(tileId: string): boolean {
+  restoreTile(tileId: SceneTileId): boolean {
     const entries = this._retired.take(tileId);
     if (!entries) {
       return false;

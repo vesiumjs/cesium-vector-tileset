@@ -17,6 +17,7 @@ import { DrawVisibility } from '../render/scene/draw-visibility';
 import { UNBOUNDED_BUDGET } from '../render/scene/frame-budget';
 import { sourceTileLodForFrame, zoomForFrame } from '../render/scene/render-frame';
 import { SceneCollections } from '../render/scene/scene-collections';
+import { sceneTileId } from '../render/scene/scene-tile-id';
 import { TileGeneration } from '../render/scene/tile-generation';
 import { buildVectorTile, squareFillBucket } from '../render/vector/__test__/vector-tile-helper';
 import { EvaluationParameters } from '../style/evaluation-parameters';
@@ -140,7 +141,7 @@ async function uploadedWaterLifecycle(tileID = new OverscaledTileID(13, 0, 13, 4
   data.uses = 1;
   data.buckets.water = bucket;
   pyramid._activeTiles.setTile(tileID.key, data);
-  const tileId = `world/${tileID.key}`;
+  const tileId = sceneTileId('world', tileID.key);
   buildVectorTile(internals.vector, {
     mode,
     tileId,
@@ -713,11 +714,11 @@ describe('primitive frame lifecycle', () => {
       layer.recalculate(new EvaluationParameters(0), []);
       const bucket = squareFillBucket(layer, 0, tileID.canonical);
       buildVectorTile(renderer, {
-        tileId: `land/${tileID.key}`,
+        tileId: sceneTileId('land', tileID.key),
         buckets: { land: bucket },
         tileID,
       });
-      const [collection] = renderer.getTileCollections(`land/${tileID.key}`);
+      const [collection] = renderer.getTileCollections(sceneTileId('land', tileID.key));
       expect(collection).toBeInstanceOf(BufferPolygonCollection);
       expect((collection as BufferPolygonCollection).heightReference).toBe(HeightReference.CLAMP_TO_GROUND);
       sceneCollections.add(collection!);
@@ -824,8 +825,8 @@ describe('primitive frame lifecycle', () => {
       expect(nativeVisible()).toEqual([]);
 
       // Repaint while hidden still owns an upload handoff.
-      scene.replaceWhenReady('land/tile', old, next);
-      expect(scene.hasPendingReplacement('land/tile')).toBe(true);
+      scene.replaceWhenReady(sceneTileId('land', 'tile'), old, next);
+      expect(scene.hasPendingReplacement(sceneTileId('land', 'tile'))).toBe(true);
       scene.syncDrapedVisibility(new Map([
         ['land', true],
       ]));
@@ -848,7 +849,7 @@ describe('primitive frame lifecycle', () => {
       ]));
       vi.spyOn(next, 'update').mockImplementation(() => {});
       scene.pumpFirstUpdates(frame(), UNBOUNDED_BUDGET);
-      expect(scene.hasPendingReplacement('land/tile')).toBe(false);
+      expect(scene.hasPendingReplacement(sceneTileId('land', 'tile'))).toBe(false);
       expect(nativeVisible()).toEqual([]);
       scene.syncDrapedVisibility(new Map([
         ['land', true],

@@ -11,6 +11,7 @@ import type { SymbolStyleLayer } from '../../style/style-layer/symbol-style-laye
 import type { CanonicalTileID, OverscaledTileID } from '../../tile/tile-id';
 import type { Budget } from '../scene/frame-budget';
 import type { MemoryBudgetVisitor } from '../scene/gpu-memory-budget';
+import type { SceneTileId } from '../scene/scene-tile-id';
 import type { FrozenSymbolCameraPaint } from './frozen-symbol-paint';
 import type { SymbolPrimitiveGeometry, SymbolTileGeometry } from './symbol-geometry';
 import type { SymbolGpuResources, SymbolHalf } from './symbol-gpu-resources';
@@ -333,7 +334,7 @@ function symbolMaterial(
 }
 
 interface SymbolCollectionOptions {
-  tileId: string;
+  tileId: SceneTileId;
   layerId: string;
   geometry: SymbolTileGeometry;
   textAtlas?: AtlasSource;
@@ -558,7 +559,7 @@ function updateSymbolAttributePaint(paint: NonNullable<SymbolHalf['paint']>): vo
 }
 /** Main-thread inputs for one tile's symbol batches. */
 export interface SymbolTileInput {
-  tileId: string;
+  tileId: SceneTileId;
   featureIndex?: FeatureIndex;
   /** Cache key for the geometry extraction (stable per tile bucket instance). */
   tileKey: string;
@@ -674,7 +675,7 @@ function layerOrderOf(entry: SymbolTileEntry, index: number): number {
 }
 
 interface OrderedSymbolBatch extends SymbolPlacementBatch {
-  tileId: string;
+  tileId: SceneTileId;
   entry: SymbolTileEntry;
   index: number;
   order: number;
@@ -684,8 +685,8 @@ interface OrderedSymbolBatch extends SymbolPlacementBatch {
 type SymbolPlacementPlanKind = 'target' | 'visible' | 'prospective';
 interface SymbolPlacementPlan {
   revision: number;
-  entries: ReadonlyMap<string, SymbolTileEntry>;
-  owners: ReadonlySet<string>;
+  entries: ReadonlyMap<SceneTileId, SymbolTileEntry>;
+  owners: ReadonlySet<SceneTileId>;
   batches: readonly OrderedSymbolBatch[];
 }
 
@@ -694,7 +695,7 @@ interface SymbolPlacementEntryIndex {
   halves: ReadonlyMap<string, SymbolHalf[]>;
 }
 
-function sameTileSet(a: ReadonlySet<string>, b: ReadonlySet<string>): boolean {
+function sameTileSet(a: ReadonlySet<SceneTileId>, b: ReadonlySet<SceneTileId>): boolean {
   if (a.size !== b.size) {
     return false;
   }
@@ -764,11 +765,11 @@ export class SymbolTileRenderer {
     this._picking = picking;
   }
 
-  private _tiles: Map<string, SymbolTileEntry> = new Map();
+  private _tiles: Map<SceneTileId, SymbolTileEntry> = new Map();
   /**
    * The currently drawn generation may precede the tile's latest prepared entry.
    */
-  private _visibleEntries: Map<string, SymbolTileEntry> = new Map();
+  private _visibleEntries: Map<SceneTileId, SymbolTileEntry> = new Map();
 
   private _imageUpdateRevision = -1;
 
@@ -778,7 +779,7 @@ export class SymbolTileRenderer {
 
   private _nextHeldId = 0;
 
-  private _excludedPlacementTiles = new Set<string>();
+  private _excludedPlacementTiles = new Set<SceneTileId>();
 
   private _lineView: PlacementView | undefined;
 
@@ -796,7 +797,7 @@ export class SymbolTileRenderer {
   /**
    * Scene visibility and replacement readiness are different collision scopes.
    */
-  private _hiddenPlacementTiles = new Set<string>();
+  private _hiddenPlacementTiles = new Set<SceneTileId>();
 
   private _visibleInputsDirty = false;
 
@@ -822,7 +823,7 @@ export class SymbolTileRenderer {
 
   private readonly _handoffPlacement = new SymbolPlacementScope<OrderedSymbolBatch>(sameSymbolBatch, SymbolTileRenderer.PLACEMENT_RECENCY_MS);
 
-  private _prospectiveVisibleTiles: ReadonlySet<string> | undefined;
+  private _prospectiveVisibleTiles: ReadonlySet<SceneTileId> | undefined;
   /**
    * A removal leaves ghost boxes in an active generation, so the next
    * generation must rebuild its occupancy from the latest tile content.
@@ -858,7 +859,7 @@ export class SymbolTileRenderer {
 
   private _payloadNextId = 1;
 
-  get tileIds(): string[] {
+  get tileIds(): SceneTileId[] {
     return [
       ...this._tiles.keys(),
     ];
@@ -870,28 +871,28 @@ export class SymbolTileRenderer {
   }
 
   /** Live collections for one tile; the tileset may toggle their `show` flags. */
-  getTileCollections(tileId: string): readonly PrimitiveCollection[] {
+  getTileCollections(tileId: SceneTileId): readonly PrimitiveCollection[] {
     return this._tiles.get(tileId)?.collections ?? EMPTY_SYMBOL_COLLECTIONS;
   }
 
   /** Current committed tile content has participated in a complete layout. */
-  isTilePlaced(tileId: string): boolean {
+  isTilePlaced(tileId: SceneTileId): boolean {
     return this._tiles.get(tileId)?.placed === true;
   }
 
   /** Scene handoff may switch collections only after their layout became active. */
-  isTilePlacementActive(tileId: string): boolean {
+  isTilePlacementActive(tileId: SceneTileId): boolean {
     const entry = this._tiles.get(tileId);
     return !!entry && entry.placed && this._visibleEntries.get(tileId) === entry;
   }
 
   /** Geometry already extracted for a layer, including currently hidden layers. */
-  hasTileLayer(tileId: string, layerId: string): boolean {
+  hasTileLayer(tileId: SceneTileId, layerId: string): boolean {
     return this._tiles.get(tileId)?.layerIds.includes(layerId) === true;
   }
 
   /** Whether this tile can supply symbol coverage at the current style zoom. */
-  hasTileVisibleSymbols(tileId: string): boolean {
+  hasTileVisibleSymbols(tileId: SceneTileId): boolean {
     const entry = this._visibleEntries.get(tileId) ?? this._tiles.get(tileId);
     if (!entry || !entry.collections.some(collection => !collection.isDestroyed())) {
       return false;
@@ -910,7 +911,7 @@ export class SymbolTileRenderer {
   }
 
   /** The scene's current symbol owner, independent of future replacement input. */
-  setTilePlacementVisible(tileId: string, visible: boolean): void {
+  setTilePlacementVisible(tileId: SceneTileId, visible: boolean): void {
     if (this._hiddenPlacementTiles.has(tileId) === !visible) {
       return;
     }
@@ -925,7 +926,7 @@ export class SymbolTileRenderer {
   }
 
   /** Prepare a whole prospective owner set before the scene changes its draw cover. */
-  prepareVisiblePlacement(tileIds: ReadonlySet<string>): boolean {
+  prepareVisiblePlacement(tileIds: ReadonlySet<SceneTileId>): boolean {
     this._prospectiveVisibleTiles = new Set(tileIds);
     const prospective = this._placementPlanFor('prospective', this._lineView?.cameraZoom ?? this.cameraZoom, tileIds);
     const prepared = this._preparedForOwners(prospective);
@@ -1018,7 +1019,7 @@ export class SymbolTileRenderer {
   }
 
   /** Future replacement input, independently of the scene's current owners. */
-  setTilePlacementEligible(tileId: string, eligible: boolean): void {
+  setTilePlacementEligible(tileId: SceneTileId, eligible: boolean): void {
     if (this._excludedPlacementTiles.has(tileId) === !eligible) {
       return;
     }
@@ -1806,7 +1807,7 @@ export class SymbolTileRenderer {
   /**
    * Cache ordering and metadata independently from the moving collision view.
    */
-  private _placementPlanFor(kind: SymbolPlacementPlanKind, cameraZoom: number, owners: ReadonlySet<string>, entries: ReadonlyMap<string, SymbolTileEntry> = this._tiles): readonly OrderedSymbolBatch[] {
+  private _placementPlanFor(kind: SymbolPlacementPlanKind, cameraZoom: number, owners: ReadonlySet<SceneTileId>, entries: ReadonlyMap<SceneTileId, SymbolTileEntry> = this._tiles): readonly OrderedSymbolBatch[] {
     const cached = this._placementPlans.get(kind);
     if (cached && cached.revision === this._placementPlanRevision && cached.entries === entries && sameTileSet(cached.owners, owners)) {
       return cached.batches;
@@ -2265,7 +2266,7 @@ export class SymbolTileRenderer {
     return false;
   }
 
-  removeTile(tileId: string): PrimitiveCollection[] {
+  removeTile(tileId: SceneTileId): PrimitiveCollection[] {
     this._excludedPlacementTiles.delete(tileId);
     this._hiddenPlacementTiles.delete(tileId);
     this._visibleEntries.delete(tileId);
@@ -2313,9 +2314,9 @@ export class SymbolTileRenderer {
    * Tiles fading out: retired from placement but still attached, ticking
    * their per-instance fade attribute to zero before landing in the pool.
    */
-  private _fading = new Map<string, FadingSymbolEntry>();
+  private _fading = new Map<SceneTileId, FadingSymbolEntry>();
 
-  private _takeFading(tileId: string): FadingSymbolEntry | undefined {
+  private _takeFading(tileId: SceneTileId): FadingSymbolEntry | undefined {
     const fading = this._fading.get(tileId);
     if (fading) {
       this._fading.delete(tileId);
@@ -2342,7 +2343,7 @@ export class SymbolTileRenderer {
   /**
    * Insert an entry into the retired pool, evicting the oldest past the cap.
    */
-  private _poolEntry(tileId: string, entry: SymbolTileEntry): PrimitiveCollection[] {
+  private _poolEntry(tileId: SceneTileId, entry: SymbolTileEntry): PrimitiveCollection[] {
     this._pendingImageEntries.delete(entry);
     return this._retired.retire(tileId, entry).flatMap(gone => this._evictRetired(gone.value));
   }
@@ -2377,7 +2378,7 @@ export class SymbolTileRenderer {
    * attached, shown) and LRU-evicted ones (for destruction); the retired
    * and fading entries keep their refs.
    */
-  retireTile(tileId: string, fadeMs: number = SymbolTileRenderer.SYMBOL_FADE_MS): SymbolTileRetire {
+  retireTile(tileId: SceneTileId, fadeMs: number = SymbolTileRenderer.SYMBOL_FADE_MS): SymbolTileRetire {
     this._excludedPlacementTiles.delete(tileId);
     this._hiddenPlacementTiles.delete(tileId);
     this._visibleEntries.delete(tileId);
@@ -2468,7 +2469,7 @@ export class SymbolTileRenderer {
    * fading entry must not go live, its collections go out for destruction
    * and undefined-equivalent (live: false) tells the tileset to rebuild.
    */
-  cancelFade(tileId: string, buckets?: Record<string, Bucket>): SymbolFadeCancel | undefined {
+  cancelFade(tileId: SceneTileId, buckets?: Record<string, Bucket>): SymbolFadeCancel | undefined {
     const fading = this._takeFading(tileId);
     if (!fading) {
       return undefined;
@@ -2498,12 +2499,12 @@ export class SymbolTileRenderer {
   }
 
   /** Inspect retired data without moving it into the live renderer. */
-  canRestoreTile(tileId: string, buckets: Record<string, Bucket>): boolean {
+  canRestoreTile(tileId: SceneTileId, buckets: Record<string, Bucket>): boolean {
     return this._retired.get(tileId)?.input.buckets === buckets;
   }
 
   /** Reattach a retired tile and make placement include it again. */
-  restoreTile(tileId: string, buckets?: Record<string, Bucket>): PrimitiveCollection[] | undefined {
+  restoreTile(tileId: SceneTileId, buckets?: Record<string, Bucket>): PrimitiveCollection[] | undefined {
     const entry = this._retired.take(tileId);
     if (!entry) {
       return undefined;

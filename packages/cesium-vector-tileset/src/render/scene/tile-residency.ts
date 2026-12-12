@@ -8,11 +8,13 @@ import type { SymbolTileRenderer } from '../symbol/symbol-renderer';
 import type { VectorPaintFrame } from '../vector/vector-paint-updater';
 import type { VectorTileRenderer } from '../vector/vector-tile-renderer';
 import type { SceneCollection, SceneCollections } from './scene-collections';
+import type { SceneTileId } from './scene-tile-id';
 import type { TileGeneration } from './tile-generation';
 import type { TilePublishQueue, TilePublishResult } from './tile-publish-queue';
 import { compareTileId } from '../../tile/tile-id';
 import { allDrawLayersHidden, drawLayersForOwner } from './draw-batch';
 import { GpuMemoryBudget } from './gpu-memory-budget';
+import { sceneTileId } from './scene-tile-id';
 
 interface TileLookup {
   getTileByID: (id: string) => Tile | undefined;
@@ -23,7 +25,7 @@ interface SourceResidency {
   readonly pyramid: TileLookup;
   readonly renderableIds: readonly string[];
   readonly mode: SceneMode;
-  held: Set<string>;
+  held: Set<SceneTileId>;
   readonly hydrated: Set<string>;
 }
 
@@ -44,10 +46,11 @@ export interface RetainedSourceStyle {
 interface SourceReplacement extends RetainedSourceStyle {
   retained: Set<string>;
   staged: Set<string>;
-  hiddenTiles: Set<string>;
+  hiddenTiles: Set<SceneTileId>;
 }
 
-const EMPTY_TILES: ReadonlySet<string> = new Set();
+const EMPTY_TILES: ReadonlySet<SceneTileId> = new Set();
+const EMPTY_SOURCES: ReadonlySet<string> = new Set();
 
 interface TileResidencyOptions {
   vector: VectorTileRenderer;
@@ -58,10 +61,6 @@ interface TileResidencyOptions {
   scene: SceneCollections;
   fadeDuration: () => number;
   paintFrame: () => VectorPaintFrame;
-}
-
-function renderTileId(sourceId: string, tileKey: string): string {
-  return `${sourceId}/${tileKey}`;
 }
 
 function sameStringSet(a: ReadonlySet<string>, b: ReadonlySet<string>): boolean {
@@ -80,27 +79,27 @@ export class TileResidency {
 
   private readonly _sources = new Map<string, SourceResidency>();
 
-  private readonly _requiredSurfaceParents = new WeakMap<SourceResidency, readonly string[]>();
+  private readonly _requiredSurfaceParents = new WeakMap<SourceResidency, readonly SceneTileId[]>();
 
   private readonly _replacingSources = new Set<string>();
 
   private _sourceReplacement?: SourceReplacement;
 
-  private readonly _tiles = new Map<string, SceneTile>();
+  private readonly _tiles = new Map<SceneTileId, SceneTile>();
 
-  private readonly _pendingFeatureIndexRelease = new Set<string>();
+  private readonly _pendingFeatureIndexRelease = new Set<SceneTileId>();
   /**
    * Symbols can keep their current coverage after the surface stage retires.
    */
-  private readonly _pendingSymbolRetirements = new Map<string, number>();
+  private readonly _pendingSymbolRetirements = new Map<SceneTileId, number>();
 
-  private _visibleSymbolTiles = new Set<string>();
+  private _visibleSymbolTiles = new Set<SceneTileId>();
 
-  private _drawRanks?: ReadonlyMap<string, number>;
+  private _drawRanks?: ReadonlyMap<SceneTileId, number>;
 
   private _visibility = {
-    hiddenLayers: new Map<string, ReadonlySet<string>>(),
-    hiddenSymbols: new Set<string>(),
+    hiddenLayers: new Map<SceneTileId, ReadonlySet<string>>(),
+    hiddenSymbols: new Set<SceneTileId>(),
   };
 
   private _lastRetiredCapacity = -1;
@@ -152,8 +151,8 @@ export class TileResidency {
       this._setTileSymbolVisible(tileId, true);
     }
     const visible = {
-      hiddenLayers: new Map<string, ReadonlySet<string>>(),
-      hiddenSymbols: new Set<string>(),
+      hiddenLayers: new Map<SceneTileId, ReadonlySet<string>>(),
+      hiddenSymbols: new Set<SceneTileId>(),
     };
     this._sceneCollections.syncTileVisibility(visible, this._visibility);
     this._visibility = visible;
@@ -166,7 +165,7 @@ export class TileResidency {
   }
 
   /** Keep the visible style while newly named sources load their replacements. */
-  reconcileSources(sourceIds: ReadonlySet<string>, addedSourceIds: ReadonlySet<string> = EMPTY_TILES, layerOrder: ReadonlyMap<string, number> = new Map(), firstExtrusionLayerId?: string): void {
+  reconcileSources(sourceIds: ReadonlySet<string>, addedSourceIds: ReadonlySet<string> = EMPTY_SOURCES, layerOrder: ReadonlyMap<string, number> = new Map(), firstExtrusionLayerId?: string): void {
     let replacement = this._sourceReplacement;
     if (sourceIds.size === 0) {
       replacement = undefined;
@@ -218,7 +217,7 @@ export class TileResidency {
     this._drawRanks = undefined;
   }
 
-  get hiddenStyleTiles(): ReadonlySet<string> {
+  get hiddenStyleTiles(): ReadonlySet<SceneTileId> {
     return this._sourceReplacement?.hiddenTiles ?? EMPTY_TILES;
   }
 
@@ -240,7 +239,7 @@ export class TileResidency {
     return true;
   }
 
-  private _removeSourceTile(tileId: string, sourceId: string): void {
+  private _removeSourceTile(tileId: SceneTileId, sourceId: string): void {
     for (const collection of this._vectorRenderer.getTileCollections(tileId)) {
       this._sceneCollections.detachForDestruction(collection);
     }
@@ -259,7 +258,7 @@ export class TileResidency {
   }
 
   published(sourceId: string, tileID: OverscaledTileID): void {
-    const tileId = renderTileId(sourceId, tileID.key);
+    const tileId = sceneTileId(sourceId, tileID.key);
     this._pendingSymbolRetirements.delete(tileId);
     if (this._sourceReplacement?.staged.has(sourceId))
       this._sourceReplacement.hiddenTiles.add(tileId);
@@ -276,7 +275,7 @@ export class TileResidency {
     });
   }
 
-  get drawRanks(): ReadonlyMap<string, number> {
+  get drawRanks(): ReadonlyMap<SceneTileId, number> {
     if (!this._drawRanks) {
       const tiles = [...this._tiles].filter(([, tile]) => tile.live);
       tiles.sort((a, b) => a[1].sourceId.localeCompare(b[1].sourceId)
@@ -323,7 +322,7 @@ export class TileResidency {
     }
   }
 
-  private _clearFeatureIndex(tileId: string): void {
+  private _clearFeatureIndex(tileId: SceneTileId): void {
     const tile = this._tiles.get(tileId);
     if (tile) {
       if (tile.generation)
@@ -333,7 +332,7 @@ export class TileResidency {
     }
   }
 
-  featureIndex(tileId: string, generationId: number): FeatureIndex | undefined {
+  featureIndex(tileId: SceneTileId, generationId: number): FeatureIndex | undefined {
     const tile = this._tiles.get(tileId);
     if (tile?.generation?.id === generationId) {
       return tile.generation.featureIndex;
@@ -356,12 +355,12 @@ export class TileResidency {
     }
   }
 
-  private _hasDrawable(tileId: string): boolean {
+  private _hasDrawable(tileId: SceneTileId): boolean {
     return this._sceneCollections.someDrawableCollection(tileId, 'vector', predicate => this._someSurfaces(tileId, predicate), () => true)
       || this._sceneCollections.someDrawableCollection(tileId, 'symbol', predicate => this._symbolRenderer.getTileCollections(tileId).some(predicate), () => true);
   }
 
-  private _someSurfaces(tileId: string, predicate: (collection: SceneCollection) => boolean): boolean {
+  private _someSurfaces(tileId: SceneTileId, predicate: (collection: SceneCollection) => boolean): boolean {
     return this._vectorRenderer.someTileCollection(tileId, predicate)
       || this._patternRenderer.someTilePrimitive(tileId, predicate)
       || this._rasterRenderer.someTilePrimitive(tileId, predicate);
@@ -394,14 +393,14 @@ export class TileResidency {
     const held = this.heldReplacementTiles(sourceId, tilePyramid, renderableIds);
     if (this._replacingSources.has(sourceId)) {
       const ready = tilePyramid.loaded() && renderableIds.every((key) => {
-        const id = renderTileId(sourceId, key);
+        const id = sceneTileId(sourceId, key);
         return !this._tilePublishQueue.has(id) && this._surfacesReady(id) && this._symbolsReady(id);
       });
       if (ready) {
         this._replacingSources.delete(sourceId);
       }
       else {
-        const inView = new Set(renderableIds.map(key => renderTileId(sourceId, key)));
+        const inView = new Set(renderableIds.map(key => sceneTileId(sourceId, key)));
         for (const [tileId, tile] of this._tiles) {
           if (tile.sourceId === sourceId && tile.live && !inView.has(tileId)) {
             held.add(tileId);
@@ -464,7 +463,8 @@ export class TileResidency {
     for (const evicted of evictedEntries) {
       const slash = evicted.indexOf('/');
       const track = evicted.slice(0, slash);
-      const tileId = evicted.slice(slash + 1);
+      // Only unpinned entries are evicted, and every track reports those by scene tile id.
+      const tileId = evicted.slice(slash + 1) as SceneTileId;
       if (track === 'vector') {
         const taken = this._vectorRenderer.takeRetired(tileId);
         if (taken.length > 0) {
@@ -493,10 +493,10 @@ export class TileResidency {
     }
   }
 
-  private _syncCollections(sourceId: string, renderableIds: readonly string[], held: Set<string>, mode: SceneMode): void {
-    const inView = new Set(renderableIds.map(tileId => renderTileId(sourceId, tileId)));
+  private _syncCollections(sourceId: string, renderableIds: readonly string[], held: Set<SceneTileId>, mode: SceneMode): void {
+    const inView = new Set(renderableIds.map(tileId => sceneTileId(sourceId, tileId)));
     const replacements = renderableIds.flatMap((key): OverscaledTileID[] => {
-      const tileID = this._tiles.get(renderTileId(sourceId, key))?.tileID;
+      const tileID = this._tiles.get(sceneTileId(sourceId, key))?.tileID;
       return tileID
         ? [tileID]
         : [];
@@ -551,11 +551,11 @@ export class TileResidency {
     this._pendingSymbolRetirements.clear();
   }
 
-  get hiddenSurfaceLayers(): ReadonlyMap<string, ReadonlySet<string>> {
+  get hiddenSurfaceLayers(): ReadonlyMap<SceneTileId, ReadonlySet<string>> {
     return this._visibility.hiddenLayers;
   }
 
-  private _surfaceLayers(tileId: string, hidden: ReadonlySet<string> | undefined): Set<string> {
+  private _surfaceLayers(tileId: SceneTileId, hidden: ReadonlySet<string> | undefined): Set<string> {
     const layers = new Set<string>();
     this._sceneCollections.someDrawableCollection(tileId, 'vector', predicate => this._vectorRenderer.someTileCollection(tileId, predicate)
       || this._patternRenderer.someTilePrimitive(tileId, predicate), (collection) => {
@@ -568,7 +568,7 @@ export class TileResidency {
     return layers;
   }
 
-  private _setHiddenSurfaceLayers(tileId: string, hidden: ReadonlySet<string> | undefined): void {
+  private _setHiddenSurfaceLayers(tileId: SceneTileId, hidden: ReadonlySet<string> | undefined): void {
     this._vectorRenderer.someTileCollection(tileId, (collection) => {
       this._sceneCollections.setVectorVisibility(collection, !allDrawLayersHidden(collection, hidden));
       return false;
@@ -581,20 +581,20 @@ export class TileResidency {
     this._patternRenderer.setTileVisible(tileId, !hasPattern || visible);
   }
 
-  private _setTileSymbolVisible(tileId: string, visible: boolean): void {
+  private _setTileSymbolVisible(tileId: SceneTileId, visible: boolean): void {
     this._symbolRenderer.setTilePlacementVisible(tileId, visible);
     for (const collection of this._symbolRenderer.getTileCollections(tileId)) {
       collection.show = visible;
     }
   }
 
-  private _renderableSurfaceParents(sourceId: string, sync: SourceResidency): readonly string[] {
+  private _renderableSurfaceParents(sourceId: string, sync: SourceResidency): readonly SceneTileId[] {
     const cached = this._requiredSurfaceParents.get(sync);
     if (cached) {
       return cached;
     }
     const renderable = new Set(sync.renderableIds);
-    const parents = new Set<string>();
+    const parents = new Set<SceneTileId>();
     for (const key of sync.renderableIds) {
       const id = sync.pyramid.getTileByID(key)?.tileID;
       if (!id) {
@@ -603,7 +603,7 @@ export class TileResidency {
       for (let zoom = id.overscaledZ - 1; zoom >= 0; zoom--) {
         const parent = id.calculateScaledKey(zoom, true);
         if (renderable.has(parent)) {
-          parents.add(renderTileId(sourceId, parent));
+          parents.add(sceneTileId(sourceId, parent));
         }
       }
     }
@@ -622,9 +622,9 @@ export class TileResidency {
         changed = this.syncSource(sourceId, sync.pyramid, sync.renderableIds, sync.mode) || changed;
       }
     }
-    const hiddenSymbols = new Set<string>();
-    const hiddenLayers = new Map<string, Set<string>>();
-    const hideLayers = (tileId: string, layers: ReadonlySet<string>): void => {
+    const hiddenSymbols = new Set<SceneTileId>();
+    const hiddenLayers = new Map<SceneTileId, Set<string>>();
+    const hideLayers = (tileId: SceneTileId, layers: ReadonlySet<string>): void => {
       let hidden = hiddenLayers.get(tileId);
       if (!hidden) {
         hidden = new Set();
@@ -641,9 +641,9 @@ export class TileResidency {
       }
       const tilePyramid = sync.pyramid;
       const renderableIds = new Set(sync.renderableIds);
-      const replacements = sync.renderableIds.flatMap((tileKey): { tileId: string; tileID: OverscaledTileID; surfaceReady: boolean }[] => {
+      const replacements = sync.renderableIds.flatMap((tileKey): { tileId: SceneTileId; tileID: OverscaledTileID; surfaceReady: boolean }[] => {
         const tile = tilePyramid.getTileByID(tileKey);
-        const tileId = renderTileId(sourceId, tileKey);
+        const tileId = sceneTileId(sourceId, tileKey);
         if (!tile || Object.keys(tile.buckets).length === 0) {
           return [];
         }
@@ -776,7 +776,7 @@ export class TileResidency {
     return changed;
   }
 
-  private _surfacesReady(tileId: string): boolean {
+  private _surfacesReady(tileId: SceneTileId): boolean {
     if (this._tilePublishQueue.hasPendingSurfaces(tileId))
       return false;
     let hasSurface = false;
@@ -787,7 +787,7 @@ export class TileResidency {
     return !pending && (hasSurface || !this._tilePublishQueue.has(tileId));
   }
 
-  private _symbolsReady(tileId: string): boolean {
+  private _symbolsReady(tileId: SceneTileId): boolean {
     const symbols = this._symbolRenderer.getTileCollections(tileId);
     return symbols.length > 0
       ? this._symbolRenderer.isTilePlaced(tileId)
@@ -795,7 +795,7 @@ export class TileResidency {
       : !this._tilePublishQueue.hasPendingSymbols(tileId);
   }
 
-  private _hasDrawableSymbols(tileId: string): boolean {
+  private _hasDrawableSymbols(tileId: SceneTileId): boolean {
     return this._symbolRenderer.hasTileVisibleSymbols(tileId)
       && this._sceneCollections.someDrawableCollection(tileId, 'symbol', predicate =>
         this._symbolRenderer.getTileCollections(tileId).some(predicate), () => true);
@@ -822,15 +822,15 @@ export class TileResidency {
    */
   heldReplacementTiles(sourceId: string, tilePyramid: {
     getTileByID: (id: string) => Tile | undefined;
-  }, renderableIds: readonly string[]): Set<string> {
-    const held = new Set<string>();
+  }, renderableIds: readonly string[]): Set<SceneTileId> {
+    const held = new Set<SceneTileId>();
     const unready: Array<Tile['tileID']> = [];
     for (const replacementKey of renderableIds) {
       const replacement = tilePyramid.getTileByID(replacementKey);
       if (!replacement || (Object.keys(replacement.buckets).length === 0 && !replacement.textureData)) {
         continue;
       }
-      const replacementId = renderTileId(sourceId, replacementKey);
+      const replacementId = sceneTileId(sourceId, replacementKey);
       if (this._surfacesReady(replacementId) && this._symbolsReady(replacementId)) {
         continue;
       }
@@ -883,7 +883,7 @@ export class TileResidency {
       if (!tile || Object.keys(tile.buckets).length === 0) {
         continue;
       }
-      const tileId = renderTileId(sourceId, tileKey);
+      const tileId = sceneTileId(sourceId, tileKey);
       if (this._tilePublishQueue.has(tileId)) {
         hydrated.add(tileKey);
         continue;

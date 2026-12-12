@@ -1,5 +1,6 @@
 import type { Cartesian3, Color } from 'cesium';
 import type { LineTileClip } from '../line/line-tile-clip';
+import type { SceneTileId } from './scene-tile-id';
 import { rememberPrimitiveBytes } from './resource-memory';
 
 /** Cesium commands keep their owner across primitive updates and module replacement. */
@@ -11,10 +12,10 @@ const layerOwners = new WeakMap<object, ReadonlySet<string>>();
 const NO_LAYERS: ReadonlySet<string> = new Set();
 
 export type DrawBatch
-  = | { layerId: string; tileId: string; sourceId?: string; kind: 'fill' | 'line' | 'circle' | 'extrusion' | 'pattern' | 'dash' | 'symbol' }
-    | { layerId: string; tileId: string; sourceId?: string; kind: 'fill-outline'; explicit: boolean }
+  = | { layerId: string; tileId: SceneTileId; sourceId?: string; kind: 'fill' | 'line' | 'circle' | 'extrusion' | 'pattern' | 'dash' | 'symbol' }
+    | { layerId: string; tileId: SceneTileId; sourceId?: string; kind: 'fill-outline'; explicit: boolean }
   /** Dynamic raster sources can combine several source tiles in one primitive. */
-    | { layerId: string; tileId?: string; sourceId?: string; kind: 'raster' | 'background' };
+    | { layerId: string; tileId?: SceneTileId; sourceId?: string; kind: 'raster' | 'background' };
 
 export interface LinePaintUniforms {
   clip: LineTileClip;

@@ -12,6 +12,7 @@ import type { VectorPaintFrame } from '../vector/vector-paint-updater';
 import type { VectorCollection } from '../vector/vector-tile-renderer';
 import type { Budget } from './frame-budget';
 import type { RenderFrameState, UpdateFrameState } from './render-frame';
+import type { SceneTileId } from './scene-tile-id';
 import {
   Cartesian2,
   DeveloperError,
@@ -42,6 +43,7 @@ import { SceneCollections } from './scene-collections';
 import { SceneRenderWake } from './scene-render-wake';
 import { SceneSymbolPlacement } from './scene-symbol-placement';
 import { SceneTileCovering } from './scene-tile-covering';
+import { sceneTileKey, sceneTileSourceId } from './scene-tile-id';
 import { SourceCredits } from './source-credits';
 import { SourceRenderSync } from './source-render-sync';
 import { classifyStyleChange } from './style-change';
@@ -841,12 +843,11 @@ export class TilesetRenderer {
     for (const { tileId, old, replacement } of collectionReplacements) {
       this.collections.replaceWhenReady(tileId, old, replacement);
     }
-    const rasterFrameOf = (tileId: string) => {
-      const slash = tileId.lastIndexOf('/');
-      const tilePyramid = this.style.tilePyramids[tileId.slice(0, slash)];
+    const rasterFrameOf = (tileId: SceneTileId) => {
+      const tilePyramid = this.style.tilePyramids[sceneTileSourceId(tileId)];
       return tilePyramid && {
         source: tilePyramid.getSource(),
-        fade: tilePyramid.getRasterFade(tileId.slice(slash + 1)),
+        fade: tilePyramid.getRasterFade(sceneTileKey(tileId)),
       };
     };
     const rasterUpdate = this.raster.update(

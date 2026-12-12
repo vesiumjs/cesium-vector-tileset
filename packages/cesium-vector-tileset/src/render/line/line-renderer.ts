@@ -11,6 +11,7 @@ import type { LineStyleLayer } from '../../style/style-layer/line-style-layer';
 import type { CanonicalTileID, OverscaledTileID } from '../../tile/tile-id';
 import type { DrawBatch, LinePaintUniforms } from '../scene/draw-batch';
 import type { Budget } from '../scene/frame-budget';
+import type { SceneTileId } from '../scene/scene-tile-id';
 import type { LineFeatureStyle } from '../vector/feature-attributes';
 import type { DashMaterial } from './dash-material';
 import type { FrozenLineCameraPaint } from './frozen-line-paint';
@@ -173,7 +174,7 @@ export interface LineBuildState {
     outlineInstances?: GeometryInstance[];
   }>;
   buckets: { [layerId: string]: Bucket };
-  tileId: string;
+  tileId: SceneTileId;
   zoom: number;
   planar: boolean;
   dash?: LineDashResources;
@@ -187,7 +188,7 @@ export interface LineBuildState {
 export function beginLineBuild(
   sources: LinePrimitiveSourceList,
   buckets: { [layerId: string]: Bucket },
-  tileId: string,
+  tileId: SceneTileId,
   tileID: CanonicalTileID | OverscaledTileID,
   zoom: number,
   planar = false,
