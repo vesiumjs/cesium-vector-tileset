@@ -7,8 +7,7 @@
   "sources": {
     "basemap": {
       "type": "vector",
-      "url": "https://tiles.openfreemap.org/planet",
-      "attribution": "© OpenMapTiles · © OpenStreetMap contributors"
+      "url": "https://tiles.openfreemap.org/planet"
     }
   },
   "layers": [

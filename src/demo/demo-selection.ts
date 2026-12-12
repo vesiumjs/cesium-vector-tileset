@@ -48,12 +48,7 @@ export function demoSearchParameters(selection: DemoSelection): URLSearchParams 
   return parameters;
 }
 
-export function demoMapConfig(selection: Pick<DemoSelection, 'source' | 'style'>) {
-  const source = stylePresets.find(source => source.id === selection.source)!;
-  return {
-    url: selection.style || source.url,
-    // The tileset does not turn source `attribution` into Cesium credits, so
-    // the app adds them. A custom style's attribution is unknown here.
-    credit: selection.style ? '' : source.credit,
-  };
+/** The style URL to load: the custom style, or else the chosen preset. */
+export function demoStyleUrl(selection: Pick<DemoSelection, 'source' | 'style'>): string {
+  return selection.style || stylePresets.find(source => source.id === selection.source)!.url;
 }

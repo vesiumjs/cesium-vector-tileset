@@ -9,7 +9,7 @@
     "basemap": {
       "type": "vector",
       "url": "https://tiles.waymorphic.com/planet",
-      "attribution": "© Waymorphic · © OpenMapTiles · © OpenStreetMap contributors"
+      "attribution": "© <a href=\"https://waymorphic.com/\">Waymorphic</a> · © <a href=\"https://openmaptiles.org/\">OpenMapTiles</a> · © <a href=\"https://www.openstreetmap.org/copyright\">OpenStreetMap</a>"
     }
   },
   "layers": [

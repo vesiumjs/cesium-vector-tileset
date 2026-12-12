@@ -1,12 +1,12 @@
 <script setup lang="ts">
 import type { Cartesian2 } from 'cesium';
 import type { TilesetPickObject } from 'cesium-vector-tileset';
-import { CesiumWidget, Credit, ScreenSpaceEventType } from 'cesium';
+import { CesiumWidget, ScreenSpaceEventType } from 'cesium';
 import { CesiumVectorTileset } from 'cesium-vector-tileset';
 import { computed, onBeforeUnmount, onMounted, onUnmounted, ref, shallowRef, useTemplateRef, watch } from 'vue';
 import CameraReadout from './demo/camera-readout.vue';
 import ConfigPanel from './demo/config-panel.vue';
-import { demoMapConfig, demoSearchParameters, readDemoSelection } from './demo/demo-selection';
+import { demoSearchParameters, demoStyleUrl, readDemoSelection } from './demo/demo-selection';
 import PerformanceReadout from './demo/performance-readout.vue';
 import PickReadout from './demo/pick-readout.vue';
 import { demoCameraConfig, widgetOptions } from './demo/scene-config';
@@ -18,10 +18,9 @@ const tileset = shallowRef<CesiumVectorTileset>();
 const picked = shallowRef<TilesetPickObject>();
 const error = ref('');
 const loading = ref(false);
-const mapConfig = computed(() => demoMapConfig(selection.value));
+const styleUrl = computed(() => demoStyleUrl(selection.value));
 const cameraConfig = computed(() => demoCameraConfig(selection.value));
 let loadController: AbortController | undefined;
-let credit: Credit | undefined;
 let removeError: (() => void) | undefined;
 let removeFrame: (() => void) | undefined;
 
@@ -31,7 +30,7 @@ function message(cause: unknown): string {
     : String(cause);
 }
 
-/** Cancels a pending load and removes the shown tileset with its credit. */
+/** Cancels a pending load and removes the shown tileset. */
 function releaseTileset(): void {
   loadController?.abort();
   loadController = undefined;
@@ -42,9 +41,6 @@ function releaseTileset(): void {
     widget.value!.scene.primitives.remove(tileset.value);
   tileset.value = undefined;
   picked.value = undefined;
-  if (credit)
-    widget.value!.creditDisplay.removeStaticCredit(credit);
-  credit = undefined;
   loading.value = false;
   error.value = '';
 }
@@ -56,12 +52,13 @@ async function loadTileset(): Promise<void> {
   // its unfinished tileset and reject.
   loadController?.abort();
   const controller = loadController = new AbortController();
-  const config = mapConfig.value;
+  const url = styleUrl.value;
   loading.value = true;
   error.value = '';
   let candidate: CesiumVectorTileset | undefined;
   try {
-    candidate = await CesiumVectorTileset.fromUrl(config.url, {
+    // Source `attribution` in the style shows as Cesium credits.
+    candidate = await CesiumVectorTileset.fromUrl(url, {
       signal: controller.signal,
       // Picking is opt-in per style layer type; `true` enables every type.
       allowPicking: true,
@@ -75,10 +72,6 @@ async function loadTileset(): Promise<void> {
     removeError = candidate.errorEvent.addEventListener((cause) => {
       error.value = `资源加载失败：${cause.message}`;
     });
-    if (config.credit) {
-      credit = new Credit(config.credit, true);
-      widget.value.creditDisplay.addStaticCredit(credit);
-    }
     loading.value = !candidate.tilesLoaded;
   }
   catch (cause) {
@@ -99,7 +92,7 @@ async function loadTileset(): Promise<void> {
 
 // Style and camera depend on separate selection fields: changing a scene
 // moves only the camera; changing a style replaces only the tileset.
-watch([widget, mapConfig], () => void loadTileset());
+watch([widget, styleUrl], () => void loadTileset());
 watch([widget, cameraConfig], ([current, config], previous) => {
   if (!current)
     return;
