@@ -32,7 +32,6 @@ export interface NativeTexture {
 
 export interface NativeBuffer {
   readonly sizeInBytes: number;
-  copyFromArrayView: (values: ArrayBufferView, offset: number) => void;
   isDestroyed: () => boolean;
   destroy: () => void;
 }

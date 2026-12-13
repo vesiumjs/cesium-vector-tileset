@@ -4,9 +4,8 @@ import type { Budget } from '../scene/frame-budget';
 import type { ExtrusionAppearance } from './extrusion-appearance';
 import type { GeometryPacket } from './geometry-packet';
 import type { GeometryLayout, GeometryPrepareRequest, GeometryPrepareResult } from './geometry-preparation';
-import type { LineIndexRange } from './line-geometry-upload';
 import type { PreparedLinePositionTexture } from './line-position-packing';
-import type { CombinedGeometry } from './primitive-pipeline';
+import type { CombinedGeometry, LineIndexRange } from './primitive-pipeline';
 import { BoundingSphere, GeographicProjection, Geometry, GeometryInstance, GeometryPipeline, Matrix4, Primitive, WebMercatorProjection } from 'cesium';
 import { ContextLimits, PrimitivePipeline, PrimitiveState } from '../../cesium-internals';
 import { LinePositionTexture } from '../line/line-position-texture';
@@ -228,7 +227,7 @@ export class GeometryPrimitive extends RuntimePrimitive {
     return this._linePositions?.texture;
   }
 
-  /** A drawable index prefix can coexist with unfinished page uploads. */
+  /** Uploaded geometries can draw while later ones are still uploading. */
   get hasPendingUpload(): boolean {
     return this._lineUploadPending;
   }
@@ -546,25 +545,12 @@ export class GeometryPrimitive extends RuntimePrimitive {
   private* _uploadLine(frameState: GeometryFrame): Generator<void> {
     const geometries = this._geometries;
     const prepared = this._preparedLinePositions;
-    const pickOffsets = this._pickOffsets;
-    if (!geometries || !prepared || !pickOffsets)
-      throw new TypeError('Line upload requires combined geometry, positions and pick offsets');
+    if (!geometries || !prepared)
+      throw new TypeError('Line upload requires combined geometry and positions');
     const positions = this._linePositions = new LinePositionTexture(prepared, this._sourceAppearance, frameState.context);
     this._preparedLinePositions = undefined;
     yield* positions.upload();
-    const ranges: LineIndexRange[] = [];
-    for (const [index, range] of pickOffsets.entries()) {
-      const feature = this._instanceIds[index]?.featureIndex;
-      const previous = ranges.at(-1);
-      if (feature !== undefined && feature === this._instanceIds[index - 1]?.featureIndex
-        && previous?.index === range.index && previous.offset + previous.count === range.offset) {
-        previous.count += range.count;
-      }
-      else {
-        ranges.push({ ...range });
-      }
-    }
-    const upload = this._lineUpload = new LineGeometryUpload(geometries, this._attributeLocations, ranges, frameState.context);
+    const upload = this._lineUpload = new LineGeometryUpload(geometries, this._attributeLocations, frameState.context);
     while (!upload.complete) {
       upload.advance();
       if (!upload.complete)

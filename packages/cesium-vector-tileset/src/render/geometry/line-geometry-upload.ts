@@ -3,15 +3,17 @@ import type { NativeBuffer, NativeVertexArray } from '../../cesium-internals';
 import { ComponentDatatype, IndexDatatype, Geometry as NativeGeometry } from 'cesium';
 import { Buffer, BufferUsage, VertexArray } from '../../cesium-internals';
 
-export interface LineIndexRange {
-  index: number;
-  offset: number;
-  count: number;
-}
-
-const uploadBytes = 256 * 1024;
-
-/** One permanent VA per Native geometry; bounded writes never create draw owners. */
+/**
+ * One permanent VA per Native geometry, one buffer created per step.
+ *
+ * Each buffer is created with its data in a single `bufferData`, the way
+ * Cesium creates its own. Allocating empty buffers and filling them with
+ * `bufferSubData` deadlocked the GPU process in 7 of 12 line-only runs under
+ * ANGLE's GL backend on Mesa's d3d12 driver (WSL); creating them with data
+ * did so in none. A step's cost stays near the former 256 KiB write quantum:
+ * in London with Liberty the largest line buffer is about 300 KB and 95% are
+ * under 32 KB.
+ */
 export class LineGeometryUpload {
   readonly vertexArrays: NativeVertexArray[] = [];
   readonly counts: number[];
@@ -29,9 +31,9 @@ export class LineGeometryUpload {
     return this._steps === undefined;
   }
 
-  constructor(geometries: Geometry[], locations: Record<string, number>, ranges: readonly LineIndexRange[], context: object) {
+  constructor(geometries: Geometry[], locations: Record<string, number>, context: object) {
     this.counts = geometries.map(() => 0);
-    this._steps = this._upload(geometries, locations, ranges, context);
+    this._steps = this._upload(geometries, locations, context);
   }
 
   advance(): void {
@@ -46,7 +48,7 @@ export class LineGeometryUpload {
       : this.counts[index];
   }
 
-  private* _upload(geometries: Geometry[], locations: Record<string, number>, ranges: readonly LineIndexRange[], context: object): Generator<void> {
+  private* _upload(geometries: Geometry[], locations: Record<string, number>, context: object): Generator<void> {
     for (const [geometryIndex, geometry] of geometries.entries()) {
       const attributes: object[] = [];
       for (const [name, attribute] of Object.entries(geometry.attributes)) {
@@ -57,8 +59,7 @@ export class LineGeometryUpload {
         const values = attribute.values;
         if (!ArrayBuffer.isView(values))
           throw new TypeError('prepared line attributes require typed storage');
-        const bytes = new Uint8Array(values.buffer, values.byteOffset, values.byteLength);
-        const buffer = Buffer.createVertexBuffer({ context, sizeInBytes: bytes.byteLength, usage: BufferUsage.STATIC_DRAW });
+        const buffer = Buffer.createVertexBuffer({ context, typedArray: values, usage: BufferUsage.STATIC_DRAW });
         this._buffers.push(buffer);
         attributes.push({
           index: locations[name],
@@ -67,10 +68,7 @@ export class LineGeometryUpload {
           componentsPerAttribute: attribute.componentsPerAttribute,
           normalize: attribute.normalize,
         });
-        for (let offset = 0; offset < bytes.length; offset += uploadBytes) {
-          buffer.copyFromArrayView(bytes.subarray(offset, Math.min(bytes.length, offset + uploadBytes)), offset);
-          yield;
-        }
+        yield;
       }
       const storedIndices: unknown = geometry.indices;
       const indexKind = Object.prototype.toString.call(storedIndices);
@@ -82,33 +80,14 @@ export class LineGeometryUpload {
         : IndexDatatype.UNSIGNED_SHORT;
       const indexBuffer = Buffer.createIndexBuffer({
         context,
-        sizeInBytes: indices.byteLength,
+        typedArray: indices,
         indexDatatype,
         usage: BufferUsage.STATIC_DRAW,
       });
       this._buffers.push(indexBuffer);
       this.vertexArrays.push(new VertexArray({ context, attributes, indexBuffer }));
-      const ends = ranges.filter(range => range.index === geometryIndex).map(range => range.offset + range.count);
-      if (ends.at(-1) !== indices.length)
-        throw new RangeError('line feature ranges must cover every uploaded index');
-      let offset = 0;
-      for (let range = 0; range < ends.length;) {
-        let end = ends[range++];
-        while (range < ends.length && (ends[range] - offset) * indices.BYTES_PER_ELEMENT <= uploadBytes)
-          end = ends[range++];
-        // A feature can exceed a write quantum. Upload it over several writes,
-        // then publish its complete index prefix in one atomic count change.
-        for (let index = offset; index < end;) {
-          const next = Math.min(end, index + uploadBytes / indices.BYTES_PER_ELEMENT);
-          indexBuffer.copyFromArrayView(indices.subarray(index, next), index * indices.BYTES_PER_ELEMENT);
-          index = next;
-          if (index < end)
-            yield;
-        }
-        offset = end;
-        this.counts[geometryIndex] = end;
-        yield;
-      }
+      this.counts[geometryIndex] = indices.length;
+      yield;
       if (NativeGeometry.computeNumberOfVertices(geometry) === 0)
         throw new RangeError('line upload requires nonempty geometry');
     }
