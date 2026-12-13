@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { Buffer } from 'node:buffer';
 import { writeFile } from 'node:fs/promises';
 import { expect } from 'playwright/test';
-import { fromGeojsonVt, gotoFixture, squareFeature, test } from './fixtures';
+import { fromGeojsonVt, squareFeature, test } from './fixtures';
 
 declare global {
   interface Window {
@@ -132,7 +132,7 @@ test('roads, fill outlines and buildings retain paint and picking through 2D, CV
     style: `${renderUrl}/line-family/style.json`,
     picking: 'true',
   });
-  await gotoFixture(page, `${renderUrl}/e2e/fixtures/render-fixture.html?${query}`);
+  await page.goto(`${renderUrl}/e2e/fixtures/render-fixture.html?${query}`);
   await expect.poll(() => page.evaluate(() => {
     const validation = window.renderValidation;
     return validation?.tileset.tilesLoaded && validation.tileset.stats().renderableTiles > 0 && validation.viewer.scene.globe.tilesLoaded;
@@ -520,7 +520,7 @@ test('surface lines after a building layer remain occluded by the globe', async 
     cameraHeight: '17500704',
     style: `${renderUrl}/globe-line-style.json`,
   });
-  await gotoFixture(page, `${renderUrl}/e2e/fixtures/render-fixture.html?${query}`);
+  await page.goto(`${renderUrl}/e2e/fixtures/render-fixture.html?${query}`);
   await expect.poll(() => page.evaluate(() => {
     const validation = window.renderValidation;
     return validation?.tileset.tilesLoaded && validation.tileset.stats().renderableTiles > 0 && validation.viewer.scene.globe.tilesLoaded;

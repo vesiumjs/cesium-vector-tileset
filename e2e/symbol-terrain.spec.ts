@@ -2,7 +2,7 @@ import type { Page, TestInfo } from 'playwright/test';
 import assert from 'node:assert/strict';
 import { writeFile } from 'node:fs/promises';
 import { expect } from 'playwright/test';
-import { gotoFixture, test } from './fixtures';
+import { test } from './fixtures';
 
 test.use({ deviceScaleFactor: 1 });
 
@@ -22,7 +22,7 @@ async function save(testInfo: TestInfo, page: Page, capture: unknown) {
 test('icons stand on the drawn terrain and hide behind a hill', async ({ page, renderUrl }, testInfo) => {
   const errors: string[] = [];
   page.on('pageerror', error => errors.push(error.message));
-  await gotoFixture(page, `${renderUrl}/e2e/fixtures/symbol-terrain-fixture.html`);
+  await page.goto(`${renderUrl}/e2e/fixtures/symbol-terrain-fixture.html`);
   await expect.poll(() => page.evaluate(() => window.symbolTerrain?.ready()), { timeout: 90_000 }).toBe(true);
   const capture = await page.evaluate(() => window.symbolTerrain.capture());
   await save(testInfo, page, capture);

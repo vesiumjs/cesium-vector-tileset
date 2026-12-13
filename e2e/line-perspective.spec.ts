@@ -1,14 +1,14 @@
 import assert from 'node:assert/strict';
 import { writeFile } from 'node:fs/promises';
 import { expect } from 'playwright/test';
-import { assertHardwareGpu, gotoFixture, test } from './fixtures';
+import { assertHardwareGpu, test } from './fixtures';
 
 test.use({ deviceScaleFactor: 1 });
 
 // Distinct public paint branches change the actual cross-road profile:
 // a hollow center, a shifted centerline, and a wider alpha falloff.
 test('line gap, offset and blur reach the actual framebuffer', { tag: '@hardware' }, async ({ page, renderUrl }, testInfo) => {
-  await gotoFixture(page, `${renderUrl}/e2e/fixtures/line-perspective-fixture.html`);
+  await page.goto(`${renderUrl}/e2e/fixtures/line-perspective-fixture.html`);
   await expect.poll(() => page.evaluate(() => window.linePerspective?.ready()), { timeout: 90_000 }).toBe(true);
   const captures = [];
   for (const paint of [
@@ -41,7 +41,7 @@ test('line gap, offset and blur reach the actual framebuffer', { tag: '@hardware
 test('ground line width matches actual MapLibre through near and far perspective', { tag: '@hardware' }, async ({ page, renderUrl }, testInfo) => {
   const pageErrors: string[] = [];
   page.on('pageerror', error => pageErrors.push(error.message));
-  await gotoFixture(page, `${renderUrl}/e2e/fixtures/line-perspective-fixture.html`);
+  await page.goto(`${renderUrl}/e2e/fixtures/line-perspective-fixture.html`);
   await expect.poll(() => page.evaluate(() => window.linePerspective?.ready()), { timeout: 90_000 }).toBe(true);
   const captures = [];
   for (const pitch of [0, 60, 70]) {
@@ -111,7 +111,7 @@ test('ground line width matches actual MapLibre through near and far perspective
 test('fill outlines retain tile boundary pixels and match MapLibre under tilt', { tag: '@hardware' }, async ({ page, renderUrl }, testInfo) => {
   const pageErrors: string[] = [];
   page.on('pageerror', error => pageErrors.push(error.message));
-  await gotoFixture(page, `${renderUrl}/e2e/fixtures/line-perspective-fixture.html?outline=1`);
+  await page.goto(`${renderUrl}/e2e/fixtures/line-perspective-fixture.html?outline=1`);
   await expect.poll(() => page.evaluate(() => window.linePerspective?.ready()), { timeout: 90_000 }).toBe(true);
   const captures = [];
   for (const pitch of [0, 60, 70]) {

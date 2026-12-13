@@ -1,5 +1,4 @@
 import type { GeoJSONVTTile } from '@maplibre/geojson-vt';
-import type { Page } from 'playwright/test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import path from 'node:path';
@@ -46,24 +45,23 @@ export function assertHardwareGpu(gpu: Record<string, string>) {
     assert.ok(!softwareRenderer.test(renderer), `Hardware comparison ran on a software renderer: ${renderer}`);
 }
 
-/**
- * Navigates once and retries exactly once when Chromium reports a transient
- * network change (seen on WSL/VPN hosts); every other failure is real.
- */
-export async function gotoFixture(page: Page, url: string) {
-  try {
-    await page.goto(url);
-  }
-  catch (error) {
-    if (!(error instanceof Error) || !error.message.includes('net::ERR_NETWORK_CHANGED'))
-      throw error;
-    await page.goto(url);
-  }
-}
-
 export interface WorkerFixtures { renderUrl: string; cesiumBuild: 'source' | 'production' }
 
 export const test = base.extend<object, WorkerFixtures>({
+  // Chromium aborts in-flight requests with net::ERR_NETWORK_CHANGED whenever
+  // a host network interface changes (seen on WSL and VPN hosts), loopback
+  // included. A dev-server page imports a few hundred source modules, and one
+  // aborted import fails the page for good. Node fetches the responses of the
+  // local test servers instead, off Chromium's network stack. Page routes run
+  // first; they reach this one through `route.fallback()`.
+  context: async ({ context }, use) => {
+    await context.route(/^http:\/\/127\.0\.0\.1:\d+\//, route => route.fetch().then(
+      response => route.fulfill({ response }),
+      // The page or context may already be gone; there is nothing to abort then.
+      () => route.abort().catch(() => {}),
+    ));
+    await use(context);
+  },
   // The hardware project renders through Cesium's production build, which
   // its oracle comparisons were qualified against.
   cesiumBuild: [

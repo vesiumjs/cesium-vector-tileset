@@ -5,7 +5,7 @@ import { Buffer } from 'node:buffer';
 import { writeFile } from 'node:fs/promises';
 import { validateStyleMin } from '@maplibre/maplibre-gl-style-spec';
 import { expect } from 'playwright/test';
-import { fromGeojsonVt, gotoFixture, squareFeature, test } from './fixtures';
+import { fromGeojsonVt, squareFeature, test } from './fixtures';
 
 declare global {
   interface Window {
@@ -151,7 +151,7 @@ async function open(page: Page, baseUrl: string, { extent = 4096, mode = '3d', p
   });
   if (published)
     query.set('published', '1');
-  await gotoFixture(page, `${baseUrl}/e2e/fixtures/render-fixture.html?${query}`);
+  await page.goto(`${baseUrl}/e2e/fixtures/render-fixture.html?${query}`);
   await expect.poll(() => page.evaluate(() => window.renderValidation?.tileset.stats().bucket.tiles ?? 0)).toBeGreaterThan(0);
   if (expected)
     await expect.poll(() => page.evaluate(color => Math.min(...window.renderValidation.readCoverage(color)), expected)).toBeGreaterThanOrEqual(0.98);

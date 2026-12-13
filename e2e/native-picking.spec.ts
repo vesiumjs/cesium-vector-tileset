@@ -2,7 +2,7 @@ import type { TilesetPickObject } from '../packages/cesium-vector-tileset/index'
 import assert from 'node:assert/strict';
 import { createCanvas } from 'canvas';
 import { expect } from 'playwright/test';
-import { gotoFixture, test } from './fixtures';
+import { test } from './fixtures';
 
 // A transparent sprite center must pick the visible geometry underneath,
 // while its painted border and text belong to their individual source feature.
@@ -208,7 +208,7 @@ test('native picking honors type selection, alpha holes and per-feature drillPic
             ? { symbol: true }
             : { fill: true, raster: true }));
     }
-    await gotoFixture(page, `${renderUrl}/e2e/fixtures/render-fixture.html?${query}`);
+    await page.goto(`${renderUrl}/e2e/fixtures/render-fixture.html?${query}`);
     await expect.poll(() => page.evaluate(() => {
       const validation = window.renderValidation;
       return validation?.tileset.tilesLoaded && validation.tileset.stats().symbol.primitives > 0 && validation.viewer.scene.globe.tilesLoaded;

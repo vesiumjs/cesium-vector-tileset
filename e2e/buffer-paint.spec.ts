@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { Buffer } from 'node:buffer';
 import { writeFile } from 'node:fs/promises';
 import { expect } from 'playwright/test';
-import { fromGeojsonVt, gotoFixture, squareFeature, test } from './fixtures';
+import { fromGeojsonVt, squareFeature, test } from './fixtures';
 
 interface BufferSample { count: number; color?: number[]; picked?: TilesetPickObject; samePick?: boolean }
 
@@ -106,7 +106,7 @@ test('3D fill and circle alpha crossings keep GPU buffers and pick identity', as
     style: `${renderUrl}/paint-fixture/style.json`,
     picking: 'true',
   });
-  await gotoFixture(page, `${renderUrl}/e2e/fixtures/render-fixture.html?${query}`);
+  await page.goto(`${renderUrl}/e2e/fixtures/render-fixture.html?${query}`);
   await expect.poll(() => page.evaluate(() => !!window.renderValidation)).toBe(true);
   await expect.poll(() => page.evaluate(() => {
     const validation = window.renderValidation;

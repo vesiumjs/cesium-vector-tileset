@@ -2,7 +2,7 @@ import type { TilesetPickObject } from '../packages/cesium-vector-tileset/index'
 import assert from 'node:assert/strict';
 import { Buffer } from 'node:buffer';
 import { expect } from 'playwright/test';
-import { gotoFixture, test } from './fixtures';
+import { test } from './fixtures';
 
 // Official @maplibre/mlt encodeTile fixture: extent 64, layer1, point [13, 42], UINT64 id 9007199254740993.
 const tile = Buffer.from('JAEGbGF5ZXIxQAICBBACAQiBgICAgICAEAIwAgEBABMCAgIaVA==', 'base64');
@@ -71,7 +71,7 @@ test('published MLT UINT64 ID survives decoding, picking and feature-state paint
     // Center the camera on this sparse fixture's point in tile 14/8186/5448.
     center: '-0.12737274169921875,51.49976691240594',
   });
-  await gotoFixture(page, `${renderUrl}/e2e/fixtures/render-fixture.html?${query}`);
+  await page.goto(`${renderUrl}/e2e/fixtures/render-fixture.html?${query}`);
   await expect.poll(() => page.evaluate(() => window.renderValidation?.tileset.stats().bucket.tiles ?? 0)).toBeGreaterThan(0);
   await expect.poll(() => page.evaluate(() => window.renderValidation?.tileset.tilesLoaded ?? false)).toBe(true);
   assert.ok(tileRequests.length > 0, 'the worker did not request MLT data');

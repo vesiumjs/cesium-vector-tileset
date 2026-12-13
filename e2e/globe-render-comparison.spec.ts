@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { writeFile } from 'node:fs/promises';
 import { createCanvas } from 'canvas';
 import { expect } from 'playwright/test';
-import { assertHardwareGpu, gotoFixture, test } from './fixtures';
+import { assertHardwareGpu, test } from './fixtures';
 
 test.use({
   deviceScaleFactor: 1,
@@ -149,7 +149,7 @@ async function save(page: Page, testInfo: TestInfo, captures: Capture[], errors:
 test('default globe at city zoom actually uses Mercator GPU projection', { tag: '@hardware' }, async ({ page, renderUrl }, testInfo) => {
   const errors: string[] = [];
   page.on('pageerror', error => errors.push(error.message));
-  await gotoFixture(page, `${renderUrl}/e2e/fixtures/globe-render-comparison-fixture.html?projection=globe`);
+  await page.goto(`${renderUrl}/e2e/fixtures/globe-render-comparison-fixture.html?projection=globe`);
   await waitForReady(page);
   const capture = await page.evaluate(() => window.globeRenderComparison.capture());
   await save(page, testInfo, [capture], errors);
@@ -162,7 +162,7 @@ test('default globe at city zoom actually uses Mercator GPU projection', { tag: 
 test('actual globe compares extrusion depth against a later style line', { tag: '@hardware' }, async ({ page, renderUrl }, testInfo) => {
   const errors: string[] = [];
   page.on('pageerror', error => errors.push(error.message));
-  await gotoFixture(page, `${renderUrl}/e2e/fixtures/globe-render-comparison-fixture.html?projection=vertical-perspective&occlusion=1`);
+  await page.goto(`${renderUrl}/e2e/fixtures/globe-render-comparison-fixture.html?projection=vertical-perspective&occlusion=1`);
   await waitForReady(page);
   await page.evaluate(() => window.globeRenderComparison.setView(65));
   await waitForReady(page);
@@ -215,7 +215,7 @@ test('actual globe compares extrusion depth against a later style line', { tag: 
 test('automatic globe compares calibrated shapes before its Mercator transition', { tag: '@hardware' }, async ({ page, renderUrl }, testInfo) => {
   const errors: string[] = [];
   page.on('pageerror', error => errors.push(error.message));
-  await gotoFixture(page, `${renderUrl}/e2e/fixtures/globe-render-comparison-fixture.html?projection=globe&zoom=11`);
+  await page.goto(`${renderUrl}/e2e/fixtures/globe-render-comparison-fixture.html?projection=globe&zoom=11`);
   await waitForReady(page);
   const captures: Capture[] = [];
   for (const pitch of [0, 65]) {
@@ -251,7 +251,7 @@ test('actual globe raster covers both visible polar caps beyond the Mercator lim
     const requestStart = requests.length;
     let capture: PolarCapture | undefined;
     try {
-      await gotoFixture(page, `${renderUrl}/e2e/fixtures/polar-raster-fixture.html?latitude=${latitude}`);
+      await page.goto(`${renderUrl}/e2e/fixtures/polar-raster-fixture.html?latitude=${latitude}`);
       await page.waitForFunction(() => window.polarRaster?.ready() || window.polarRaster?.status().errors.length, undefined, { timeout: 90_000 });
       capture = await page.evaluate(() => window.polarRaster.capture());
     }
@@ -312,7 +312,7 @@ test('actual globe extrusion walls preserve the complete roof and wall color pro
   type WallCapture = ReturnType<Window['extrusionWall']['capture']>;
   let capture: WallCapture | undefined;
   try {
-    await gotoFixture(page, `${renderUrl}/e2e/fixtures/extrusion-wall-fixture.html`);
+    await page.goto(`${renderUrl}/e2e/fixtures/extrusion-wall-fixture.html`);
     await page.waitForFunction(() => window.extrusionWall?.ready() || window.extrusionWall?.status().errors.length, undefined, { timeout: 90_000 });
     capture = await page.evaluate(() => window.extrusionWall.capture());
   }

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { writeFile } from 'node:fs/promises';
 import { expect } from 'playwright/test';
-import { gotoFixture, test } from './fixtures';
+import { test } from './fixtures';
 
 export interface MvtWorkerObservation {
   worker: Worker;
@@ -54,10 +54,10 @@ test('a real failed MVT Worker rejects all shared clients while the healthy Work
       await route.fulfill({ status: 504, body: 'Intentional Worker module failure' });
     }
     else {
-      await route.continue();
+      await route.fallback();
     }
   });
-  await gotoFixture(page, `${renderUrl}/e2e/fixtures/mvt-worker-fixture.html`);
+  await page.goto(`${renderUrl}/e2e/fixtures/mvt-worker-fixture.html`);
   await expect.poll(() => page.evaluate(() => !!window.mvtWorkerFixture)).toBe(true);
   await page.evaluate(() => window.mvtWorkerFixture.start());
   await expect.poll(() => !!heldRequest).toBe(true);
