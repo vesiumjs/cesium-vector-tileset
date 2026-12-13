@@ -4,7 +4,7 @@ import { Buffer } from 'node:buffer';
 import { createCanvas, loadImage } from 'canvas';
 import { expect } from 'playwright/test';
 import { preview } from 'vite';
-import { test as base, fromGeojsonVt, gotoFixture, squareFeature } from './fixtures';
+import { test as base, fromGeojsonVt, squareFeature } from './fixtures';
 
 const test = base.extend<object, { productionUrl: string }>({
   productionUrl: [
@@ -121,7 +121,7 @@ test('built demo loads minified modules and worker with native FPS, paint and mo
           contentType: 'application/x-protobuf',
         });
       }
-      return route.continue();
+      return route.fallback();
     }
     if (url.origin === 'https://tiles.openfreemap.org' && ['/styles/liberty', '/styles/bright'].includes(url.pathname)) {
       return route.fulfill({
@@ -169,7 +169,7 @@ test('built demo loads minified modules and worker with native FPS, paint and mo
     return route.abort();
   });
 
-  await gotoFixture(page, `${productionUrl}${basePath}?preset=london&source=liberty`);
+  await page.goto(`${productionUrl}${basePath}?preset=london&source=liberty`);
   // The cold first paint compiles every shader and starts the bundled worker;
   // SwiftShader on hosted runners needs far longer than a warm repaint.
   await expectPaint('3d', 'liberty', [51, 102, 170], 60_000);

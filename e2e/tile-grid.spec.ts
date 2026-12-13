@@ -2,7 +2,7 @@ import type { StyleSpecification } from '@maplibre/maplibre-gl-style-spec';
 import assert from 'node:assert/strict';
 import { writeFile } from 'node:fs/promises';
 import { expect } from 'playwright/test';
-import { gotoFixture, test } from './fixtures';
+import { test } from './fixtures';
 
 // Guards placement in a non-Mercator tile grid against the screen, which unit
 // tests of the conversion functions did not catch: before PR #19, EPSG:4326
@@ -118,7 +118,7 @@ for (const view of views) {
       antialias: '0',
       style: `${renderUrl}/grid-fixture/style.json`,
     });
-    await gotoFixture(page, `${renderUrl}/e2e/fixtures/render-fixture.html?${query}`);
+    await page.goto(`${renderUrl}/e2e/fixtures/render-fixture.html?${query}`);
     await expect.poll(() => page.evaluate(() => !!window.renderValidation)).toBe(true);
     await expect.poll(() => page.evaluate(async () => {
       const { tileset, renderErrors, tilesetErrors, idle } = window.renderValidation;

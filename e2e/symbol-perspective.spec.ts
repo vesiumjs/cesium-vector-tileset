@@ -2,7 +2,7 @@ import type { Page, TestInfo } from 'playwright/test';
 import assert from 'node:assert/strict';
 import { writeFile } from 'node:fs/promises';
 import { expect } from 'playwright/test';
-import { assertHardwareGpu, gotoFixture, test } from './fixtures';
+import { assertHardwareGpu, test } from './fixtures';
 
 test.use({ deviceScaleFactor: 1 });
 type Capture = ReturnType<Window['symbolPerspective']['capture']>;
@@ -32,7 +32,7 @@ async function save(testInfo: TestInfo, page: Page, captures: Capture[], name: s
 test('actual point icon pixels match MapLibre perspective size and horizon cutoff', { tag: '@hardware' }, async ({ page, renderUrl }, testInfo) => {
   const errors: string[] = [];
   page.on('pageerror', error => errors.push(error.message));
-  await gotoFixture(page, `${renderUrl}/e2e/fixtures/symbol-perspective-fixture.html`);
+  await page.goto(`${renderUrl}/e2e/fixtures/symbol-perspective-fixture.html`);
   await expect.poll(() => page.evaluate(() => window.symbolPerspective?.ready()), { timeout: 90_000 }).toBe(true);
   const captures: Capture[] = [];
   for (const pitch of [0, 75, 85, 89, 89.9, 90]) {
@@ -86,7 +86,7 @@ test('actual point icon pixels match MapLibre perspective size and horizon cutof
 test('near icon collision matches actual MapLibre raw perspective boxes', { tag: '@hardware' }, async ({ page, renderUrl }, testInfo) => {
   const errors: string[] = [];
   page.on('pageerror', error => errors.push(error.message));
-  await gotoFixture(page, `${renderUrl}/e2e/fixtures/symbol-perspective-fixture.html?case=collision`);
+  await page.goto(`${renderUrl}/e2e/fixtures/symbol-perspective-fixture.html?case=collision`);
   await expect.poll(() => page.evaluate(() => window.symbolPerspective?.ready()), { timeout: 90_000 }).toBe(true);
   await page.evaluate(() => window.symbolPerspective.setView(89));
   await expect.poll(() => page.evaluate(() => window.symbolPerspective.ready()), { timeout: 60_000 }).toBe(true);
