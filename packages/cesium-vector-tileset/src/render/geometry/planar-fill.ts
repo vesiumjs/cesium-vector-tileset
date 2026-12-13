@@ -33,6 +33,38 @@ function contains(ring: TilePoint[], point: TilePoint): boolean {
   return inside;
 }
 
+function onBoundary(ring: TilePoint[], point: TilePoint): boolean {
+  for (let index = 0, previous = ring.length - 1; index < ring.length; previous = index++) {
+    const from = ring[previous];
+    const to = ring[index];
+    if ((to[0] - from[0]) * (point[1] - from[1]) === (to[1] - from[1]) * (point[0] - from[0])
+      && Math.min(from[0], to[0]) <= point[0] && point[0] <= Math.max(from[0], to[0])
+      && Math.min(from[1], to[1]) <= point[1] && point[1] <= Math.max(from[1], to[1])) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * A hole may touch its outer ring at vertices: source rings that touch, or
+ * a tile edge crossing both. Those shared points are exact, and a crossing
+ * test on them is undefined, so test the hole's vertices and edge midpoints
+ * that lie off the ring. Clipped rings never cross, so every outer ring that
+ * strictly contains one of these points encloses the whole hole; the
+ * smallest of them owns it.
+ */
+function enclosesHole(ring: TilePoint[], hole: TilePoint[]): boolean {
+  return hole.some((point, index) => {
+    const next = hole[(index + 1) % hole.length];
+    return [
+      point,
+[(point[0] + next[0]) / 2, (point[1] + next[1]) / 2] satisfies TilePoint,
+    ]
+      .some(candidate => !onBoundary(ring, candidate) && contains(ring, candidate));
+  });
+}
+
 function compact(ring: TilePoint[]): TilePoint[] {
   return ring.filter((point, index) => {
     const previous = ring[(index + ring.length - 1) % ring.length];
@@ -177,7 +209,7 @@ export function clipPlanarFill(points: TilePoint[], triangles: number[], options
   }
   const outers = rings.filter(ring => area(ring) > 0).map(ring => ({ ring, holes: [] as TilePoint[][] }));
   for (const hole of rings.filter(ring => area(ring) < 0)) {
-    const owner = outers.filter(outer => contains(outer.ring, hole[0])).sort((a, b) => area(a.ring) - area(b.ring))[0];
+    const owner = outers.filter(outer => enclosesHole(outer.ring, hole)).sort((a, b) => area(a.ring) - area(b.ring))[0];
     if (!owner)
       throw new TypeError('Planar fill hole must belong to a clipped outer boundary');
     owner.holes.push(hole);
