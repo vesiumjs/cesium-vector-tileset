@@ -1,5 +1,4 @@
 import type { BoundingSphere, Geometry, GeometryInstance, MapProjection, Matrix4 } from 'cesium';
-import type { LineIndexRange } from './line-geometry-upload';
 
 interface CreatedGeometry {
   packedData: Float64Array;
@@ -27,6 +26,13 @@ interface UnpackedCombineInput extends CombineOptions {
 
 export interface CombinedGeometry extends Geometry {
   boundingSphereCV?: BoundingSphere;
+}
+
+/** Cesium's per-instance index range in its combined geometries (`Primitive._pickOffsets`). */
+export interface LineIndexRange {
+  index: number;
+  offset: number;
+  count: number;
 }
 
 interface CombineResult {
