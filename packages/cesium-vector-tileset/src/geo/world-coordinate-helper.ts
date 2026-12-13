@@ -33,6 +33,13 @@ export interface CRS {
   definition: string;
 }
 
+/** A canonical tile position, without the world it is cut in. */
+export interface TileSquare {
+  z: number;
+  x: number;
+  y: number;
+}
+
 /** The plain-data identity of a world, sent to workers that rebuild its helper. */
 export type WorldDescriptor
   = | { kind: 'mercator' }
@@ -60,8 +67,12 @@ export interface WorldCoordinateHelper {
   readonly polarCaps: boolean;
   /** lng/lat in degrees to world coordinates. Wrapping worlds keep x unwrapped. */
   worldFromLngLat: (lng: number, lat: number) => { x: number; y: number };
-  /** World coordinates to lng/lat in degrees. Wrapping worlds keep lng unwrapped. */
-  lngLatFromWorld: (x: number, y: number) => { lng: number; lat: number };
+  /**
+   * World coordinates to lng/lat in degrees. Wrapping worlds keep lng
+   * unwrapped. `tile` names the canonical tile a per-vertex caller converts,
+   * so that a CRS can check the tile's domain once instead of every position.
+   */
+  lngLatFromWorld: (x: number, y: number, tile?: TileSquare) => { lng: number; lat: number };
   /** Whether a world position has a lng/lat of its own, which past the edge of a CRS's domain it does not. */
   hasLngLat: (x: number, y: number) => boolean;
   /** World units per Web Mercator world unit, measured eastwards at a location. */
@@ -183,6 +194,10 @@ const ROUND_TRIP_TOLERANCE = 1e-3;
 const EDGE_SEARCH_STEPS = 30;
 /** Edge samples per side when bounding a curved CRS tile in lng/lat. */
 const RECTANGLE_EDGE_SAMPLES = 8;
+/** Samples per side of a tile whose every sample must round-trip before its positions skip the round trip. */
+const TILE_DOMAIN_SAMPLES = 4;
+/** Tiles whose domain check a CRS world remembers; the check is cheap to redo past it. */
+const MAX_TILE_DOMAIN_ENTRIES = 4096;
 /** Longitude step, in degrees, for the local scale of a CRS. */
 const SCALE_STEP = 1e-4;
 /**
@@ -204,6 +219,10 @@ export class CRSWorld implements WorldCoordinateHelper {
   readonly polarCaps = false;
   private readonly _projection: CRS['projection'];
   private _latitudeRange: [number, number] | undefined;
+  /** Whether every sample of a tile, by `z/x/y`, round-trips; see {@link lngLatFromWorld}. */
+  private readonly _tileDomain = new Map<string, boolean>();
+  /** The last tile checked, by object: per-vertex callers pass one tile object for many positions. */
+  private _lastTile: { tile: TileSquare; inside: boolean } | undefined;
 
   constructor(crs: Pick<CRS, 'name' | 'projection' | 'tileMatrixSet' | 'definition'>) {
     this.name = crs.name;
@@ -229,8 +248,21 @@ export class CRSWorld implements WorldCoordinateHelper {
    * square, then the last position with an answer towards its centre, then,
    * for a converter that never leads back within the tolerance, the
    * converter's own finite answer.
+   *
+   * The round trip through `forward` costs as much as the inverse itself.
+   * Inside a `tile` whose grid of samples all round-trip, the domain edge
+   * does not pass through the tile, and the inverse alone answers.
    */
-  lngLatFromWorld(x: number, y: number): { lng: number; lat: number } {
+  lngLatFromWorld(x: number, y: number, tile?: TileSquare): { lng: number; lat: number } {
+    if (tile && this._insideCheckedTile(x, y, tile)) {
+      const position = this._finiteInverse(x, y);
+      if (position) {
+        return {
+          lng: position[0],
+          lat: Math.max(-90, Math.min(90, position[1])),
+        };
+      }
+    }
     const insideX = Math.max(0, Math.min(1, x));
     const insideY = Math.max(0, Math.min(1, y));
     const position = this._inverse(x, y) ?? this._inverse(insideX, insideY) ?? this._inverseTowardCenter(insideX, insideY) ?? this._finiteInverse(insideX, insideY);
@@ -317,6 +349,37 @@ export class CRSWorld implements WorldCoordinateHelper {
       east = Math.max(...shifted) - 360;
     }
     return Rectangle.fromDegrees(west, south, east, north);
+  }
+
+  /** Whether a position lies in `tile` and the whole tile is inside the domain of the inverse. */
+  private _insideCheckedTile(x: number, y: number, tile: TileSquare): boolean {
+    const dimension = 2 ** tile.z;
+    const u = x * dimension - tile.x;
+    const v = y * dimension - tile.y;
+    // Buffered positions past the tile edge may leave the domain the samples cover.
+    if (!(u >= 0 && u <= 1 && v >= 0 && v <= 1))
+      return false;
+    if (this._lastTile?.tile === tile)
+      return this._lastTile.inside;
+    const key = `${tile.z}/${tile.x}/${tile.y}`;
+    let inside = this._tileDomain.get(key);
+    if (inside === undefined) {
+      inside = true;
+      for (let column = 0; column <= TILE_DOMAIN_SAMPLES && inside; column++) {
+        for (let row = 0; row <= TILE_DOMAIN_SAMPLES && inside; row++) {
+          const position = this._inverse(
+            (tile.x + column / TILE_DOMAIN_SAMPLES) / dimension,
+            (tile.y + row / TILE_DOMAIN_SAMPLES) / dimension,
+          );
+          inside = position !== null && Math.abs(position[1]) <= 90;
+        }
+      }
+      if (this._tileDomain.size >= MAX_TILE_DOMAIN_ENTRIES)
+        this._tileDomain.clear();
+      this._tileDomain.set(key, inside);
+    }
+    this._lastTile = { tile, inside };
+    return inside;
   }
 
   /**

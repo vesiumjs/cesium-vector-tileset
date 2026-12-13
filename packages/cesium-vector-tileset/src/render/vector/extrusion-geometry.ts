@@ -122,7 +122,7 @@ function createTileEcefWriter(tileID: TileID): (positions: Float64Array, offset:
       ? latByY.get(localY)
       : undefined;
     if (lng === undefined || lat === undefined) {
-      const cartographic = tileLocalToCartographic(tileID, localX, localY);
+      const cartographic = tileLocalToCartographic(tileID, localX, localY, true);
       if (lng === undefined) {
         lng = longitude(cartographic.lng);
         if (separable && !pole)

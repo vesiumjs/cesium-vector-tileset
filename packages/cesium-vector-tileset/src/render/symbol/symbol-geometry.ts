@@ -545,7 +545,7 @@ function extractGeometry(
       }
     }
     else if (horizontal > 0) {
-      const cartesian = tileLocalToWgs84Ecef(tileID, instance.anchorX, instance.anchorY);
+      const cartesian = tileLocalToWgs84Ecef(tileID, instance.anchorX, instance.anchorY, true);
       const vertexStart = positions.length / 3;
       let minX = Infinity;
       let minY = Infinity;
@@ -880,7 +880,7 @@ function emitLinePlacement(
   let maxY = -Infinity;
   for (let g = 0; g < range.numGlyphs; g++) {
     const point = placement.points[g];
-    const cartesian = tileLocalToWgs84Ecef(tileID, point.x, point.y);
+    const cartesian = tileLocalToWgs84Ecef(tileID, point.x, point.y, true);
     // The placed record's vertex range holds this symbol's quads in glyph
     // order, four vertices per glyph.
     for (let q = 0; q < 4; q++) {
@@ -933,11 +933,11 @@ function lineLabelView(
   range: LinePlacedRange,
   line: LineDataView,
 ): LineLabelView {
-  const anchor = tileLocalToWgs84Ecef(tileID, range.anchorX, range.anchorY);
+  const anchor = tileLocalToWgs84Ecef(tileID, range.anchorX, range.anchorY, true);
   const pathECEF = new Float64Array(range.lineLength * 3);
   for (let i = 0; i < range.lineLength; i++) {
     const index = range.lineStartIndex + i;
-    const point = tileLocalToWgs84Ecef(tileID, line.linePointX(index), line.linePointY(index));
+    const point = tileLocalToWgs84Ecef(tileID, line.linePointX(index), line.linePointY(index), true);
     pathECEF.set([point.x, point.y, point.z], i * 3);
   }
   const glyphOffsets = new Float32Array(range.numGlyphs);

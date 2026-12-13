@@ -557,7 +557,7 @@ export function lineBucketPrimitives(
   for (const path of bucket.linePaths) {
     const start = offset;
     visitLinePath(path.points, granularity, (x, y) => {
-      const cartesian = tileLocalToWgs84Ecef(canonical, x, y);
+      const cartesian = tileLocalToWgs84Ecef(canonical, x, y, true);
       positions[offset * 3] = cartesian.x;
       positions[offset * 3 + 1] = cartesian.y;
       positions[offset * 3 + 2] = cartesian.z;
@@ -594,7 +594,7 @@ export function circleBucketPrimitives(
       const x = int16[point * 2];
       const y = int16[point * 2 + 1];
 
-      const cartesian = tileLocalToWgs84Ecef(tileID, x, y);
+      const cartesian = tileLocalToWgs84Ecef(tileID, x, y, true);
       primitives.push({
         position: [cartesian.x, cartesian.y, cartesian.z],
         featureIndex: range.featureIndex,
