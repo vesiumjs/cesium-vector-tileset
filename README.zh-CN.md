@@ -146,7 +146,9 @@ const map = await CesiumVectorTileset.fromUrl(styleUrl, {
 });
 ```
 
-也可以使用 `CLAMP_TO_TERRAIN` 和 `CLAMP_TO_3D_TILE`。只有普通面会贴地；线、圆点、符号、挤出和面图案仍在椭球高度上绘制。
+也可以使用 `CLAMP_TO_TERRAIN` 和 `CLAMP_TO_3D_TILE`。只有普通面会贴地；线、圆点、挤出和面图案仍在椭球高度上绘制。
+
+文字和图标不需要这个选项就会立在地形上。Viewer 配置了地形时，每个符号画在锚点下的地形高度加 `symbol-height-offset` 处，被地形或 3D Tiles 挡住时淡出；`symbol-height-anchor: "absolute"` 改为从椭球面起算偏移量。沿线标注整条使用锚点处的高度，符号不会放到 3D Tiles 上。
 
 ## 瓦片格网与投影
 
@@ -247,7 +249,7 @@ await map.whenReady();
 | 图层类型                               | 支持       | `background`、`fill`、`line`、`circle`、`symbol`、`fill-extrusion`、`raster`。 |
 | 表达式与过滤器                         | 支持       | 包括数据驱动样式、图标和图片图案。                                             |
 | 文字                                   | 支持       | 包括双向文字；字体需要包含要显示的字形。                                       |
-| 贴地                                   | 部分支持   | 仅三维模式下的普通面，[见上文](#贴地形与-3d-tiles)。                           |
+| 贴地                                   | 部分支持   | 三维模式下的普通面；符号立在地形上，[见上文](#贴地形与-3d-tiles)。             |
 | 要素拾取                               | 支持       | 使用 Cesium 的 `scene.pick` 和 `scene.drillPick`，包括文字和图标。             |
 | `heatmap`、`hillshade`、`color-relief` | **不支持** | 含这些图层类型的样式会加载失败。                                               |
 | `line-gradient`                        | **不支持** | 使用它的样式会加载失败。                                                       |

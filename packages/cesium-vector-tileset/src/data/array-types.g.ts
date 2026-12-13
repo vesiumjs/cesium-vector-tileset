@@ -305,10 +305,11 @@ StructArrayLayout2i2ui3ul3ui2f3ub1ul1i48.prototype.bytesPerElement = 48;
  * [48] - Uint32[1]
  * [52] - Float32[2]
  * [60] - Uint16[2]
+ * [64] - Float32[1]
  *
  * @internal
  */
-class StructArrayLayout8i15ui1ul2f2ui64 extends StructArray {
+class StructArrayLayout8i15ui1ul2f2ui1f68 extends StructArray {
   declare uint8: Uint8Array;
   declare int16: Int16Array;
   declare uint16: Uint16Array;
@@ -323,15 +324,15 @@ class StructArrayLayout8i15ui1ul2f2ui64 extends StructArray {
     this.float32 = new Float32Array(this.arrayBuffer);
   }
 
-  public emplaceBack(v0: number, v1: number, v2: number, v3: number, v4: number, v5: number, v6: number, v7: number, v8: number, v9: number, v10: number, v11: number, v12: number, v13: number, v14: number, v15: number, v16: number, v17: number, v18: number, v19: number, v20: number, v21: number, v22: number, v23: number, v24: number, v25: number, v26: number, v27: number): number {
+  public emplaceBack(v0: number, v1: number, v2: number, v3: number, v4: number, v5: number, v6: number, v7: number, v8: number, v9: number, v10: number, v11: number, v12: number, v13: number, v14: number, v15: number, v16: number, v17: number, v18: number, v19: number, v20: number, v21: number, v22: number, v23: number, v24: number, v25: number, v26: number, v27: number, v28: number): number {
     const i = this.length;
     this.resize(i + 1);
-    return this.emplace(i, v0, v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11, v12, v13, v14, v15, v16, v17, v18, v19, v20, v21, v22, v23, v24, v25, v26, v27);
+    return this.emplace(i, v0, v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11, v12, v13, v14, v15, v16, v17, v18, v19, v20, v21, v22, v23, v24, v25, v26, v27, v28);
   }
 
-  public emplace(i: number, v0: number, v1: number, v2: number, v3: number, v4: number, v5: number, v6: number, v7: number, v8: number, v9: number, v10: number, v11: number, v12: number, v13: number, v14: number, v15: number, v16: number, v17: number, v18: number, v19: number, v20: number, v21: number, v22: number, v23: number, v24: number, v25: number, v26: number, v27: number): number {
-    const o2 = i * 32;
-    const o4 = i * 16;
+  public emplace(i: number, v0: number, v1: number, v2: number, v3: number, v4: number, v5: number, v6: number, v7: number, v8: number, v9: number, v10: number, v11: number, v12: number, v13: number, v14: number, v15: number, v16: number, v17: number, v18: number, v19: number, v20: number, v21: number, v22: number, v23: number, v24: number, v25: number, v26: number, v27: number, v28: number): number {
+    const o2 = i * 34;
+    const o4 = i * 17;
     this.int16[o2 + 0] = v0;
     this.int16[o2 + 1] = v1;
     this.int16[o2 + 2] = v2;
@@ -360,11 +361,12 @@ class StructArrayLayout8i15ui1ul2f2ui64 extends StructArray {
     this.float32[o4 + 14] = v25;
     this.uint16[o2 + 30] = v26;
     this.uint16[o2 + 31] = v27;
+    this.float32[o4 + 16] = v28;
     return i;
   }
 }
 
-StructArrayLayout8i15ui1ul2f2ui64.prototype.bytesPerElement = 64;
+StructArrayLayout8i15ui1ul2f2ui1f68.prototype.bytesPerElement = 68;
 
 /**
  * Implementation of the StructArray layout:
@@ -698,14 +700,15 @@ class SymbolInstanceStruct extends Struct {
   get collisionCircleDiameter(): number { return this._structArray.float32[this._pos4 + 14]; }
   get textAnchorOffsetStartIndex(): number { return this._structArray.uint16[this._pos2 + 30]; }
   get textAnchorOffsetEndIndex(): number { return this._structArray.uint16[this._pos2 + 31]; }
+  get heightOffset(): number { return this._structArray.float32[this._pos4 + 16]; }
 }
 
-SymbolInstanceStruct.prototype.size = 64;
+SymbolInstanceStruct.prototype.size = 68;
 
 export type SymbolInstance = SymbolInstanceStruct;
 
 /** @internal */
-export class SymbolInstanceArray extends StructArrayLayout8i15ui1ul2f2ui64 {
+export class SymbolInstanceArray extends StructArrayLayout8i15ui1ul2f2ui1f68 {
   /**
    * Return the SymbolInstanceStruct at the given location in the array.
    * @param index - The index of the element.
@@ -789,7 +792,7 @@ export function registerArrayTransfers(registry: TransferRegistry): void {
   registry.register('StructArrayLayout4i4ui4i24', StructArrayLayout4i4ui4i24);
   registry.register('StructArrayLayout6i1ul2ui20', StructArrayLayout6i1ul2ui20);
   registry.register('StructArrayLayout2i2ui3ul3ui2f3ub1ul1i48', StructArrayLayout2i2ui3ul3ui2f3ub1ul1i48);
-  registry.register('StructArrayLayout8i15ui1ul2f2ui64', StructArrayLayout8i15ui1ul2f2ui64);
+  registry.register('StructArrayLayout8i15ui1ul2f2ui1f68', StructArrayLayout8i15ui1ul2f2ui1f68);
   registry.register('StructArrayLayout1f4', StructArrayLayout1f4);
   registry.register('StructArrayLayout3i6', StructArrayLayout3i6);
   registry.register('StructArrayLayout1ui2f12', StructArrayLayout1ui2f12);
@@ -818,7 +821,7 @@ export {
   StructArrayLayout4f16,
   StructArrayLayout4i4ui4i24,
   StructArrayLayout6i1ul2ui20,
-  StructArrayLayout8i15ui1ul2f2ui64,
+  StructArrayLayout8i15ui1ul2f2ui1f68,
   StructArrayLayout8ui16,
   StructArrayLayout10ui20,
 };
