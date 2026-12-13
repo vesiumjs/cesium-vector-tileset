@@ -68,6 +68,10 @@ watch(() => selection.value.style, style => customStyleInput.value = style);
           </div>
         </form>
         <label class="check">
+          <input v-model="selection.terrain" type="checkbox">
+          地形（ArcGIS 全球高程，仅三维）
+        </label>
+        <label class="check">
           <input v-model="selection.highDpi" type="checkbox">
           高清渲染（按设备像素比）
         </label>
@@ -137,6 +141,7 @@ button {
 }
 .check {
   display: flex;
+  margin-top: 4px;
   align-items: center;
   gap: 6px;
   color: var(--demo-muted);

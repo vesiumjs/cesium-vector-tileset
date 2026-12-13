@@ -13,6 +13,8 @@ export interface DemoSelection {
   mode: DemoMode;
   resolutionRatio: number;
   highDpi: boolean;
+  /** Load world terrain and clamp the map to it. */
+  terrain: boolean;
 }
 
 /** Reads a shared link; missing or unknown values open the first option. */
@@ -33,6 +35,7 @@ export function readDemoSelection(parameters: URLSearchParams): DemoSelection {
       ? resolutionRatio
       : 1,
     highDpi: parameters.get('hd') !== '0',
+    terrain: parameters.get('terrain') === '1',
   };
 }
 
@@ -45,6 +48,8 @@ export function demoSearchParameters(selection: DemoSelection): URLSearchParams 
     parameters.set('resolutionRatio', String(selection.resolutionRatio));
   if (!selection.highDpi)
     parameters.set('hd', '0');
+  if (selection.terrain)
+    parameters.set('terrain', '1');
   return parameters;
 }
 

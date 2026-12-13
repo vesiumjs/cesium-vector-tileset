@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { Cartesian2 } from 'cesium';
 import type { TilesetPickObject } from 'cesium-vector-tileset';
-import { CesiumWidget, ScreenSpaceEventType } from 'cesium';
+import { ArcGISTiledElevationTerrainProvider, CesiumWidget, EllipsoidTerrainProvider, HeightReference, ScreenSpaceEventType } from 'cesium';
 import { CesiumVectorTileset } from 'cesium-vector-tileset';
 import { computed, onBeforeUnmount, onMounted, onUnmounted, ref, shallowRef, useTemplateRef, watch } from 'vue';
 import CameraReadout from './demo/camera-readout.vue';
@@ -20,6 +20,9 @@ const error = ref('');
 const loading = ref(false);
 const styleUrl = computed(() => demoStyleUrl(selection.value));
 const cameraConfig = computed(() => demoCameraConfig(selection.value));
+const terrain = computed(() => selection.value.terrain);
+// ArcGIS World Elevation 3D needs no access token.
+const terrainUrl = 'https://elevation3d.arcgis.com/arcgis/rest/services/WorldElevation3D/Terrain3D/ImageServer';
 let loadController: AbortController | undefined;
 let removeError: (() => void) | undefined;
 let removeFrame: (() => void) | undefined;
@@ -62,6 +65,11 @@ async function loadTileset(): Promise<void> {
       signal: controller.signal,
       // Picking is opt-in per style layer type; `true` enables every type.
       allowPicking: true,
+      // Fills drape over the terrain. Symbols stand on any terrain the scene
+      // draws without this option.
+      heightReference: terrain.value
+        ? HeightReference.CLAMP_TO_GROUND
+        : HeightReference.NONE,
     });
     controller.signal.throwIfAborted();
     loadController = undefined;
@@ -92,7 +100,25 @@ async function loadTileset(): Promise<void> {
 
 // Style and camera depend on separate selection fields: changing a scene
 // moves only the camera; changing a style replaces only the tileset.
-watch([widget, styleUrl], () => void loadTileset());
+watch([widget, styleUrl, terrain], () => void loadTileset());
+watch([widget, terrain], async ([current, enabled], _previous, onCleanup) => {
+  if (!current)
+    return;
+  let stale = false;
+  onCleanup(() => stale = true);
+  current.scene.terrainProvider = new EllipsoidTerrainProvider();
+  if (!enabled)
+    return;
+  try {
+    const provider = await ArcGISTiledElevationTerrainProvider.fromUrl(terrainUrl);
+    if (!stale)
+      current.scene.terrainProvider = provider;
+  }
+  catch (cause) {
+    if (!stale)
+      error.value = `地形加载失败：${message(cause)}`;
+  }
+});
 watch([widget, cameraConfig], ([current, config], previous) => {
   if (!current)
     return;

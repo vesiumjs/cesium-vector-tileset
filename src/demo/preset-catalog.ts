@@ -64,6 +64,12 @@ export const stylePresets = [
     name: 'OpenFreeMap · 建筑白模',
     url: new URL('../styles/buildings.json', import.meta.url).href,
   },
+  {
+    // Selects the built-in EPSG:4326 tile grid through `projection.type`.
+    id: 'esri-wgs84',
+    name: 'Esri · 经纬度格网（EPSG:4326）',
+    url: new URL('../styles/esri-wgs84.json', import.meta.url).href,
+  },
 ] as const;
 
 export type StyleId = typeof stylePresets[number]['id'];
@@ -141,6 +147,17 @@ export const demoPresets = [
     height: 4000,
     heading: 0,
     pitch: -90,
+    roll: 0,
+  },
+  {
+    // Peak labels stand on the terrain when the terrain option is on.
+    id: 'mont-blanc',
+    name: '勃朗峰 · 山地地形',
+    longitude: 6.875,
+    latitude: 45.96,
+    height: 3400,
+    heading: 190,
+    pitch: -8,
     roll: 0,
   },
   {
