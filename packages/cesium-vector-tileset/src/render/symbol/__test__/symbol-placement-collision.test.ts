@@ -204,6 +204,7 @@ async function workerIcons(size: NonNullable<SymbolLayerSpecification['layout']>
     tileID,
     zoom: tileID.overscaledZ,
     pixelRatio: 1,
+    projectedSurface: 'globe',
   });
   if (!result || result.etagUnmodified)
     throw new Error('Expected real worker symbol layout');
@@ -384,6 +385,7 @@ describe('symbol collision', () => {
       tileID,
       zoom: 7,
       pixelRatio: 1,
+      projectedSurface: 'globe',
     });
     if (!result || result.etagUnmodified)
       throw new Error('Expected actual worker line layout');
@@ -1235,6 +1237,7 @@ async function variableLabels(variable: boolean, multiline = false, count = 2, o
     tileID,
     zoom: sourceZoom,
     pixelRatio: 1,
+    projectedSurface: 'globe',
   });
   if (!result || result.etagUnmodified)
     throw new Error('Expected real worker text layout');

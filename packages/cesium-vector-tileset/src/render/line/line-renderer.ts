@@ -139,7 +139,41 @@ function lineGeometryKey(bucket: Bucket | undefined, layerId: string, featureInd
     : 'omitted';
 }
 
-function lineLayout(bucket: Bucket | undefined, featureIndex: number): Pick<LineGeometryOptions, 'join' | 'cap' | 'miterLimit' | 'roundLimit'> | undefined {
+type LineLayout = Pick<LineGeometryOptions, 'join' | 'cap' | 'miterLimit' | 'roundLimit'>;
+
+/**
+ * Geometry inputs stay with their uploaded collection for paint validation,
+ * one per feature. A tile has only a few distinct keys and layouts, so share
+ * one string and one frozen layout copy per value instead of one per feature.
+ * The layout is copied because buckets may replace their join/cap values.
+ */
+const lineKeys = new Map<string, string>();
+const lineLayouts = new Map<string, Readonly<LineLayout>>();
+
+function internedKey(key: string): string {
+  const existing = lineKeys.get(key);
+  if (existing !== undefined)
+    return existing;
+  lineKeys.set(key, key);
+  return key;
+}
+
+function internedLayout(layout: LineLayout): Readonly<LineLayout> {
+  const key = `${layout.join}|${layout.cap}|${layout.miterLimit}|${layout.roundLimit}`;
+  let existing = lineLayouts.get(key);
+  if (!existing) {
+    existing = Object.freeze({
+      join: layout.join,
+      cap: layout.cap,
+      miterLimit: layout.miterLimit,
+      roundLimit: layout.roundLimit,
+    });
+    lineLayouts.set(key, existing);
+  }
+  return existing;
+}
+
+function lineLayout(bucket: Bucket | undefined, featureIndex: number): LineLayout | undefined {
   return bucket instanceof LineBucket
     ? bucket.featureLineJoinCaps[featureIndex] ?? bucket.lineJoinCap
     : undefined;
@@ -168,7 +202,7 @@ export interface LineBuildState {
     instancePaint?: Map<number, LineFeatureStyle>;
     instanceCameraPaint?: Map<number, FrozenLineCameraPaint>;
     dash: boolean;
-    geometryInputs: Array<{ positions: Float64Array; tilePositions: Float64Array; key: string; featureIndex: number; layout?: Pick<LineGeometryOptions, 'join' | 'cap' | 'miterLimit' | 'roundLimit'> }>;
+    geometryInputs: Array<{ positions: Float64Array; tilePositions: Float64Array; key: string; featureIndex: number; layout?: Readonly<LineLayout> }>;
     instances?: GeometryInstance[];
     maximumMiterLimit?: number;
     outlineInstances?: GeometryInstance[];
@@ -288,10 +322,8 @@ function* compileLineBuild(state: LineBuildState, sources: LinePrimitiveSourceLi
         positions: source.positions,
         tilePositions: source.tilePositions,
         featureIndex: source.featureIndex,
-        layout: layout
-          ? { ...layout }
-          : undefined,
-        key: lineGeometryKey(bucket, layerId, source.featureIndex, state.dash, dashed, dashRowsForFeature),
+        layout: layout && internedLayout(layout),
+        key: internedKey(lineGeometryKey(bucket, layerId, source.featureIndex, state.dash, dashed, dashRowsForFeature)),
       });
       if (++pendingWork === bookkeepingQuantum) {
         pendingWork = 0;
@@ -427,7 +459,6 @@ type LineGroup = {
   paintMode: 'uniform' | 'instance';
   uniforms: LinePaintUniforms;
   committedPaint?: ReadonlyMap<number, FrozenLineCameraPaint>;
-  instances: GeometryInstance[];
 });
 const lineGroups = new WeakMap<Primitive, LineGroup>();
 const lineFamilies = new WeakMap<LineFamilyChunk, LineFamilyLayer[]>();
@@ -592,7 +623,6 @@ function* assembleLineCollection(state: LineBuildState): Generator<void> {
         layerId: layer.layerId,
         uniforms,
         committedPaint: layer.instanceCameraPaint,
-        instances,
       });
       collection.add(primitive);
       yield;
@@ -900,18 +930,13 @@ export function captureUniformLinePaint(collection: PrimitiveCollection, buckets
         if (appliedZoom === zoom)
           return;
         appliedZoom = zoom;
-        for (const [index, id] of group.instanceIds.entries()) {
+        for (const id of group.instanceIds) {
           const style = committed!.get(instanceFeatureIndex(id))!(zoom);
-          const value = lineShapeAttribute(style);
-          if (child.ready) {
-            const attributes = child.getGeometryInstanceAttributes(id);
-            attributes.lineWidth = value;
-            attributes.color = ColorGeometryInstanceAttribute.toValue(style.color);
-          }
-          else {
-            group.instances[index].attributes.lineWidth.value = value;
-            group.instances[index].attributes.color.value = ColorGeometryInstanceAttribute.toValue(style.color);
-          }
+          // GeometryPrimitive writes construction attributes until Native
+          // creates its batch table, and the batch table afterwards.
+          const attributes = child.getGeometryInstanceAttributes(id);
+          attributes.lineWidth = lineShapeAttribute(style);
+          attributes.color = ColorGeometryInstanceAttribute.toValue(style.color);
         }
       });
       continue;

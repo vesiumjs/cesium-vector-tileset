@@ -47,3 +47,4 @@
 - 符号 `a_opacity` 使用 Float32，上游使用每顶点 uint8；收益取决于不透明度上传在帧中的占比，尚未测量（`render/symbol/symbol-gpu-resources.ts`）。
 - 城市场景中，线与虚线描边的像素覆盖是 GPU 帧时间的主要部分（`render/line/line-renderer.ts`）。
 - 冷加载到首次 `tilesLoaded` 明显慢于 MapLibre；Worker 回复后到首次绘制之间的耗时尚未拆分归因。
+- 首次加载的长任务主要是着色器链接：每种新的 Primitive 着色器变体在 `Primitive.update` 中同步链接（`validateShaderMatching` 读取 `vertexAttributes` 强制完成链接，三维中随后再链接对数深度派生程序），Cesium 不使用 `KHR_parallel_shader_compile`。SwiftShader 下伦敦 Liberty 与曼哈顿建筑场景中，`getProgramParameter` 等待占长任务总时长的 73%–85%，每个变体一次。预编译需要逐字复现 Cesium 拼接出的着色器文本（批表 1D/2D 纹理、实例属性、派生定义），只能经私有接口或改写 Cesium 实现，暂不处理。

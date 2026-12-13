@@ -402,7 +402,7 @@ async function loadTransferredVectors(state: ReturnType<typeof vectorFixture>, p
     ],
   };
   const parsed = await parseGeoJSONTile(index, 'source', data, state.tile.tileID);
-  projectWorkerBuckets(parsed.buckets, state.tile.tileID);
+  projectWorkerBuckets(parsed.buckets, state.tile.tileID, 'globe');
   const restored = transferTile(parsed);
   state.tile.loadVectorData(restored, {
     hasLayer: (id: string) => state.layers.has(id),

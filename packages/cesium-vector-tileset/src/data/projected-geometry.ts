@@ -1,3 +1,9 @@
+/**
+ * Which fill surface a tile's buckets are projected for: `'globe'` for 3D and
+ * morphing, `'planar'` for 2D and Columbus View.
+ */
+export type ProjectedSurface = 'globe' | 'planar';
+
 /** Local projected geometry, independent of Cesium objects. */
 export interface FillPrimitiveGeometry {
   positions: Float64Array;

@@ -12,6 +12,7 @@ import type {
   TransitionSpecification,
 } from '@maplibre/maplibre-gl-style-spec';
 import type { MissingImageRequestHandler } from '../assets/style-images';
+import type { ProjectedSurface } from '../data/projected-geometry';
 import type { WorldCoordinateHelper } from '../geo/world-coordinate-helper';
 import type { AnySourceSpecification, Source } from '../source/source';
 import type { TilesetStyleSpecification as StyleSpecification } from '../tileset-options';
@@ -150,6 +151,11 @@ export class Style extends Evented<StyleEventType> {
    * Requests the tileset renderer to repaint.
    */
   triggerRepaint: () => void = () => {};
+  /**
+   * The fill surface of the current scene mode, set by the tileset renderer.
+   * Tile requests ask the worker to project only this surface.
+   */
+  projectedSurface: ProjectedSurface = 'globe';
   stylesheet: StyleSpecification = emptyStyle();
   /**
    * The world every source of this style is cut in, resolved from the style's

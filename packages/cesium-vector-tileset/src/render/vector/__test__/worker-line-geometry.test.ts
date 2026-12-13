@@ -99,7 +99,7 @@ async function workerLines(dashed = false, longPath = false, paint: LineLayerSpe
     }
     bucket.linePaths.push({ featureIndex: bucket.linePaths[0].featureIndex, points });
   }
-  projectWorkerBuckets(parsed.buckets, tileID);
+  projectWorkerBuckets(parsed.buckets, tileID, 'globe');
   const expected = new Map<string, Array<{ geometry: NonNullable<ReturnType<typeof createLineGeometry>>; input: ReturnType<typeof sourceRecords>; featureIndex: number }>>();
   for (const bucket of parsed.buckets) {
     if (!(bucket instanceof LineBucket))

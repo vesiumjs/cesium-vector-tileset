@@ -365,6 +365,7 @@ export class GeoJSONSource extends Evented<SourceEventType> implements Source {
       source: this.id,
       pixelRatio: this.style.pixelRatio,
       promoteId: this.promoteId,
+      projectedSurface: this.style.projectedSurface,
     };
 
     const data = await attempt.step(channel.sendAsync({ type: message, data: params }, attempt.controller));

@@ -32,6 +32,7 @@ export async function parseGeoJSONTile(index: StyleLayerIndex, source: string, d
     promoteId: undefined,
     request: { url: '' },
     encoding: 'mvt',
+    projectedSurface: 'globe',
   }) as WorkerTileWithData;
 }
 
