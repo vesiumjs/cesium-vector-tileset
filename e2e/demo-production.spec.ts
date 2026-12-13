@@ -170,8 +170,7 @@ test('built demo loads minified modules and worker with native FPS, paint and mo
   });
 
   await page.goto(`${productionUrl}${basePath}?preset=london&source=liberty`);
-  // The cold first paint compiles every shader and starts the bundled worker;
-  // SwiftShader on hosted runners needs far longer than a warm repaint.
+  // Allow time for the bundled worker to start and shaders to compile on first paint.
   await expectPaint('3d', 'liberty', [51, 102, 170], 60_000);
   await expect(page.locator('.cesium-performanceDisplay')).toBeVisible();
   // Cesium reports N/A when requestRenderMode has no frame to draw.
@@ -202,8 +201,7 @@ test('built demo loads minified modules and worker with native FPS, paint and mo
     await expect(page).toHaveURL(new RegExp(`mode=${mode}`));
     // A new color after each mode change must come from a new rendered frame.
     await page.getByTestId('source-select').selectOption(source);
-    // A mode switch morphs the camera, then reloads every tile for the new
-    // projection; SwiftShader on hosted runners needs more than 15 s for that.
+    // Switching projections requires a camera morph and a fresh set of tiles.
     await expectPaint(mode, source, color, 30_000);
     await expect(page.locator('.cesium-performanceDisplay')).toBeVisible();
   }

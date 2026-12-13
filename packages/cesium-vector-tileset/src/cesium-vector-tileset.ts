@@ -49,7 +49,7 @@ export class CesiumVectorTileset extends PrimitiveCollection {
   /**
    * Loads a style from a URL and resolves once it has initialized, ready to
    * add to `scene.primitives`. Rejects on request or initialization errors,
-   * and with an `AbortError` when `options.signal` aborts first.
+   * and with the abort reason if `options.signal` aborts before resolution.
    */
   static async fromUrl(url: string, options?: CesiumVectorTilesetFromUrlOptions): Promise<CesiumVectorTileset> {
     const style = await loadStyle(url, options?.transformRequest, options?.signal);
@@ -75,6 +75,7 @@ export class CesiumVectorTileset extends PrimitiveCollection {
     }
   }
 
+  /** Starts loading a style object. Await {@link CesiumVectorTileset.whenReady} before using feature state. */
   constructor(options: CesiumVectorTilesetOptions) {
     // Renderer-owned children retire after their last frame has finished.
     super({ show: options.show, destroyPrimitives: false });
@@ -112,7 +113,7 @@ export class CesiumVectorTileset extends PrimitiveCollection {
     return this._renderer.whenReady();
   }
 
-  /** Whether current source data and geometry uploads have finished. */
+  /** Whether sources, geometry uploads, paint updates and pending symbol work have settled for the current view. */
   get tilesLoaded(): boolean {
     return this._renderer.tilesLoaded;
   }
@@ -151,7 +152,7 @@ export class CesiumVectorTileset extends PrimitiveCollection {
   /**
    * Merges `state` into a feature's state, which `feature-state` expressions
    * read, and requests a frame. Tiles keep their data; only paint is updated.
-   * An unknown source or a missing `sourceLayer` or `id` is reported on
+   * An unknown source, missing ID or invalid source layer is reported on
    * {@link CesiumVectorTileset.errorEvent}.
    * @throws Error if the style has not loaded
    */
@@ -178,7 +179,7 @@ export class CesiumVectorTileset extends PrimitiveCollection {
     return this._renderer.getFeatureState(feature);
   }
 
-  /** Updates the resident tile GPU cache budget and requests a frame. */
+  /** Sets the tile GPU cache budget in bytes and requests a frame. Active tiles can exceed the budget. */
   setGpuMemoryBudgetBytes(bytes: number): void {
     this._renderer.setGpuMemoryBudgetBytes(bytes);
   }

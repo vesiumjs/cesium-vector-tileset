@@ -1,6 +1,7 @@
 import type { Material } from 'cesium';
 import { Ellipsoid, PolylineColorAppearance, PolylineMaterialAppearance } from 'cesium';
 import { FILL_TRANSLATION_SHADER } from '../geometry/fill-geometry-primitive';
+import { TERRAIN_FRAGMENT, TERRAIN_VERTEX } from '../scene/terrain-atlas';
 import { LINE_TILE_CLIP_FRAGMENT, SURFACE_TILE_CLIP_FRAGMENT } from './line-tile-clip';
 import { LINE_FAN_PARAMETER_SHADER } from './line-vertex-format';
 
@@ -18,82 +19,10 @@ import { LINE_FAN_PARAMETER_SHADER } from './line-vertex-format';
  *   from/to row crossfade (u_mix), dash lengths in line-width units and a
  *   screen-space SDF edge blur - the MapLibre line_sdf pipeline.
  *
- * The vertex shader uses Cesium's near-plane clipping helper from
- * PolylineColorAppearanceVS (Apache-2.0) with the corner machinery below;
- * Cesium's Primitive machinery supplies the geometry attributes and color
- * batch table.
+ * Near-plane clipping follows Cesium's PolylineColorAppearanceVS (Apache-2.0).
+ * Only the current endpoint needs a clipped position. Adjacent segments
+ * supply ground directions even when their far endpoints are clipped.
  */
-const LINE_COMMON_SHADER = `
-void clipLineSegmentToNearPlane(
-    vec3 p0,
-    vec3 p1,
-    out vec4 positionWC,
-    out bool clipped,
-    out bool culledByNearPlane,
-    out vec4 clippedPositionEC)
-{
-    culledByNearPlane = false;
-    clipped = false;
-
-    vec3 p0ToP1 = p1 - p0;
-    float magnitude = length(p0ToP1);
-    vec3 direction = normalize(p0ToP1);
-
-    // Distance that p0 is behind the near plane. Negative means p0 is
-    // in front of the near plane.
-    float endPoint0Distance =  czm_currentFrustum.x + p0.z;
-
-    // Camera looks down -Z.
-    // When moving a point along +Z: LESS VISIBLE
-    //   * Points in front of the camera move closer to the camera.
-    //   * Points behind the camrea move farther away from the camera.
-    // When moving a point along -Z: MORE VISIBLE
-    //   * Points in front of the camera move farther away from the camera.
-    //   * Points behind the camera move closer to the camera.
-
-    // Positive denominator: -Z, becoming more visible
-    // Negative denominator: +Z, becoming less visible
-    // Nearly zero: parallel to near plane
-    float denominator = -direction.z;
-
-    if (endPoint0Distance > 0.0 && abs(denominator) < czm_epsilon7)
-    {
-        // p0 is behind the near plane and the line to p1 is nearly parallel to
-        // the near plane, so cull the segment completely.
-        culledByNearPlane = true;
-    }
-    else if (endPoint0Distance > 0.0)
-    {
-        // p0 is behind the near plane, and the line to p1 is moving distinctly
-        // toward or away from it.
-
-        // t = (-plane distance - dot(plane normal, ray origin)) / dot(plane normal, ray direction)
-        float t = endPoint0Distance / denominator;
-        if (t < 0.0 || t > magnitude)
-        {
-            // Near plane intersection is not between the two points.
-            // We already confirmed p0 is behind the naer plane, so now
-            // we know the entire segment is behind it.
-            culledByNearPlane = true;
-        }
-        else
-        {
-            // Segment crosses the near plane, update p0 to lie exactly on it.
-            p0 = p0 + t * direction;
-
-            // Numerical noise might put us a bit on the wrong side of the near plane.
-            // Don't let that happen.
-            p0.z = min(p0.z, -czm_currentFrustum.x);
-
-            clipped = true;
-        }
-    }
-
-    clippedPositionEC = vec4(p0, 1.0);
-    positionWC = czm_eyeToWindowCoordinates(clippedPositionEC);
-}
-
-`;
 
 /**
  * Build the line strip vertex shader. The dash variant declares the dash
@@ -106,7 +35,7 @@ function lineStripShader(kind: 'solid' | 'dash' | 'pattern'): string {
   const dash = kind === 'dash';
   const textured = kind !== 'solid';
   return `
-${LINE_COMMON_SHADER}
+${TERRAIN_VERTEX}
 
 in vec3 position3DHigh;
 in vec3 position3DLow;
@@ -117,6 +46,7 @@ in vec3 position2DLow;
 in vec3 prevOffset2D;
 in vec3 nextOffset2D;
 in float a_lineFlags;
+uniform float u_cvtExtent;
 uniform float u_line_width;
 uniform vec3 u_line_shape;
 uniform vec4 u_line_color;
@@ -124,6 +54,9 @@ uniform float u_line_meters_per_pixel;
 uniform float u_line_mercator_projection;
 ${LINE_FAN_PARAMETER_SHADER}
 ${textured ? 'in float a_linesofar;' : ''}
+${kind === 'pattern'
+  ? 'uniform float u_line_pattern_scale;'
+  : ''}
 ${dash ? 'in vec3 a_dashFrom;\nin vec3 a_dashTo;' : ''}
 in vec4 color;
 in float batchId;
@@ -168,7 +101,10 @@ void main()
     v_color = color * u_line_color;
     v_color.a *= step(0.001, width);
     v_width = width;
-${textured ? '    v_linesofar = a_linesofar;' : ''}
+${dash ? '    v_linesofar = a_linesofar;' : ''}
+${kind === 'pattern'
+  ? '    v_linesofar = a_linesofar * u_line_pattern_scale / max(width, czm_epsilon7);'
+  : ''}
 ${dash ? '    v_dashFrom = a_dashFrom;\n    v_dashTo = a_dashTo;\n' : ''}
 
     vec4 position3DEC = vec4(0.0, 0.0, 0.0, 1.0);
@@ -181,10 +117,37 @@ ${dash ? '    v_dashFrom = a_dashFrom;\n    v_dashTo = a_dashTo;\n' : ''}
     if (czm_morphTime > 0.0)
     {
         vec4 p3D = czm_translateRelativeToEye(position3DHigh * 65536.0, position3DLow);
-        position3DEC = czm_modelViewRelativeToEye * p3D;
-        prev3DEC = czm_modelViewRelativeToEye * (p3D + vec4(prevOffset3D, 0.0));
-        next3DEC = czm_modelViewRelativeToEye * (p3D + vec4(nextOffset3D, 0.0));
         vec3 centerMC = position3DHigh * 65536.0 + position3DLow;
+        vec4 prev = p3D + vec4(prevOffset3D, 0.0);
+        vec4 next = p3D + vec4(nextOffset3D, 0.0);
+        if (u_cvtNodes > 0)
+            p3D.xyz += cvt_terrainOffset(centerMC);
+        position3DEC = czm_modelViewRelativeToEye * p3D;
+        if (u_cvtNodes > 0)
+        {
+            // Joins use the original Mercator tangents. Neighbour heights
+            // affect only near clipping and the 0.1 m coincident-point test.
+            // Bound the near-parallel tolerance by the longest possible
+            // lifted segment. Offset joins can move across the plane.
+            float previousLength = length(prevOffset3D);
+            float nextLength = length(nextOffset3D);
+            float tolerance = czm_epsilon7 * (max(previousLength, nextLength) + 2.0 * u_cvtExtent);
+            float positionError = 8.0 * czm_epsilon7 * length(p3D.xyz);
+            if (shape.y != 0.0 || position3DEC.z >= -czm_currentFrustum.x - tolerance
+                || min(previousLength, nextLength) <= 4.0 * czm_epsilon1 + positionError
+                || u_cvtExtent >= 0.5 * length(centerMC))
+            {
+                prev.xyz += cvt_terrainOffset(centerMC + prevOffset3D);
+                next.xyz += cvt_terrainOffset(centerMC + nextOffset3D);
+            }
+            else
+            {
+                prev.xyz = p3D.xyz + prevOffset3D;
+                next.xyz = p3D.xyz + nextOffset3D;
+            }
+        }
+        prev3DEC = czm_modelViewRelativeToEye * prev;
+        next3DEC = czm_modelViewRelativeToEye * next;
         // Differential of WGS84 ECEF with respect to Web Mercator x/y.
         // Keeping the two axes separate preserves pitch and bearing shear;
         // a camera-distance scalar cannot represent this transformation.
@@ -268,22 +231,36 @@ ${dash ? '    v_dashFrom = a_dashFrom;\n    v_dashTo = a_dashTo;\n' : ''}
         nextEC.xyz += offsetEC;
     }
 
-    vec4 clippedPrevWC, clippedPrevEC;
-    bool prevSegmentClipped, prevSegmentCulled;
-    clipLineSegmentToNearPlane(prevEC.xyz, positionEC.xyz, clippedPrevWC, prevSegmentClipped, prevSegmentCulled, clippedPrevEC);
-
-    vec4 clippedNextWC, clippedNextEC;
-    bool nextSegmentClipped, nextSegmentCulled;
-    clipLineSegmentToNearPlane(nextEC.xyz, positionEC.xyz, clippedNextWC, nextSegmentClipped, nextSegmentCulled, clippedNextEC);
-
-    bool segmentClipped, segmentCulled;
-    vec4 clippedPositionWC, clippedPositionEC;
-    clipLineSegmentToNearPlane(positionEC.xyz, usePrev ? prevEC.xyz : nextEC.xyz, clippedPositionWC, segmentClipped, segmentCulled, clippedPositionEC);
-
-    if (segmentCulled)
+    // Eye space looks down -Z. Keep the common visible case free of
+    // ray normalization and reuse the same fraction in both morph tracks.
+    float nearZ = -czm_currentFrustum.x;
+    vec4 clippedPositionEC = positionEC;
+    float clipFraction = 0.0;
+    bool prevSegmentCulled = false;
+    bool nextSegmentCulled = false;
+    if (positionEC.z > nearZ)
     {
-        gl_Position = vec4(0.0, 0.0, 0.0, 1.0);
-        return;
+        prevSegmentCulled = prevEC.z > nearZ;
+        nextSegmentCulled = nextEC.z > nearZ;
+        vec3 segment = (usePrev ? prevEC.xyz : nextEC.xyz) - positionEC.xyz;
+        if ((usePrev ? prevSegmentCulled : nextSegmentCulled)
+            || -segment.z < czm_epsilon7 * length(segment))
+        {
+            gl_Position = vec4(0.0, 0.0, 0.0, 1.0);
+            return;
+        }
+        clipFraction = (nearZ - positionEC.z) / segment.z;
+        clippedPositionEC.xy += clipFraction * segment.xy;
+        clippedPositionEC.z = nearZ;
+    }
+    else
+    {
+        // Match Native's near-parallel tolerance for an adjacent endpoint
+        // behind the plane. A crossing with a usable slope keeps its join.
+        prevSegmentCulled = prevEC.z > nearZ
+            && prevEC.z - positionEC.z < czm_epsilon7 * length(prevEC.xyz - positionEC.xyz);
+        nextSegmentCulled = nextEC.z > nearZ
+            && nextEC.z - positionEC.z < czm_epsilon7 * length(nextEC.xyz - positionEC.xyz);
     }
 
     vec2 directionToPrevGround = normalize(previousGround);
@@ -421,8 +398,6 @@ ${dash ? '    v_dashFrom = a_dashFrom;\n    v_dashTo = a_dashTo;\n' : ''}
     // Native's inverseProjection is zero in 2D/orthographic views. Its
     // window helper also restores those views from the current frustum.
     vec3 pixelEC = expandedPositionEC.xyz;
-    vec3 segmentEC = (usePrev ? prevEC : nextEC).xyz - positionEC.xyz;
-    float clipFraction = segmentClipped ? dot(clippedPositionEC.xyz - positionEC.xyz, segmentEC) / dot(segmentEC, segmentEC) : 0.0;
     vec3 clipped3DEC = position3DEC.xyz + clipFraction * ((usePrev ? prev3DEC : next3DEC).xyz - position3DEC.xyz);
     vec3 clipped2DEC = position2DEC.xyz + clipFraction * ((usePrev ? prev2DEC : next2DEC).xyz - position2DEC.xyz);
     v_lineClip3DEye = czm_morphTime == 1.0 ? pixelEC : clipped3DEC + expansionEC;
@@ -438,12 +413,14 @@ const LINE_STRIP_VS = lineStripShader('dash');
 const LINE_AA_VS = lineStripShader('solid');
 
 const LINE_COVERAGE_SHADER = `
+${TERRAIN_FRAGMENT}
 ${LINE_TILE_CLIP_FRAGMENT}
 float lineCoverage()
 {
 #ifdef LINE_TILE_CLIP
     clipLineTile();
 #endif
+    cvt_surfaceDepth();
     float tangent = max(v_lineDistance.y, 0.0);
     if (v_capExtent.x > 0.0)
     {
@@ -529,6 +506,7 @@ export class FillOutlineAppearance extends PolylineColorAppearance {
     super({
       translucent: true,
       vertexShaderSource: `
+${TERRAIN_VERTEX}
 in vec3 position3DHigh;
 in vec3 position3DLow;
 in vec4 color;
@@ -540,6 +518,7 @@ ${FILL_TRANSLATION_SHADER}
 void main()
 {
     vec4 position = czm_computePosition();
+    position.xyz += cvt_terrainOffset(position3DHigh + position3DLow);
     if (any(notEqual(u_fillTranslate, vec2(0.0)))) {
         vec3 normal = vec3(1.0, 0.0, 0.0);
         if (czm_morphTime > 0.0 || !u_fillMercator)
@@ -556,10 +535,12 @@ void main()
       fragmentShaderSource: `
 in vec4 v_color;
 in vec2 v_position;
+${TERRAIN_FRAGMENT}
 ${SURFACE_TILE_CLIP_FRAGMENT}
 void main()
 {
     clipSurfaceTile();
+    cvt_surfaceDepth();
     float coverage = 1.0 - smoothstep(0.0, 1.0, length(v_position - gl_FragCoord.xy));
     out_FragColor = vec4(v_color.rgb, v_color.a * coverage);
 }
@@ -594,7 +575,10 @@ export class DashLineAppearance extends PolylineMaterialAppearance {
 
 /** Image lines use the same ground strip and edge coverage as solid lines. */
 export class PatternLineAppearance extends PolylineMaterialAppearance {
-  constructor(material: Material) {
+  readonly uniforms = { u_line_pattern_scale: 0 };
+  private readonly _aspect: number;
+
+  constructor(material: Material, aspect: number, zoom: number) {
     super({
       material,
       translucent: true,
@@ -626,6 +610,14 @@ void main()
         cull: { enabled: false },
       },
     });
+    this._aspect = aspect;
+    this.updateScale(zoom);
+  }
+
+  // a_linesofar is a Mercator world fraction. Fit the sprite height to
+  // the painted strip and keep its aspect across different source LODs.
+  updateScale(zoom: number): void {
+    this.uniforms.u_line_pattern_scale = 512 * 2 ** Math.max(0, Math.floor(zoom)) * this._aspect;
   }
 }
 

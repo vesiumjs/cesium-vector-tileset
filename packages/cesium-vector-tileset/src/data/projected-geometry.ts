@@ -1,8 +1,8 @@
 /**
  * Which fill surface a tile's buckets are projected for: `'globe'` for 3D and
- * morphing, `'planar'` for 2D and Columbus View.
+ * morphing, `'drape'` for clipped ground rings, `'planar'` for 2D and Columbus View.
  */
-export type ProjectedSurface = 'globe' | 'planar';
+export type ProjectedSurface = 'globe' | 'planar' | 'drape';
 
 /** Local projected geometry, independent of Cesium objects. */
 export interface FillPrimitiveGeometry {
@@ -64,12 +64,14 @@ export interface ProjectedGeometryList<T> extends Iterable<T> {
 
 export interface ProjectedBucketGeometry {
   fill?: ProjectedGeometryList<FillPrimitiveGeometry>;
+  drape?: ProjectedGeometryList<FillPrimitiveGeometry>;
   /** Full planar buffer; fixed tile pixels are clipped after paint translation. */
   fillPlanar?: ProjectedGeometryList<FillPrimitiveGeometry>;
   /** Polygon-indexed subdivided rings shared by globe/morph family layers. */
   fillOutlines?: ProjectedGeometryList<readonly FillOutlinePath[]>;
   /** Original unsampled rings shared by planar family layers. */
   fillPlanarOutlines?: ProjectedGeometryList<readonly FillOutlinePath[]>;
+  lineGranularity?: number;
   lines?: ProjectedGeometryList<LinePrimitiveGeometry>;
   circles?: ProjectedGeometryList<CirclePrimitiveGeometry>;
 }

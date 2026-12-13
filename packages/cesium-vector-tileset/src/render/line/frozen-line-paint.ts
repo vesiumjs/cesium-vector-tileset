@@ -41,7 +41,7 @@ interface FeaturePaintSnapshot {
 const featureSnapshots = new WeakMap<LineBucket, Map<string, FeaturePaintSnapshot>>();
 
 /** Copy committed feature slots and their interpolation rules before binders mutate. */
-export function freezeLineFeaturePaint(bucket: LineBucket, layerId: string, indices: Iterable<number>): ReadonlyMap<number, FrozenLineCameraPaint> {
+export function freezeLineFeaturePaint(bucket: LineBucket, layerId: string, indices: Iterable<number>, result = new Map<number, FrozenLineCameraPaint>()): ReadonlyMap<number, FrozenLineCameraPaint> {
   const layer = layerFor(bucket, layerId);
   const configuration = bucket.programConfigurations.get(layerId);
   let layers = featureSnapshots.get(bucket);
@@ -99,7 +99,7 @@ export function freezeLineFeaturePaint(bucket: LineBucket, layerId: string, indi
     };
     layers.set(layerId, snapshot);
   }
-  const result = new Map<number, FrozenLineCameraPaint>();
+
   for (const index of indices) {
     let evaluate = snapshot.features.get(index);
     if (!evaluate) {

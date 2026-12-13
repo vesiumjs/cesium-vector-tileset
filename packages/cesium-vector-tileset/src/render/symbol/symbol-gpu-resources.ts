@@ -29,7 +29,7 @@ uniform float u_symbol_opacity_t;
 uniform float u_symbol_halo_width_t;
 uniform float u_symbol_halo_blur_t;
 uniform float u_symbol_terrain_occlusion;
-uniform sampler2D u_symbol_depth_texture;
+uniform highp sampler2D u_symbol_depth_texture;
 // x: globe depth is readable, y: it holds logarithmic depth, zw: 1 / its size.
 uniform vec4 u_symbol_depth;
 in vec3 position3DHigh;
@@ -266,9 +266,18 @@ void main()
     // Collision writes per-vertex visibility into a_opacity; the tile fade
     // scales it per instance, so a leaving tile's symbols ramp out together
     // while hidden ones stay culled (MapLibre's symbol hold semantics).
+    // Test the live glyph center, including its displacement from the
+    // worker position when the label flips or the zoom changes.
+    vec4 visibilityClip = clip;
+    if (u_symbol_terrain_occlusion > 0.5 && any(notEqual(a_dynamic.xy, vec2(0.0)))) {
+        if (mapPitch)
+            visibilityClip += czm_projection * vec4(symbolGroundDeltaEC(a_dynamic.xy, normal), 0.0);
+        else
+            visibilityClip.xy += vec2(a_dynamic.x, -a_dynamic.y) * (2.0 / czm_viewport.zw) * clip.w;
+    }
     float effectiveOpacity = a_opacity * czm_batchTable_fade(batchId)
         * u_symbol_opacity * mix(a_size.y, a_size.z, u_symbol_opacity_t)
-        * symbolTerrainVisibility(clip, -positionEC.z);
+        * symbolTerrainVisibility(visibilityClip, u_symbol_orthographic > 0.5 ? -positionEC.z : visibilityClip.w);
     // Failed live line projection uses a reserved angle independently of the
     // last complete collision layout, so a glyph cannot detach from its road.
     if (effectiveOpacity < 0.1 || a_dynamic.z == ${INVALID_LINE_ANGLE.toFixed(1)})

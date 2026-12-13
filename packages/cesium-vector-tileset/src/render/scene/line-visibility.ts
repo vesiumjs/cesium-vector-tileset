@@ -1,17 +1,23 @@
+import type { BoundingSphere } from 'cesium';
 import type { LinePaintUniforms, UniformLineExtent } from './draw-batch';
+import type { ReplayDrawCommand } from './draw-command-replay';
 import type { RenderFrameState } from './render-frame';
-import { BoundingSphere, Cartesian2, Cartesian3, Cartesian4, CullingVolume, Ellipsoid, Intersect, OrthographicFrustum, PerspectiveFrustum, SceneMode } from 'cesium';
+import type { TerrainAtlas } from './terrain-atlas';
+import { Cartesian2, Cartesian3, Cartesian4, CullingVolume, Ellipsoid, OrthographicFrustum, PerspectiveFrustum, SceneMode } from 'cesium';
+import { LINE_RANGE_SIZE, lineRanges } from '../geometry/line-ranges';
+import { terrainDisplacement } from '../geometry/tile-bounding-sphere';
+import { DrawCommandReplay } from './draw-command-replay';
 
 export interface LineVisibilityScene {
   useWebVR?: boolean;
   _view?: { passState?: { viewport?: { x: number; y: number; width: number; height: number } } };
 }
 
-/** A side-plane test only: Native retains near clipping, depth and occlusion. */
+/** Native retains near-plane clipping for every interval that crosses the eye. */
 export class LineVisibility {
   private readonly _volume = new CullingVolume(Array.from({ length: 4 }, () => new Cartesian4()));
 
-  private readonly _sphere = new BoundingSphere();
+  private readonly _displacement = new Cartesian4();
 
   private readonly _position = new Cartesian3();
 
@@ -19,6 +25,7 @@ export class LineVisibility {
 
   private readonly _pixelSize = new Cartesian2();
 
+  private readonly _runs = new WeakMap<object, DrawCommandReplay[]>();
   private _enabled = false;
 
   private _perspective = false;
@@ -89,33 +96,76 @@ export class LineVisibility {
     this._enabled = true;
   }
 
+  // Keep Native's source and pick commands intact. Only split the final
+  // ordered color draw when a gap saves enough work for another submission.
+  appendVisible<T extends ReplayDrawCommand>(source: T, paint: LinePaintUniforms | undefined, extent: UniformLineExtent | undefined, terrain: TerrainAtlas, output: T[]): boolean {
+    if (!this._enabled || !extent || !paint || !source.vertexArray || source.offset || source.castShadows)
+      return false;
+    const ranges = lineRanges.get(source.vertexArray as object);
+    if (!ranges || (source.count !== undefined && source.count !== ranges.count))
+      return false;
+    const { spheres, count } = ranges;
+    let first = -1;
+    let end = 0;
+    let run = 0;
+    // One conservative expansion covers every run of this command.
+    // Per-run work is a depth test and at most four plane dot products.
+    const bounds = source.boundingVolume;
+    if (!bounds)
+      return false;
+    const padding = this._padding(bounds, paint, extent);
+    if (!Number.isFinite(padding))
+      return false;
+    const { x: dx, y: dy, z: dz, w: margin } = terrainDisplacement(bounds, terrain.minimum, terrain.maximum, this._displacement);
+    for (let k = 0, index = 0; k < spheres.length; k += 4, index += LINE_RANGE_SIZE) {
+      if (this._outside(spheres[k] + dx, spheres[k + 1] + dy, spheres[k + 2] + dz, spheres[k + 3] + margin, padding))
+        continue;
+      if (first < 0) {
+        first = index;
+      }
+      else if (index - end >= 8 * LINE_RANGE_SIZE) {
+        output.push(this._range(source, run++, first, end));
+        first = index;
+      }
+      end = Math.min(index + LINE_RANGE_SIZE, count);
+    }
+    if (first === 0 && end === count)
+      return false;
+    if (first >= 0)
+      output.push(this._range(source, run, first, end));
+    return true;
+  }
+
+  private _range<T extends ReplayDrawCommand>(source: T, run: number, first: number, end: number): T {
+    let runs = this._runs.get(source);
+    if (!runs) {
+      runs = [];
+      this._runs.set(source, runs);
+    }
+    const replay = runs[run] ??= new DrawCommandReplay(source);
+    const command = replay.update(source);
+    command.offset = first;
+    command.count = end - first;
+    return command as T;
+  }
+
   outside(bounds: BoundingSphere | undefined, paint: LinePaintUniforms | undefined, extent: UniformLineExtent | undefined): boolean {
     if (!this._enabled || !bounds || !paint || !extent)
       return false;
     const { center, radius } = bounds;
+    return this._outside(center.x, center.y, center.z, radius, this._padding(bounds, paint, extent));
+  }
+
+  private _padding(bounds: BoundingSphere, paint: LinePaintUniforms, extent: UniformLineExtent): number {
+    const { center, radius } = bounds;
     const { widthFactor, miterLimit } = extent;
     const metersPerPixel = paint.metersPerPixel;
-    if (![
-      center.x,
-      center.y,
-      center.z,
-      radius,
-      paint.width,
-      paint.shape.x,
-      paint.shape.y,
-      paint.shape.z,
-      metersPerPixel,
-      widthFactor,
-      miterLimit,
-    ].every(Number.isFinite)
-    || radius < 0 || paint.width < 0 || !metersPerPixel || metersPerPixel < 0 || widthFactor < 0 || miterLimit < 0) {
-      return false;
+    if (!Number.isFinite(radius) || !Number.isFinite(paint.width)
+      || !Number.isFinite(paint.shape.z) || !Number.isFinite(widthFactor)
+      || !Number.isFinite(miterLimit)
+      || radius < 0 || paint.width < 0 || !metersPerPixel || metersPerPixel < 0 || widthFactor < 0 || miterLimit < 0) {
+      return Infinity;
     }
-    const depth = (center.x - this._position.x) * this._direction.x
-      + (center.y - this._position.y) * this._direction.y
-      + (center.z - this._position.z) * this._direction.z;
-    if (depth - radius <= this._near)
-      return false;
     const distance = Cartesian3.distance(this._position, center) + radius;
     const cornerFactor = Math.max(Math.SQRT2, miterLimit);
     // The shader now expands the painted stroke in the ground plane. Its
@@ -131,11 +181,25 @@ export class LineVisibility {
     // farthest point supplies its conservative perspective pixel footprint.
     const pixelPadding = 1.5 * cornerFactor * Math.max(this._pixelSize.x, this._pixelSize.y)
       * (this._perspective ? distance : 1);
-    const expansion = groundExpansion + pixelPadding;
-    if (!Number.isFinite(expansion))
+    return groundExpansion + pixelPadding;
+  }
+
+  private _outside(x: number, y: number, z: number, radius: number, expansion: number): boolean {
+    const depth = (x - this._position.x) * this._direction.x
+      + (y - this._position.y) * this._direction.y
+      + (z - this._position.z) * this._direction.z;
+    if (depth - radius <= this._near)
+      return depth + radius + expansion < 0;
+    // The normalized side planes are already copied in prepare. Only
+    // OUTSIDE matters, so avoid converting every Cartesian4 back to Plane.
+    const expandedRadius = radius + expansion;
+    if (!Number.isFinite(expandedRadius))
       return false;
-    BoundingSphere.clone(bounds, this._sphere);
-    this._sphere.radius += expansion;
-    return Number.isFinite(this._sphere.radius) && this._volume.computeVisibility(this._sphere) === Intersect.OUTSIDE;
+    for (let i = 0; i < 4; i++) {
+      const p = this._volume.planes[i];
+      if (p.x * x + p.y * y + p.z * z + p.w < -expandedRadius)
+        return true;
+    }
+    return false;
   }
 }

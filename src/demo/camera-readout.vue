@@ -3,6 +3,7 @@ import type { Scene } from 'cesium';
 import { Math as CesiumMath, SceneMode } from 'cesium';
 import { computed, shallowRef, watch } from 'vue';
 import { sampleRenderedFrames } from './frame-sampler';
+import { t } from './language';
 
 const props = defineProps<{ scene: Scene }>();
 const pose = shallowRef<ReturnType<typeof readPose>>();
@@ -41,22 +42,39 @@ const rows = computed(() => {
   if (!value)
     return [];
   return [
-    ['经度', `${degrees(value.longitude, 5)}°`],
-    ['纬度', `${degrees(value.latitude, 5)}°`],
     [
-      value.is2D ? '视野宽度' : '高度',
+      t('经度', 'Longitude'),
+      `${degrees(value.longitude, 5)}°`,
+    ],
+    [
+      t('纬度', 'Latitude'),
+      `${degrees(value.latitude, 5)}°`,
+    ],
+    [
+      value.is2D
+        ? t('视野宽度', 'View width')
+        : t('高度', 'Height'),
       `${Math.round(value.height)} m`,
     ],
-    ['方位角', `${degrees(value.heading, 1)}°`],
-    ['俯仰角', `${degrees(value.pitch, 1)}°`],
-    ['横滚角', `${degrees(value.roll, 1)}°`],
+    [
+      t('方位角', 'Heading'),
+      `${degrees(value.heading, 1)}°`,
+    ],
+    [
+      t('俯仰角', 'Pitch'),
+      `${degrees(value.pitch, 1)}°`,
+    ],
+    [
+      t('横滚角', 'Roll'),
+      `${degrees(value.roll, 1)}°`,
+    ],
   ];
 });
 </script>
 
 <template>
-  <section class="readout" aria-label="相机">
-    <h2>相机</h2>
+  <section class="readout" :aria-label="t('相机', 'Camera')">
+    <h2>{{ t('相机', 'Camera') }}</h2>
     <dl class="grid">
       <div v-for="[label, value] in rows" :key="label">
         <dt>{{ label }}</dt>

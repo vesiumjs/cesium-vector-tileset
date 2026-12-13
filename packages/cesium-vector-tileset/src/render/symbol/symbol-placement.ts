@@ -4,9 +4,10 @@ import type { SymbolCameraFilter } from './symbol-camera-filter';
 import type { SymbolPrimitiveGeometry, SymbolTileGeometry } from './symbol-geometry';
 import type { SymbolTranslation, TranslatedSymbolPosition } from './symbol-translation';
 import Point from '@mapbox/point-geometry';
-import { Cartesian2, Cartesian3, Ellipsoid } from 'cesium';
+import { Cartesian2, Cartesian3, Cartographic, Ellipsoid } from 'cesium';
 import { clipLine } from '../../symbol/clip-line';
 import { evaluateSizeForFeature, evaluateSizeForZoom } from '../../symbol/symbol-size';
+import { WGS84_A } from '../geometry/tile-to-ecef';
 import { projectGlyphsAlongLine } from './symbol-geometry';
 import { symbolGroundPosition, symbolMapPerspectiveRatio, symbolMercatorDelta, symbolMercatorPosition, symbolMetersPerPixel, symbolPerspectiveRatio, symbolViewportGroundAxes } from './symbol-perspective';
 import { NO_SYMBOL_TRANSLATION, symbolTranslationMetres, translatedSymbolPosition } from './symbol-translation';
@@ -97,6 +98,8 @@ export function copyPlacementView(view: PlacementView): PlacementView {
 
 const elevatedViews = new WeakMap<PlacementView, WeakMap<SymbolPrimitiveGeometry, Map<number, { height: number; view: PlacementView }>>>();
 const scratchNormal = new Cartesian3();
+const scratchLinePosition = new Cartesian3();
+const scratchLineLocation = new Cartographic();
 
 /**
  * The view in which one symbol's ground positions project raised by its
@@ -104,12 +107,11 @@ const scratchNormal = new Cartesian3();
  * moves along its anchor's ellipsoid normal: across a label the normals
  * differ by its extent over the Earth's radius, so the lateral error is
  * height × extent / radius, centimetres for a kilometre-wide label 4 km up.
- * Line labels use the anchor height along their whole path, where MapLibre
- * samples terrain under every path point.
+ * Ground-following line paths project separately in the original view.
  */
 function elevatedPlacementView(view: PlacementView, geometry: SymbolPrimitiveGeometry, instanceIndex: number): PlacementView {
   const vertex = geometry.instances[instanceIndex].vertexStart;
-  const height = geometry.heights[vertex];
+  const height = geometry.instances[instanceIndex].line?.anchorHeight ?? geometry.heights[vertex];
   if (height === 0)
     return view;
   let byGeometry = elevatedViews.get(view);
@@ -856,7 +858,7 @@ interface ProjectedLine {
   perspective: number;
   /** Original per-glyph positions, projected only when a consumer needs them. */
   baked: (glyph: number) => ReturnType<typeof projectToScreen>;
-  points: Array<{ x: number; y: number }>;
+  points: Array<{ x: number; y: number; height?: number }>;
   angles: number[];
   flipped: boolean;
   /** Horizontal worker shaping asks for its vertical counterpart. */
@@ -975,8 +977,8 @@ export class SymbolProjectionContext {
 /** A frozen-view projection shared by collision and live line attributes. */
 function projectLineInstance(geometry: SymbolPrimitiveGeometry, instanceIndex: number, frameView: PlacementView, metres: Cartesian2): ProjectedLine | undefined {
   const view = elevatedPlacementView(frameView, geometry, instanceIndex);
-  const line = geometry.instances[instanceIndex].line!;
-  if (line.pathECEF.length < 6)
+  const { line, heightOffset } = geometry.instances[instanceIndex];
+  if (!line || line.pathECEF.length < 6)
     return undefined;
   const translated = !!(metres.x || metres.y);
   const translatedWorld: TranslatedSymbolPosition | undefined = translated
@@ -1011,9 +1013,9 @@ function projectLineInstance(geometry: SymbolPrimitiveGeometry, instanceIndex: n
     ? metresPerPixel / ratio
     : view.pixelRatio * ratio);
   const length = line.pathECEF.length / 3;
-  const projections = new Map<number, { x: number; y: number }>();
+  let projections: Map<number, { x: number; y: number }> | undefined;
   const screenVertex = (index: number, previous: { x: number; y: number }, direction: 1 | -1, travelled: number, required: number): { x: number; y: number } | undefined => {
-    const cached = projections.get(index);
+    const cached = projections?.get(index);
     if (cached)
       return cached;
     if (index < 0 || index >= length)
@@ -1022,12 +1024,27 @@ function projectLineInstance(geometry: SymbolPrimitiveGeometry, instanceIndex: n
     const world = translated
       ? translatedSymbolPosition(line.pathECEF[base], line.pathECEF[base + 1], line.pathECEF[base + 2], metres)
       : undefined;
-    const point = translated
-      ? world && projectToScreen(view.viewProjection, view.width, view.height, world.x, world.y, world.z, view.projectPosition, view.viewport, world.labelPlane)
-      : projectToScreen(view.viewProjection, view.width, view.height, line.pathECEF[base], line.pathECEF[base + 1], line.pathECEF[base + 2], view.projectPosition, view.viewport);
+    if (translated && !world)
+      return undefined;
+    let x = world?.x ?? line.pathECEF[base];
+    let y = world?.y ?? line.pathECEF[base + 1];
+    let z = world?.z ?? line.pathECEF[base + 2];
+    const projection = line.sampleGround ? frameView : view;
+    if (line.sampleGround) {
+      const ecef = Cartesian3.fromElements(x, y, z, scratchLinePosition);
+      const location = Ellipsoid.WGS84.cartesianToCartographic(ecef, scratchLineLocation);
+      if (!location)
+        return undefined;
+      location.height = line.sampleGround(location.longitude, location.latitude) + heightOffset;
+      Ellipsoid.WGS84.cartographicToCartesian(location, ecef);
+      x = ecef.x;
+      y = ecef.y;
+      z = ecef.z;
+    }
+    const point = projectToScreen(projection.viewProjection, projection.width, projection.height, x, y, z, projection.projectPosition, projection.viewport, world?.labelPlane);
     if (point) {
       const projected = { x: point.sx, y: point.sy };
-      projections.set(index, projected);
+      (projections ??= new Map()).set(index, projected);
       return projected;
     }
     // MapLibre creates a synthetic label-plane vertex in the direction of
@@ -1075,7 +1092,7 @@ function projectLineInstance(geometry: SymbolPrimitiveGeometry, instanceIndex: n
     labelAnchor.x,
     labelAnchor.y,
     line.segment,
-    Array.from(line.glyphOffsets, offset => offset * scale),
+    line.glyphOffsets,
     line.lineOffsetX * scale,
     {
       flip,
@@ -1083,20 +1100,27 @@ function projectLineInstance(geometry: SymbolPrimitiveGeometry, instanceIndex: n
       rotateToLine: line.rotateToLine,
       project: geometry.mapPitch ? undefined : screenVertex,
     },
+    scale,
   );
-  const groundProjections = new WeakMap<{ x: number; y: number }, { x: number; y: number }>();
+  let groundProjections: WeakMap<{ x: number; y: number }, { x: number; y: number; height?: number }> | undefined;
   const groundScreen = (point: { x: number; y: number }) => {
-    const cached = groundProjections.get(point);
+    const cached = groundProjections?.get(point);
     if (cached)
       return cached;
-    const world = symbolGroundPosition(point.x, point.y);
-    if (view.isPointVisible && !view.isPointVisible(world.x, world.y, world.z))
+    const projection = line.sampleGround ? frameView : view;
+    const longitude = point.x / WGS84_A;
+    const latitude = Math.atan(Math.sinh(-point.y / WGS84_A));
+    const height = line.sampleGround
+      ? Math.fround(line.sampleGround(symbolMercatorDelta(point.x, 0) / WGS84_A, latitude) + heightOffset)
+      : undefined;
+    const world = Cartesian3.fromRadians(longitude, latitude, height ?? 0, Ellipsoid.WGS84, scratchLinePosition);
+    if (projection.isPointVisible && !projection.isPointVisible(world.x, world.y, world.z))
       return undefined;
-    const projected = projectToScreen(view.viewProjection, view.width, view.height, world.x, world.y, world.z, view.projectPosition, view.viewport, translated ? point : undefined);
+    const projected = projectToScreen(projection.viewProjection, projection.width, projection.height, world.x, world.y, world.z, projection.projectPosition, projection.viewport, translated ? point : undefined);
     if (!projected)
       return undefined;
-    const screen = { x: projected.sx, y: projected.sy };
-    groundProjections.set(point, screen);
+    const screen = { x: projected.sx, y: projected.sy, height };
+    (groundProjections ??= new WeakMap()).set(point, screen);
     return screen;
   };
   const toScreen = (point: { x: number; y: number }) => geometry.mapPitch
@@ -1139,19 +1163,19 @@ function projectLineInstance(geometry: SymbolPrimitiveGeometry, instanceIndex: n
         return undefined;
     }
   }
-  let bakedProjections: Map<number, ReturnType<typeof projectToScreen>> | undefined;
+  let bakedProjections: Array<ReturnType<typeof projectToScreen>> | undefined;
   const baked = (glyph: number) => {
-    bakedProjections ??= new Map();
-    if (!bakedProjections.has(glyph)) {
+    bakedProjections ??= [];
+    if (!(glyph in bakedProjections)) {
       const source = (vertex + glyph * 4) * 3;
       const world = translated
         ? translatedSymbolPosition(geometry.positions[source], geometry.positions[source + 1], geometry.positions[source + 2], metres)
         : undefined;
-      bakedProjections.set(glyph, translated
+      bakedProjections[glyph] = translated
         ? world && projectToScreen(view.viewProjection, view.width, view.height, world.x, world.y, world.z, view.projectPosition, view.viewport, world.labelPlane)
-        : projectToScreen(view.viewProjection, view.width, view.height, geometry.positions[source], geometry.positions[source + 1], geometry.positions[source + 2], view.projectPosition, view.viewport));
+        : projectToScreen(view.viewProjection, view.width, view.height, geometry.positions[source], geometry.positions[source + 1], geometry.positions[source + 2], view.projectPosition, view.viewport);
     }
-    return bakedProjections.get(glyph);
+    return bakedProjections[glyph];
   };
   if (!geometry.mapPitch) {
     return {
@@ -1166,7 +1190,7 @@ function projectLineInstance(geometry: SymbolPrimitiveGeometry, instanceIndex: n
   }
   const points = placement.points.map(groundScreen);
   const path = collisionPath.map(groundScreen);
-  if (points.some(point => !point) || path.some(point => !point))
+  if (!points.every(point => point !== undefined) || !path.every(point => point !== undefined))
     return undefined;
   return {
     ...placement,
@@ -1175,15 +1199,20 @@ function projectLineInstance(geometry: SymbolPrimitiveGeometry, instanceIndex: n
     perspective: ratio,
     baked,
     useVertical,
-    points: points.filter((point): point is { x: number; y: number } => point !== undefined),
-    path: path.filter((point): point is { x: number; y: number } => point !== undefined),
+    points,
+    path,
     labelPoints: placement.points,
   };
 }
 
+// Each glyph owns four vertices. Only its immutable worker position is
+// cacheable. Its live ground point, translation and projected angle change.
+const bakedGlyphs = new WeakMap<Float64Array, Array<{ x: number; y: number } | undefined>>();
+
 /** Project selected line glyphs along the current screen path. */
 export function updateLineSymbolGeometry(geometry: SymbolPrimitiveGeometry, view: PlacementView, instanceIndices: Iterable<number>, projections: SymbolProjectionContext, translation = NO_SYMBOL_TRANSLATION): boolean {
   const { positions, dynamics } = geometry;
+  let labels = bakedGlyphs.get(positions);
   const metres = projections.translation(view, translation);
   let changed = false;
   for (const i of instanceIndices) {
@@ -1206,10 +1235,20 @@ export function updateLineSymbolGeometry(geometry: SymbolPrimitiveGeometry, view
         break;
       }
       const point = placement.points[glyph];
+      const first = vertex + glyph * 4;
+      if (point.height !== undefined && geometry.heights[first] !== point.height) {
+        geometry.heights.fill(point.height, first, first + 4);
+        geometry.heightDirty = true;
+        geometry.heightReach = Math.max(geometry.heightReach, Math.abs(point.height));
+      }
       // Compare at the precision actually stored/uploaded: comparing a double
       // with its Float32 rounding marked every unchanged line dirty forever.
       const labelPoint = placement.labelPoints?.[glyph];
-      const labelBaked = labelPoint && symbolMercatorPosition(positions[source], positions[source + 1], positions[source + 2]);
+      if (labelPoint && !labels) {
+        labels = [];
+        bakedGlyphs.set(positions, labels);
+      }
+      const labelBaked = labelPoint && (labels![first / 4] ??= symbolMercatorPosition(positions[source], positions[source + 1], positions[source + 2]));
       if (labelPoint && !labelBaked) {
         changed = hideLineInstance(geometry, i) || changed;
         break;

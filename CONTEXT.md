@@ -10,7 +10,7 @@
 _避免_：把 Bucket 称为可见瓦片或 Cesium Primitive。
 
 **可视覆盖（Covering）**：把地球实际渲染的范围映射到一个数据源后得到的理想瓦片集合，其中的瓦片可能尚未加载。代码：`TileCovering`（`tile/tile-pyramid.ts`），由 `SceneTileCovering`（`render/scene/scene-tile-covering.ts`）观察相机与地球得到。
-地球已渲染的矩形只决定区域，不决定级别；级别由数据源的 LOD（`SourceTileLod`）与 zoom 范围决定，地形四叉树的级别不参与。
+地球已渲染的矩形限定搜索区域。三维视锥裁剪分别检查椭球面和对应地形块的高程范围。瓦片级别由数据源的 LOD（`SourceTileLod`）与 zoom 范围决定。
 _避免_：把 Covering 称为已绘制的瓦片集合；把 Cesium 的屏幕空间误差当作选级依据。
 
 **瓦片格网（Tile grid / world）**：瓦片 z/x/y 与地理位置之间的对应关系，由样式的 `projection` 选择，同一地图内所有数据源共用。内置 Web Mercator 与 EPSG:4326，其他投影通过 `CesiumVectorTileset.addProjection` 注册。格网只决定瓦片的选取与放置；地图缩放级别和像素度量始终按 Web Mercator 计算。瓦片 ID 带有所属格网，Worker 按请求中的格网描述重建它。代码：`WorldCoordinateHelper`、`CRS`、`TileMatrixSet`（`geo/world-coordinate-helper.ts`），名称解析在 `geo/projection-registry.ts`。
@@ -54,7 +54,7 @@ _避免_：与渲染轨道混称。
 
 **样式绘制顺序（Style paint order）**：样式图层最终的叠放关系，与资源完成构建的先后无关。代码：`RenderLayerIndex`（`render/scene/render-layer-index.ts`）提供的 `layerOrder`。
 
-**贴地（Drape）**：把面要素贴在地形或 3D Tiles 表面，而不是放在椭球面上。由选项 `heightReference` 开启，经场景的 `VectorDrapingProvider` 与 `render/scene/draped-surface-pass.ts` 绘制。
+**贴地（Drape）**：三维模式下，普通面通过 `render/scene/draped-surface-pass.ts` 贴合地形或 3D Tiles。线、轮廓、圆点、图案、栅格和挤出通过 `render/scene/terrain-atlas.ts` 在顶点处采样地形。以上行为由 `heightReference` 控制。符号锚点独立采样地形。
 
 ## 缩放与样式
 

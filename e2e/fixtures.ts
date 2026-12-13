@@ -48,12 +48,8 @@ export function assertHardwareGpu(gpu: Record<string, string>) {
 export interface WorkerFixtures { renderUrl: string; cesiumBuild: 'source' | 'production' }
 
 export const test = base.extend<object, WorkerFixtures>({
-  // Chromium aborts in-flight requests with net::ERR_NETWORK_CHANGED whenever
-  // a host network interface changes (seen on WSL and VPN hosts), loopback
-  // included. A dev-server page imports a few hundred source modules, and one
-  // aborted import fails the page for good. Node fetches the responses of the
-  // local test servers instead, off Chromium's network stack. Page routes run
-  // first; they reach this one through `route.fallback()`.
+  // Fetch local modules through Node so a network change cannot interrupt
+  // Chromium's module imports. Page routes can still override these requests.
   context: async ({ context }, use) => {
     await context.route(/^http:\/\/127\.0\.0\.1:\d+\//, route => route.fetch().then(
       response => route.fulfill({ response }),

@@ -79,7 +79,7 @@ export interface TilesetStats {
   featureIndexes: number;
   /** Estimated tile GPU memory against the budget, in bytes, with the number of tracked entries and evictions so far. */
   gpuMemory: { totalBytes: number; maxBytes: number; entries: number; evictions: number };
-  /** Offscreen render targets for translucent extrusions, in bytes, outside the tile budget. */
+  /** Terrain textures and offscreen render targets for translucent extrusions, in bytes, outside the tile budget. */
   renderPassGpuBytes: number;
   /** Draw commands this tileset submitted in its last frame, before Cesium's culling. */
   submittedCommands: number;

@@ -1,12 +1,12 @@
 import type { Rectangle } from 'cesium';
-import { Cartesian2, EllipsoidTerrainProvider } from 'cesium';
+import { Cartesian2, EllipsoidTerrainProvider, HeightmapTerrainData } from 'cesium';
 
 /**
  * Cesium's rendered terrain, read through private instance fields because
  * Cesium has no public per-point height query that matches the drawn mesh
  * without a ray cast (`Globe.getHeight`) or a time-sliced update
  * (`Scene.updateHeight`). The fields mirror what `Globe.getHeight` itself
- * walks in Cesium 26.4: `_surface._levelZeroTiles`, the quadtree's raw child
+ * walks in @cesium/engine 26.7: `_surface._levelZeroTiles`, the quadtree's raw child
  * fields, and `GlobeSurfaceTile.renderedMesh` (the loaded or fill mesh that
  * is actually drawn). Re-check them when upgrading Cesium.
  */
@@ -14,15 +14,17 @@ interface TerrainEncoding {
   decodeHeight: (vertices: ArrayLike<number>, index: number) => number;
   decodeTextureCoordinates: (vertices: ArrayLike<number>, index: number, result: Cartesian2) => Cartesian2;
 }
-interface TerrainMesh {
+export interface TerrainMesh {
   readonly vertices: ArrayLike<number>;
   readonly indices: ArrayLike<number>;
   readonly indexCountWithoutSkirts: number;
   readonly encoding: TerrainEncoding;
+  readonly northIndicesWestToEast: ArrayLike<number>;
+  readonly westIndicesSouthToNorth: ArrayLike<number>;
 }
-interface TerrainTile {
+export interface TerrainTile {
   readonly rectangle: Rectangle;
-  readonly data?: { readonly renderedMesh?: TerrainMesh };
+  readonly data?: { readonly renderedMesh?: TerrainMesh; readonly terrainData?: object };
   readonly _southwestChild?: TerrainTile;
   readonly _southeastChild?: TerrainTile;
   readonly _northwestChild?: TerrainTile;
@@ -31,7 +33,7 @@ interface TerrainTile {
 export interface TerrainGlobe {
   show?: boolean;
   terrainProvider?: object;
-  _surface: { _levelZeroTiles?: readonly TerrainTile[] };
+  _surface: { _levelZeroTiles?: readonly TerrainTile[]; _tilesToRender?: readonly TerrainTile[] };
 }
 export interface TerrainScene {
   globe?: TerrainGlobe;
@@ -60,6 +62,46 @@ interface MeshHeights {
 
 const meshHeights = new WeakMap<TerrainMesh, MeshHeights>();
 const scratchCoordinates = new Cartesian2();
+
+// HeightmapTerrainData.createMesh emits a row-major grid. Locate the
+// enclosing cell directly instead of indexing all 131,072 triangles of an
+// ArcGIS tile on the first label. Read the actual encoded UVs: Web Mercator
+// rows are not evenly spaced in latitude, and quantization also shifts them.
+function heightmapHeight(mesh: TerrainMesh, u: number, v: number): number {
+  const { vertices, encoding } = mesh;
+  const width = mesh.northIndicesWestToEast.length;
+  let west = 0;
+  let east = width - 1;
+  while (east - west > 1) {
+    const mid = (west + east) >>> 1;
+    if (encoding.decodeTextureCoordinates(vertices, mid, scratchCoordinates).x <= u)
+      west = mid;
+    else east = mid;
+  }
+  let north = 0;
+  let south = mesh.westIndicesSouthToNorth.length - 1;
+  while (south - north > 1) {
+    const mid = (north + south) >>> 1;
+    if (encoding.decodeTextureCoordinates(vertices, mid * width, scratchCoordinates).y >= v)
+      north = mid;
+    else south = mid;
+  }
+  const sw = south * width + west;
+  const ne = north * width + east;
+  const { x: u0, y: v0 } = encoding.decodeTextureCoordinates(vertices, sw, scratchCoordinates);
+  const { x: u1, y: v1 } = encoding.decodeTextureCoordinates(vertices, ne, scratchCoordinates);
+  if (u1 === u0 || v1 === v0)
+    return meshHeight(heightsOf(mesh), u, v);
+  const x = (u - u0) / (u1 - u0);
+  const y = (v - v0) / (v1 - v0);
+  // Cesium's regular grid splits each cell on its SW–NE diagonal.
+  const a = encoding.decodeHeight(vertices, sw);
+  const b = encoding.decodeHeight(vertices, ne);
+  return (1 - Math.max(x, y)) * a + Math.min(x, y) * b
+    + Math.abs(x - y) * encoding.decodeHeight(vertices, x > y
+      ? sw + 1
+      : ne - 1);
+}
 
 function heightsOf(mesh: TerrainMesh): MeshHeights {
   const cached = meshHeights.get(mesh);
@@ -176,13 +218,13 @@ const QUADRANT_SOUTHEAST = 2;
 const QUADRANT_NORTHWEST = 4;
 const QUADRANT_NORTHEAST = 8;
 
-function quadrantOf(tile: TerrainTile, longitude: number, latitude: number): number {
+// Match Globe.getHeight's SW, SE, NW, NE boundary order. Web Mercator
+// bisects projected Y, not latitude. Never instantiate children just to query.
+function contains(tile: TerrainTile, longitude: number, latitude: number): boolean {
   const { west, east, south, north } = tile.rectangle;
-  const eastHalf = longitude >= (west + east) * 0.5;
-  const northHalf = latitude >= (south + north) * 0.5;
-  return northHalf
-    ? eastHalf ? QUADRANT_NORTHEAST : QUADRANT_NORTHWEST
-    : eastHalf ? QUADRANT_SOUTHEAST : QUADRANT_SOUTHWEST;
+  return latitude >= south && latitude <= north && (east < west
+    ? longitude >= west || longitude <= east
+    : longitude >= west && longitude <= east);
 }
 
 function childOf(tile: TerrainTile, quadrant: number): TerrainTile | undefined {
@@ -234,10 +276,20 @@ export class TerrainSampleSources {
  */
 export class TerrainHeights {
   private _scene: TerrainScene | undefined;
+  private _provider?: object;
+  private _roots?: readonly TerrainTile[];
+  private _revision = 0;
 
   /** The scene whose globe is sampled; undefined or an ellipsoid globe samples nothing. */
   observe(scene: TerrainScene | undefined): void {
     this._scene = scene;
+    const globe = scene?.globe;
+    const roots = globe?._surface._levelZeroTiles;
+    if (this._provider !== globe?.terrainProvider || this._roots !== roots) {
+      this._provider = globe?.terrainProvider;
+      this._roots = roots;
+      this._revision++;
+    }
   }
 
   /** Whether terrain other than the bare ellipsoid is drawn. */
@@ -255,9 +307,9 @@ export class TerrainHeights {
     return (height - relative) * scale + relative;
   }
 
-  /** Changes whenever `exaggerate` would return different heights. */
+  /** Invalidate old samples when the globe replaces its provider or root tree, even before a mesh is available. */
   get exaggerationKey(): string {
-    return `${this._scene?.verticalExaggeration ?? 1}/${this._scene?.verticalExaggerationRelativeHeight ?? 0}`;
+    return `${this._revision}/${this._scene?.verticalExaggeration ?? 1}/${this._scene?.verticalExaggerationRelativeHeight ?? 0}`;
   }
 
   /**
@@ -270,28 +322,96 @@ export class TerrainHeights {
     const roots = this._scene?.globe?._surface._levelZeroTiles;
     if (!roots || !this.enabled)
       return 0;
-    const root = roots.find(tile => longitude >= tile.rectangle.west && longitude <= tile.rectangle.east
-      && latitude >= tile.rectangle.south && latitude <= tile.rectangle.north);
+    const root = roots.find(tile => contains(tile, longitude, latitude));
     if (!root)
       return 0;
     let drawn: TerrainTile | undefined;
-    let drawnQuadrant = 0;
-    for (let tile: TerrainTile | undefined = root; tile;) {
-      const quadrant = quadrantOf(tile, longitude, latitude);
-      if (tile.data?.renderedMesh) {
+    let tile: TerrainTile = root;
+    for (;;) {
+      if (tile.data?.renderedMesh)
         drawn = tile;
-        drawnQuadrant = quadrant;
+      let child: TerrainTile | undefined;
+      let missing = 0;
+      for (let q = QUADRANT_SOUTHWEST; q <= QUADRANT_NORTHEAST; q <<= 1) {
+        const candidate = childOf(tile, q);
+        if (!candidate) {
+          missing |= q;
+        }
+        else if (contains(candidate, longitude, latitude)) {
+          child = candidate;
+          break;
+        }
       }
-      tile = childOf(tile, quadrant);
+      if (!child) {
+        // Before subdivision the split is unknown. Watch only absent children;
+        // once allocated, unrelated siblings cannot invalidate the sample again.
+        sources.record(tile, tile.data?.renderedMesh, missing);
+        break;
+      }
+      // A chain of empty descendants can acquire an intermediate mesh
+      // before the deepest child is loaded.
+      if (!tile.data?.renderedMesh)
+        sources.record(tile, undefined, 0);
+      tile = child;
     }
-    if (!drawn) {
-      // Nothing draws here yet: the root's first mesh refines this sample.
-      sources.record(root, undefined, 0);
+    if (!drawn)
       return 0;
-    }
+    if (drawn !== tile)
+      sources.record(drawn, drawn.data?.renderedMesh, 0);
     const mesh = drawn.data!.renderedMesh!;
-    sources.record(drawn, mesh, drawnQuadrant);
     const { west, east, south, north } = drawn.rectangle;
-    return meshHeight(heightsOf(mesh), (longitude - west) / (east - west), (latitude - south) / (north - south));
+    const u = east < west
+      ? ((longitude - west + 2 * Math.PI) % (2 * Math.PI)) / (east - west + 2 * Math.PI)
+      : (longitude - west) / (east - west);
+    const v = (latitude - south) / (north - south);
+    const data = drawn.data?.terrainData;
+    // A fill mesh can be displayed while the real heightmap is loading.
+    if (data instanceof HeightmapTerrainData && (data as HeightmapTerrainData & { _mesh?: TerrainMesh })._mesh === mesh)
+      return heightmapHeight(mesh, u, v);
+    return meshHeight(heightsOf(mesh), u, v);
+  }
+}
+
+// Sample once per rendered mesh. Decode each grid axis once, including
+// irregular latitude spacing in Web Mercator and quantized UVs.
+export function terrainGrid(tile: TerrainTile, mesh: TerrainMesh, size: number, output: Float32Array): void {
+  const data = tile.data?.terrainData;
+  if (!(data instanceof HeightmapTerrainData) || (data as HeightmapTerrainData & { _mesh?: TerrainMesh })._mesh !== mesh) {
+    const heights = heightsOf(mesh);
+    for (let y = 0; y < size; y++) {
+      for (let x = 0; x < size; x++)
+        output[y * size + x] = meshHeight(heights, x / (size - 1), y / (size - 1));
+    }
+    return;
+  }
+  const { vertices, encoding } = mesh;
+  const width = mesh.northIndicesWestToEast.length;
+  const rows = mesh.westIndicesSouthToNorth.length;
+  const columns = new Int32Array(size);
+  const fractions = new Float32Array(size);
+  let column = 0;
+  const u = (i: number) => encoding.decodeTextureCoordinates(vertices, i, scratchCoordinates).x;
+  const v = (i: number) => encoding.decodeTextureCoordinates(vertices, i * width, scratchCoordinates).y;
+  for (let x = 0; x < size; x++) {
+    const t = x / (size - 1);
+    while (column < width - 2 && u(column + 1) <= t) column++;
+    columns[x] = column;
+    fractions[x] = (t - u(column)) / (u(column + 1) - u(column));
+  }
+  let row = rows - 1;
+  for (let y = 0; y < size; y++) {
+    const t = y / (size - 1);
+    while (row > 1 && v(row - 1) <= t) row--;
+    const fy = (t - v(row)) / (v(row - 1) - v(row));
+    for (let x = 0; x < size; x++) {
+      const fx = fractions[x];
+      const sw = row * width + columns[x];
+      const ne = sw - width + 1;
+      output[y * size + x] = (1 - Math.max(fx, fy)) * encoding.decodeHeight(vertices, sw)
+        + Math.min(fx, fy) * encoding.decodeHeight(vertices, ne)
+        + Math.abs(fx - fy) * encoding.decodeHeight(vertices, fx > fy
+          ? sw + 1
+          : ne - 1);
+    }
   }
 }

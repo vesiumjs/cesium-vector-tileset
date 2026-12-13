@@ -1,5 +1,6 @@
 import type { Geometry, GeometryAttribute } from 'cesium';
 import { Cartesian2, PerInstanceColorAppearance } from 'cesium';
+import { TERRAIN_VERTEX } from '../scene/terrain-atlas';
 import { MERCATOR_TRANSLATION_SHADER, mercatorTranslation } from './mercator-translation';
 
 /** Select Native's position branches from the actual combined attributes. */
@@ -59,6 +60,7 @@ function positionShader(hasCV: boolean): string {
   // Names avoid Native's *3DHigh declaration regex. RTE and morph expressions
   // retain Primitive._modifyShaderPosition's original evaluation order.
   return `
+${TERRAIN_VERTEX}
 in vec3 a_extrusionHigh3D;
 in vec3 a_extrusionLow3D;
 ${hasCV ? 'in vec3 a_extrusionHigh2D;\nin vec3 a_extrusionLow2D;' : ''}
@@ -80,6 +82,7 @@ vec3 cvt_extrusionGroundNormal(vec3 position, float height)
 }
 vec4 cvt_translateExtrusionPosition(vec4 position, vec3 shape, float top)
 {
+    position.xyz += cvt_terrainOffset(a_extrusionHigh3D * 65536.0 + a_extrusionLow3D);
     if (any(notEqual(u_extrusionTranslate, vec2(0.0)))) {
         float height = mix(shape.x, shape.y, top);
         vec3 normal = cvt_extrusionGroundNormal(a_extrusionHigh3D * 65536.0 + a_extrusionLow3D, height);

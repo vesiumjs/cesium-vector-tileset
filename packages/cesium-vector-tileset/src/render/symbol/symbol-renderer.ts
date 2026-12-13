@@ -771,6 +771,7 @@ class SymbolHeightSampling {
   private _reach = 0;
   private _partChanged = false;
 
+  private readonly _sampleGround?: (longitude: number, latitude: number) => number;
   private readonly _batches: readonly SymbolTileGeometry[];
   private readonly _terrain: TerrainHeights | undefined;
 
@@ -778,6 +779,10 @@ class SymbolHeightSampling {
     this._batches = batches;
     this._terrain = terrain;
     this.exaggeration = terrain?.exaggerationKey;
+    if (terrain) {
+      const sources = this.sources;
+      this._sampleGround = (longitude, latitude) => terrain.exaggerate(terrain.sample(longitude, latitude, sources));
+    }
   }
 
   /** Returns true once every symbol is written. */
@@ -799,6 +804,26 @@ class SymbolHeightSampling {
             : 0;
           const height = Math.fround(ground + instance.heightOffset);
           this._reach = Math.max(this._reach, Math.abs(height));
+          if (instance.line) {
+            const line = instance.line;
+            const previous = line.sampleGround;
+            line.sampleGround = part.heightAnchorGround ? this._sampleGround : undefined;
+            line.anchorHeight = height;
+            // A refined path can change while the anchor stays at the same
+            // height. Leave live glyph values in place until reprojection.
+            if (line.sampleGround !== previous)
+              this.changed = true;
+            if (line.sampleGround && previous) {
+              this._reach = Math.max(this._reach, part.heightReach);
+              if (part.mapPitch)
+                continue;
+            }
+            if (previous && !line.sampleGround) {
+              part.heights.fill(height, instance.vertexStart, instance.vertexStart + instance.vertexCount);
+              this._partChanged = true;
+              continue;
+            }
+          }
           if (part.heights[instance.vertexStart] !== height) {
             part.heights.fill(height, instance.vertexStart, instance.vertexStart + instance.vertexCount);
             this._partChanged = true;
@@ -1832,6 +1857,8 @@ export class SymbolTileRenderer {
       if (variableChanged?.has(half.part) || (selection && updateLineSymbolGeometry(dynamic.geometry, view, selection.instanceIndices(half.part), projections, half.translation))) {
         dynamic.dirty = true;
       }
+      if (dynamic.geometry.heightDirty)
+        this._syncHeight(half);
       this._syncDynamic(half);
     }
   }

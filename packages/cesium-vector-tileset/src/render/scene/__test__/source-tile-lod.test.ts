@@ -1,6 +1,6 @@
 import type { OrthographicOffCenterFrustum } from 'cesium';
 import type { Style } from '../../../style/style';
-import { Cartesian3, Ellipsoid, SceneMode, WebMercatorProjection, WebMercatorTilingScheme } from 'cesium';
+import { Cartesian3, Ellipsoid, Event, SceneMode, WebMercatorProjection, WebMercatorTilingScheme } from 'cesium';
 import { describe, expect, it, vi } from 'vitest';
 /* eslint-disable antfu/no-import-node-modules-by-path -- Independent pinned primary-source oracle; MapLibre does not export these source APIs. */
 import { coveringTiles } from '../../../../../../node_modules/maplibre-gl/src/geo/projection/covering_tiles';
@@ -12,6 +12,7 @@ import { Evented } from '../../../util/evented';
 import { globeCameraFocus } from '../camera-focus';
 import { globeVisibleTileIDs } from '../globe-covering';
 import { planarCoveringForFrame, sourceTileLodForFrame, zoomForFrame } from '../render-frame';
+import { SceneTileCovering } from '../scene-tile-covering';
 import { sourceLodCamera, SourceTileLod } from '../source-tile-lod';
 import { cameraFrame } from './camera-helper';
 import { maplibreCamera, maplibreLodCamera } from './maplibre-camera-helper';
@@ -184,8 +185,10 @@ describe('source perspective LOD', () => {
     const sky = sourceTileLodForFrame(pyramid, frame, cache, 0)!;
     const expected = globeCameraFocus(frame.camera, frame.mapProjection, 1569, 906)!;
     const current = zoomForFrame(pyramid, frame, cache)!;
-    expect(current.styleZoom).toBeCloseTo(expected.zoom, 10);
-    expect(current.styleZoom).not.toBe(initial.styleZoom);
+    // Looking above the horizon keeps foreground roads legible without
+    // requesting the finer style level across the whole visible globe.
+    expect(current.styleZoom).toBeGreaterThan(expected.zoom);
+    expect(current.styleZoom).toBeLessThan(initial.styleZoom);
     expect(current.zoom).toBe(Math.floor(expected.zoom));
     expect(current.zoom).not.toBe(initial.zoom);
     const cold = cameraFrame({
@@ -265,6 +268,63 @@ describe('source perspective LOD', () => {
     }, mercatorWorld, 0, 18, lod);
     expect(ids.length).toBeGreaterThan(0);
     expect(ids.length).toBeLessThanOrEqual(4 ** 4);
+  });
+
+  it('restores foreground coverage when an existing terrain tile rises into the frustum', () => {
+    const view = cameraFrame({
+      projection: new WebMercatorProjection(),
+      longitude: 6.92011,
+      latitude: 45.98098,
+      height: 2136,
+      heading: 200.1 * Math.PI / 180,
+      pitch: -9.2 * Math.PI / 180,
+      width: 1099,
+      heightPixels: 778,
+    });
+    const { camera } = view;
+    const frame = {
+      ...view,
+      cullingVolume: camera.frustum.computeCullingVolume(camera.positionWC, camera.directionWC, camera.upWC),
+    };
+    const postRender = new Event();
+    const tileBoundingRegion = { minimumHeight: 0, maximumHeight: 0 };
+    const tile = {
+      level: 14,
+      x: 8506,
+      y: 5830,
+      rectangle: new WebMercatorTilingScheme().tileXYToRectangle(8506, 5830, 14),
+      data: { tileBoundingRegion },
+    };
+    const source = {
+      type: 'vector',
+      minzoom: 0,
+      maxzoom: 14,
+      tileSize: 512,
+    };
+    const pyramid = {
+      getSource: () => source,
+      world: mercatorWorld,
+      getLoadedTileIDs: () => [],
+    };
+    const covering = new SceneTileCovering(vi.fn());
+    covering.observe({
+      mode: SceneMode.SCENE3D,
+      globe: {
+        _surface: {
+          _tilesToRender: [tile],
+        },
+      },
+      _frameState: frame,
+      postRender,
+    });
+    postRender.raiseEvent();
+    expect(covering.covering(pyramid, frame, 4)!.idealTileIDs).toHaveLength(0);
+    tileBoundingRegion.minimumHeight = 1100;
+    tileBoundingRegion.maximumHeight = 1700;
+    postRender.raiseEvent();
+    const ids = covering.covering(pyramid, frame, 4)!.idealTileIDs;
+    expect(ids.map(id => id.canonical.toString())).toEqual(['14/8506/5830']);
+    covering.destroy();
   });
 
   it('rechecks source limits without a pose or center zoom change', () => {

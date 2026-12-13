@@ -1,6 +1,8 @@
 import type { Camera, MapProjection, SceneMode } from 'cesium';
-import { Cartesian2, Cartesian3, Math as CesiumMath, GeographicProjection, IntersectionTests, SceneMode as NativeSceneMode, Ray, WebMercatorProjection } from 'cesium';
+import type { TerrainScene } from './terrain-height';
+import { Cartesian2, Cartesian3, Cartographic, Math as CesiumMath, EllipsoidTerrainProvider, GeographicProjection, IntersectionTests, SceneMode as NativeSceneMode, Ray, WebMercatorProjection } from 'cesium';
 import { altitudeFromMercatorZ, MercatorCoordinate } from '../../geo/mercator-coordinate';
+import { TerrainHeights, TerrainSampleSources } from './terrain-height';
 
 export interface CameraFocus {
   zoom: number;
@@ -155,8 +157,13 @@ export function globeCameraFocus(camera: Pick<Camera, 'positionWC' | 'directionW
     Cartesian3.add(diskCenter, point, point);
     target = ellipsoid.transformPositionFromScaledSpace(point, new Cartesian3());
   }
+  return measureFocus(camera, projection, width, height, target);
+}
+
+function measureFocus(camera: Pick<Camera, 'frustum' | 'positionWC'>, projection: MapProjection, width: number, height: number, target: Cartesian3): CameraFocus | undefined {
+  const ellipsoid = projection.ellipsoid;
   const location = ellipsoid.cartesianToCartographic(target);
-  const distance = Cartesian3.distance(position, target);
+  const distance = Cartesian3.distance(camera.positionWC, target);
   if (!location || !(distance > 0))
     return undefined;
   const pixels = camera.frustum.getPixelDimensions(width, height, distance, 1, new Cartesian2());
@@ -167,9 +174,123 @@ export function globeCameraFocus(camera: Pick<Camera, 'positionWC' | 'directionW
     ? {
         zoom,
         cameraToCenterDistance: distance,
-        center: { longitude: location.longitude * 180 / Math.PI, latitude: location.latitude * 180 / Math.PI, elevation: 0 },
+        center: { longitude: location.longitude * 180 / Math.PI, latitude: location.latitude * 180 / Math.PI, elevation: location.height },
       }
     : undefined;
+}
+
+/**
+ * Keep the optical target for tile selection. When sky occupies the view,
+ * the center can be many kilometres beyond the roads in the foreground.
+ * Inverse depth varies linearly across a plane. Halfway from the nearest
+ * edge to its horizon the depth is twice the edge depth. Limit the paint
+ * scale to that reference, without moving the camera or its bearing.
+ */
+export function ellipsoidPaintFocus(camera: Pick<Camera, 'positionWC' | 'directionWC' | 'upWC' | 'rightWC' | 'frustum'>, projection: MapProjection, focus: CameraFocus | undefined): CameraFocus | undefined {
+  if (!focus || !('fovy' in camera.frustum) || !camera.frustum.fovy || !camera.frustum.aspectRatio)
+    return focus;
+  const { ellipsoid } = projection;
+  const surface = ellipsoid.scaleToGeodeticSurface(camera.positionWC, new Cartesian3());
+  if (!surface)
+    return focus;
+  const normal = ellipsoid.geodeticSurfaceNormal(surface);
+  const tangent = Math.tan(camera.frustum.fovy / 2);
+  const down = -Cartesian3.dot(camera.directionWC, normal);
+  const span = tangent * (Math.abs(Cartesian3.dot(camera.upWC, normal))
+    + camera.frustum.aspectRatio * Math.abs(Cartesian3.dot(camera.rightWC, normal)));
+  if (down + span <= 0)
+    return focus;
+  const distance = 2 * Cartesian3.distance(camera.positionWC, surface) / (down + span);
+  if (!(distance > 0 && distance < focus.cameraToCenterDistance))
+    return focus;
+  return {
+    center: focus.center,
+    cameraToCenterDistance: distance,
+    zoom: focus.zoom + Math.log2(focus.cameraToCenterDistance / distance),
+  };
+}
+
+interface TerrainFocusCache {
+  heights: TerrainHeights;
+  sources: TerrainSampleSources;
+  key: string;
+  position: Cartesian3;
+  direction: Cartesian3;
+  projection: MapProjection;
+  width: number;
+  height: number;
+  fov: number;
+  aspectRatio: number | undefined;
+  focus?: CameraFocus;
+}
+
+const terrainFocuses = new WeakMap<object, TerrainFocusCache>();
+
+/**
+ * Share a terrain-relative CSS scale between style evaluation, symbols and circles.
+ * Keep the optical zoom for source selection so mesh refinement cannot trigger
+ * a feedback loop of new vector tile requests.
+ */
+export function terrainCameraFocus(camera: Pick<Camera, 'positionWC' | 'directionWC' | 'frustum'> & { _scene?: TerrainScene }, projection: MapProjection, width: number, height: number, optical: CameraFocus | undefined): CameraFocus | undefined {
+  const scene = camera._scene;
+  const { fovy: fov, aspectRatio } = camera.frustum as { fovy?: number; aspectRatio?: number };
+  if (!optical || !fov || !scene?.globe?.terrainProvider || scene.globe.terrainProvider instanceof EllipsoidTerrainProvider || !scene.globe._surface?._levelZeroTiles)
+    return undefined;
+  const previous = terrainFocuses.get(camera);
+  const heights = previous?.heights ?? new TerrainHeights();
+  heights.observe(scene);
+  if (!heights.enabled)
+    return undefined;
+  const key = heights.exaggerationKey;
+  if (previous && previous.key === key && previous.projection === projection && previous.width === width && previous.height === height && previous.fov === fov && previous.aspectRatio === aspectRatio
+    && Cartesian3.equals(camera.positionWC, previous.position) && Cartesian3.equalsEpsilon(camera.directionWC, previous.direction, CesiumMath.EPSILON14)
+    && !previous.sources.refined) {
+    return previous.focus;
+  }
+
+  const sources = new TerrainSampleSources();
+  const ray = new Ray(camera.positionWC, camera.directionWC);
+  const point = new Cartesian3();
+  const location = new Cartographic();
+  // Globe.pick scans triangles synchronously. Instead bracket the first
+  // crossing with denser samples near the eye, then refine in world metres.
+  const clearance = (distance: number) => {
+    Ray.getPoint(ray, distance, point);
+    projection.ellipsoid.cartesianToCartographic(point, location);
+    return location.height - heights.exaggerate(heights.sample(location.longitude, location.latitude, sources));
+  };
+  let focus: CameraFocus | undefined;
+  if (clearance(0) > 0) {
+    let near = 0;
+    for (let i = 1; i <= 32; i++) {
+      let far = optical.cameraToCenterDistance * (i / 32) ** 2;
+      if (clearance(far) <= 0) {
+        for (let j = 0; j < 20 && far - near > 0.05; j++) {
+          const middle = (near + far) / 2;
+          if (clearance(middle) > 0)
+            near = middle;
+          else far = middle;
+        }
+        focus = measureFocus(camera, projection, width, height, Ray.getPoint(ray, far, point));
+        break;
+      }
+      near = far;
+    }
+  }
+  terrainFocuses.set(camera, {
+    heights,
+    sources,
+    key,
+    projection,
+    width,
+    height,
+    fov,
+    aspectRatio,
+    position: ray.origin,
+    direction: ray.direction,
+    focus,
+  });
+  return focus;
 }
 
 /** Shared pinned MapLibre physical focus and center-latitude iteration. */

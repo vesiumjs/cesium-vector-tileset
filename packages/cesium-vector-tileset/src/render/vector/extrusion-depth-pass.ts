@@ -40,7 +40,7 @@ export interface ExtrusionDepthScene {
 
 const COMPOSITE = `
 uniform sampler2D u_color;
-uniform sampler2D u_depth;
+uniform highp sampler2D u_depth;
 uniform vec2 u_textureSize;
 uniform vec4 u_viewport;
 uniform mat4 u_fullInverseProjection;

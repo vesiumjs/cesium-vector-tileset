@@ -7,8 +7,8 @@ import { computed, onBeforeUnmount, onMounted, onUnmounted, ref, shallowRef, use
 import CameraReadout from './demo/camera-readout.vue';
 import ConfigPanel from './demo/config-panel.vue';
 import { demoSearchParameters, demoStyleUrl, readDemoSelection } from './demo/demo-selection';
+import { language, t } from './demo/language';
 import PerformanceReadout from './demo/performance-readout.vue';
-import PickReadout from './demo/pick-readout.vue';
 import { demoCameraConfig, widgetOptions } from './demo/scene-config';
 
 const container = useTemplateRef<HTMLDivElement>('container');
@@ -16,11 +16,12 @@ const selection = ref(readDemoSelection(new URLSearchParams(location.search)));
 const widget = shallowRef<CesiumWidget>();
 const tileset = shallowRef<CesiumVectorTileset>();
 const picked = shallowRef<TilesetPickObject>();
-const error = ref('');
+const error = shallowRef<() => string>();
+const terrainError = shallowRef<() => string>();
 const loading = ref(false);
 const styleUrl = computed(() => demoStyleUrl(selection.value));
 const cameraConfig = computed(() => demoCameraConfig(selection.value));
-const terrain = computed(() => selection.value.terrain);
+const terrain = computed(() => selection.value.mode === '3d' && selection.value.terrain);
 // ArcGIS World Elevation 3D needs no access token.
 const terrainUrl = 'https://elevation3d.arcgis.com/arcgis/rest/services/WorldElevation3D/Terrain3D/ImageServer';
 let loadController: AbortController | undefined;
@@ -45,28 +46,26 @@ function releaseTileset(): void {
   tileset.value = undefined;
   picked.value = undefined;
   loading.value = false;
-  error.value = '';
+  error.value = undefined;
 }
 
 async function loadTileset(): Promise<void> {
   if (!widget.value)
     return;
-  // A newer selection supersedes this load; aborting makes fromUrl destroy
-  // its unfinished tileset and reject.
+  // Aborting fromUrl also releases the unfinished tileset.
   loadController?.abort();
   const controller = loadController = new AbortController();
   const url = styleUrl.value;
   loading.value = true;
-  error.value = '';
+  error.value = undefined;
   let candidate: CesiumVectorTileset | undefined;
   try {
     // Source `attribution` in the style shows as Cesium credits.
     candidate = await CesiumVectorTileset.fromUrl(url, {
       signal: controller.signal,
-      // Picking is opt-in per style layer type; `true` enables every type.
+      // Enable picking for all supported layer types.
       allowPicking: true,
-      // Fills drape over the terrain. Symbols stand on any terrain the scene
-      // draws without this option.
+      // Symbols already follow the terrain at their anchors.
       heightReference: terrain.value
         ? HeightReference.CLAMP_TO_GROUND
         : HeightReference.NONE,
@@ -78,15 +77,15 @@ async function loadTileset(): Promise<void> {
     tileset.value = widget.value.scene.primitives.add(candidate);
     // Tile, sprite and glyph failures after the style loaded arrive here.
     removeError = candidate.errorEvent.addEventListener((cause) => {
-      error.value = `资源加载失败：${cause.message}`;
+      error.value = () => t('资源加载失败。', 'Resource failed to load. ') + cause.message;
     });
     loading.value = !candidate.tilesLoaded;
   }
   catch (cause) {
     if (!controller.signal.aborted) {
       error.value = tileset.value
-        ? `样式加载失败，仍显示上一个样式：${message(cause)}`
-        : `样式加载失败：${message(cause)}`;
+        ? () => t('样式加载失败，已保留原地图。', 'Style failed to load. Keeping the previous map. ') + message(cause)
+        : () => t('样式加载失败。', 'Style failed to load. ') + message(cause);
       loading.value = false;
     }
   }
@@ -98,25 +97,28 @@ async function loadTileset(): Promise<void> {
   }
 }
 
-// Style and camera depend on separate selection fields: changing a scene
-// moves only the camera; changing a style replaces only the tileset.
+// Changing a preset moves the camera without reloading the style.
 watch([widget, styleUrl, terrain], () => void loadTileset());
 watch([widget, terrain], async ([current, enabled], _previous, onCleanup) => {
   if (!current)
     return;
+  terrainError.value = undefined;
   let stale = false;
   onCleanup(() => stale = true);
+  current.scene.globe.depthTestAgainstTerrain = false;
   current.scene.terrainProvider = new EllipsoidTerrainProvider();
   if (!enabled)
     return;
   try {
     const provider = await ArcGISTiledElevationTerrainProvider.fromUrl(terrainUrl);
-    if (!stale)
+    if (!stale) {
       current.scene.terrainProvider = provider;
+      current.scene.globe.depthTestAgainstTerrain = true;
+    }
   }
   catch (cause) {
     if (!stale)
-      error.value = `地形加载失败：${message(cause)}`;
+      terrainError.value = () => t('地形加载失败。', 'Terrain failed to load. ') + message(cause);
   }
 });
 watch([widget, cameraConfig], ([current, config], previous) => {
@@ -144,9 +146,16 @@ watch([
   current.resize();
   current.scene.requestRender();
 });
-watch(() => demoSearchParameters(selection.value).toString(), (search) => {
+watch([
+  () => demoSearchParameters(selection.value).toString(),
+  language,
+], ([search, lang]) => {
+  document.documentElement.lang = t('zh-CN', 'en');
+  document.title = `${t('矢量地图演示', 'Vector map demo')} · cesium-vector-tileset`;
   const url = new URL(location.href);
   url.search = search;
+  if (lang === 'en')
+    url.searchParams.set('lang', lang);
   history.replaceState(null, '', url);
 }, { immediate: true });
 
@@ -173,7 +182,7 @@ onMounted(() => {
     });
   }
   catch (cause) {
-    error.value = `无法创建 Cesium 场景：${message(cause)}`;
+    error.value = () => t('无法创建 Cesium 场景。', 'Could not create the Cesium scene. ') + message(cause);
   }
 });
 onBeforeUnmount(() => {
@@ -186,16 +195,9 @@ onUnmounted(() => widget.value?.destroy());
 
 <template>
   <div ref="container" class="map" />
-  <ConfigPanel v-model="selection">
-    <p v-if="loading" class="loading" role="status">
-      正在加载瓦片…
-    </p>
-    <p v-if="error" role="alert">
-      {{ error }}
-    </p>
-    <template v-if="widget">
+  <ConfigPanel v-model="selection" v-model:feature="picked" :loading="loading" :error="error?.() || terrainError?.() || ''">
+    <template v-if="widget" #stats>
       <CameraReadout :scene="widget.scene" />
-      <PickReadout :feature="picked" />
       <PerformanceReadout :scene="widget.scene" :tileset="tileset" />
     </template>
   </ConfigPanel>
@@ -204,12 +206,9 @@ onUnmounted(() => widget.value?.destroy());
 <style>
 :root {
   color-scheme: dark;
-  --demo-surface: rgb(24 31 38 / 96%);
-  --demo-field: #26303a;
-  --demo-border: #4a5560;
-  --demo-text: #eef0f2;
-  --demo-muted: #b7bec5;
-  --demo-accent: #abd4fb;
+  --demo-border: #e0e7e8;
+  --demo-muted: #546771;
+  --demo-accent: #08665f;
   font:
     14px/1.5 system-ui,
     sans-serif;
@@ -231,9 +230,7 @@ input {
   font: inherit;
 }
 @media (max-width: 720px) {
-  /* Cesium's FPS readout sits under the settings panel's top-right corner on
-     phones; keep it visible just above the credits instead. The #app prefix
-     outranks Cesium's stylesheet, which main.ts imports after this one. */
+  /* Keep the frame counter clear of the settings and credits. */
   #app .cesium-performanceDisplay-defaultContainer {
     top: auto;
     bottom: 44px;
@@ -242,7 +239,7 @@ input {
 * {
   box-sizing: border-box;
 }
-/* Shared by the panel sections: a small heading over a label/value grid. */
+
 .readout {
   padding: 10px 0;
   border-top: 1px solid var(--demo-border);
@@ -254,14 +251,14 @@ input {
 .readout h2 {
   margin: 0 0 6px;
   color: var(--demo-muted);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
   letter-spacing: 0.04em;
 }
 .readout dl,
 .readout p {
   margin: 0;
-  font-size: 11px;
+  font-size: 12px;
 }
 .readout dt,
 .readout .muted {
@@ -275,7 +272,7 @@ input {
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 6px;
   font-variant-numeric: tabular-nums;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 </style>
 
@@ -283,17 +280,5 @@ input {
 .map {
   position: fixed;
   inset: 0;
-}
-.loading,
-[role='alert'] {
-  margin: 0 0 8px;
-  font-size: 12px;
-}
-.loading {
-  color: var(--demo-muted);
-}
-[role='alert'] {
-  color: #ffb0b0;
-  overflow-wrap: anywhere;
 }
 </style>

@@ -2,6 +2,7 @@ import type { StyleImage } from '../../style/style-image';
 import type { RenderFrameState } from './render-frame';
 import { BlendingState, Cartesian2, Cartesian3, Cartographic, Color, DepthFunction, SceneMode, WebMercatorProjection } from 'cesium';
 import { EncodedCartesian3, Pass, RenderState, ShaderSource, Texture } from '../../cesium-internals';
+import { GLOBE_SURFACE_DEPTH } from './terrain-atlas';
 
 interface BackgroundPattern {
   from: StyleImage;
@@ -73,6 +74,7 @@ vec4 backgroundColor(vec2 coordinate) {
 }`;
 
 const FRAGMENT_SOURCE = `
+${GLOBE_SURFACE_DEPTH}
 uniform vec3 u_referenceHigh;
 uniform vec3 u_referenceLow;
 uniform vec3 u_referenceNormal;
@@ -133,6 +135,7 @@ vec2 worldPixelDelta(vec3 relative) {
 void main() {
     vec2 uv = gl_FragCoord.xy / u_depthSize;
     float depth = czm_unpackDepth(texture(czm_globeDepthTexture, uv));
+    float resolved = cvt_groundDepth(depth);
     // Cesium copies globe depth after each frustum's GLOBE pass. A surface
     // pixel belongs to that frustum only; sky and other frustums stay clear.
     if (depth <= 0.0 || depth >= 1.0) {
@@ -145,7 +148,7 @@ void main() {
     }
     // GlobeDepth packs the current depth buffer's raw value, including log
     // depth. Compare that same surface depth against external geometry.
-    gl_FragDepth = depth;
+    gl_FragDepth = resolved;
     out_FragColor = backgroundColor(coordinate);
 }`;
 
@@ -203,6 +206,7 @@ export class BackgroundGround {
   private _context?: BackgroundContext;
 
   private _useLogDepth = false;
+  private _terrainPass = false;
 
   private _images = new Map<StyleImage, { version: number | undefined; texture: BackgroundTexture }>();
 
@@ -257,7 +261,7 @@ export class BackgroundGround {
 
   private _patterned = false;
 
-  update(frame: RenderFrameState, mode: SceneMode, zoom: number, paint: BackgroundPaint): void {
+  update(frame: RenderFrameState, mode: SceneMode, zoom: number, paint: BackgroundPaint, firstLayer = false): void {
     if (!frame.passes?.render || !frame.context || !frame.mapProjection || !frame.commandList) {
       return;
     }
@@ -266,7 +270,15 @@ export class BackgroundGround {
       throw new Error('Style backgrounds require Cesium depth textures.');
     }
     const useLogDepth = !!(frame as RenderFrameState & { useLogDepth?: boolean }).useLogDepth;
-    if (this._context !== context || this._useLogDepth !== useLogDepth) {
+    // Cesium copies the globe mask immediately before terrain classification.
+    // The first background can fill all covered samples there, before models
+    // draw. Testing one resolved depth against each MSAA sample leaves holes
+    // on slopes. Later backgrounds must retain their position in paint order.
+    const globe = frame.camera._scene?.globe;
+    const terrainPass = firstLayer && mode === SceneMode.SCENE3D && globe?.depthTestAgainstTerrain === true
+      && globe.translucency?.enabled === false;
+    if (this._context !== context || this._useLogDepth !== useLogDepth || this._terrainPass !== terrainPass) {
+      this._terrainPass = terrainPass;
       this._command?.shaderProgram.destroy();
       this._command = undefined;
       if (this._context && this._context !== context) {
@@ -332,9 +344,9 @@ export class BackgroundGround {
           : [],
       }), {
         owner: this,
-        pass: Pass.OPAQUE,
+        pass: terrainPass ? Pass.TERRAIN_CLASSIFICATION : Pass.OPAQUE,
         renderState: RenderState.fromCache({
-          depthTest: { enabled: true, func: DepthFunction.LESS_OR_EQUAL },
+          depthTest: { enabled: !terrainPass, func: DepthFunction.LESS_OR_EQUAL },
           depthMask: false,
           blending: BlendingState.PRE_MULTIPLIED_ALPHA_BLEND,
         }),

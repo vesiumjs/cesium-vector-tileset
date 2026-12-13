@@ -110,7 +110,7 @@ export class BackgroundRenderer {
         registerDrawBatch(draw, { layerId: layer.id, kind: 'background' });
         this._draws.set(layer.id, draw);
       }
-      draw.update(frameState, mode, style.z, paint);
+      draw.update(frameState, mode, style.z, paint, layer.id === style.getLayerOrder()[0]);
       if (paint.pattern && paint.pattern.fade > 0 && paint.pattern.fade < 1) {
         requestRender();
       }

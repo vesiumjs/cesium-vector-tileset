@@ -10,8 +10,8 @@ import type { CanonicalTileID, OverscaledTileID } from '../../tile/tile-id';
 import type { PickableLayerType } from '../../tileset-options';
 import type { FrozenLineCameraPaint } from '../line/frozen-line-paint';
 import type { Budget } from '../scene/frame-budget';
-
 import type { MemoryBudgetVisitor } from '../scene/gpu-memory-budget';
+
 import type { PrimitiveTileUpdate } from '../scene/primitive-tile-update';
 import type { RetainedSurface } from '../scene/scene-collections';
 import type { SceneTileId } from '../scene/scene-tile-id';
@@ -55,6 +55,7 @@ import { FeaturePicking, instanceFeatureIndex } from '../scene/feature-picking';
 import { LayerCollections } from '../scene/layer-collections';
 import { destroyPrimitiveResources } from '../scene/primitive-tile-update';
 import { RetiredPool } from '../scene/retired-pool';
+import { TERRAIN_FRAGMENT, TERRAIN_VERTEX } from '../scene/terrain-atlas';
 import {
   atlasLayoutKey,
   SharedAtlasTextures,
@@ -269,7 +270,6 @@ interface PatternTileState {
   styleZoom: number | undefined;
 }
 
-const TILE_SIZE_PX = 512;
 function samePatternGeometry(previous: Map<string, string>, current: Map<string, string>): boolean {
   return previous.size === current.size
     && [...current].every(([layerId, key]) => previous.get(layerId) === key);
@@ -512,6 +512,7 @@ function patternPrimitive(
     material,
     translucent: true,
     vertexShaderSource: `
+${TERRAIN_VERTEX}
 in vec3 position3DHigh;
 in vec3 position3DLow;
 in vec2 st;
@@ -524,6 +525,7 @@ ${FILL_TRANSLATION_SHADER}
 void main()
 {
     vec4 p = czm_computePosition();
+    p.xyz += cvt_terrainOffset(position3DHigh + position3DLow);
     if (any(notEqual(u_fillTranslate, vec2(0.0)))) {
         vec3 normal = vec3(1.0, 0.0, 0.0);
         if (czm_morphTime > 0.0 || !u_fillMercator)
@@ -537,10 +539,12 @@ void main()
 `,
     fragmentShaderSource: `
 in vec2 v_st;
+${TERRAIN_FRAGMENT}
 ${SURFACE_TILE_CLIP_FRAGMENT}
 void main()
 {
     clipSurfaceTile();
+    cvt_surfaceDepth();
     czm_materialInput materialInput;
     materialInput.s = v_st.x;
     materialInput.st = v_st;
@@ -602,7 +606,10 @@ export class PatternTileRenderer {
    */
   pixelRatio = 1;
 
-  constructor(picking = new FeaturePicking()) {
+  private readonly _clampTerrain: boolean;
+
+  constructor(picking = new FeaturePicking(), clampTerrain = false) {
+    this._clampTerrain = clampTerrain;
     this._picking = picking;
   }
 
@@ -1397,7 +1404,7 @@ export class PatternTileRenderer {
       // mapping plus a radial walk per feature), so only it suspends
       // mid-layer; the line/extrusion branches below stay atomic.
       // Groups accumulate across suspends and finalize once, at layer end.
-      const geometries = fillBucketPrimitives(bucket, tileID, mode, 'pattern');
+      const geometries = fillBucketPrimitives(bucket, tileID, mode, 'pattern', this._clampTerrain);
       const startIndex = resume?.fillIndex ?? 0;
       let first = resume === undefined;
       for (let gi = startIndex; gi < geometries.length; gi++) {
@@ -1444,7 +1451,7 @@ export class PatternTileRenderer {
       }
     }
     else if (bucket instanceof LineBucket) {
-      for (const geometry of lineBucketPrimitives(bucket, tileID, mode)) {
+      for (const geometry of lineBucketPrimitives(bucket, tileID, mode, this._clampTerrain)) {
         const style = lineStyleForFeature(bucket, geometry.featureIndex, layer.id, styleZoom);
         const opacity = linePatternOpacityForFeature(bucket, geometry.featureIndex, layer.id, styleZoom);
         if (geometry.positions.length < 6 || style.widthPx <= 0 || opacity <= 0) {
@@ -1471,13 +1478,6 @@ export class PatternTileRenderer {
         if (!lineGeometry) {
           continue;
         }
-        const patternWidth = (rect.tlbr[2] - rect.tlbr[0]) / rect.pixelRatio;
-        const zoom = 'overscaledZ' in tileID
-          ? tileID.overscaledZ
-          : tileID.z;
-        const distances = (lineGeometry.attributes as Geometry['attributes'] & { a_linesofar: GeometryAttribute }).a_linesofar.values as Float32Array;
-        const scale = TILE_SIZE_PX * 2 ** zoom / patternWidth;
-        for (let index = 0; index < distances.length; index++) distances[index] *= scale;
         const material = materialFor(rect, opacity);
         addToGroup({
           rect,
@@ -1587,10 +1587,11 @@ export class PatternTileRenderer {
             },
           };
         }
+        const [left, top, right, bottom] = group.rect.tlbr;
         const primitive = bucket instanceof LineBucket
           ? new GeometryPrimitive({
               geometryInstances: instances,
-              appearance: new PatternLineAppearance(group.material),
+              appearance: new PatternLineAppearance(group.material, (bottom - top) / (right - left), styleZoom ?? bucket.zoom),
               allowPicking,
             }, 'line', lineAppearanceForMode)
           : bucket instanceof FillExtrusionBucket
@@ -1921,6 +1922,8 @@ export class PatternTileRenderer {
         const primitive = collection.get(index) as Primitive;
         const paint = linePaintForOwner(primitive);
         if (paint) {
+          if (primitive.appearance instanceof PatternLineAppearance)
+            primitive.appearance.updateScale(patternZoom);
           paint.metersPerPixel = metersPerPixel;
           paint.width = this.pixelRatio;
         }
