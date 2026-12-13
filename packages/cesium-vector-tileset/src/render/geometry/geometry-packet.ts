@@ -41,16 +41,8 @@ export function geometryPacketEnd(geometry: Geometry, offset: number, input?: Li
 }
 
 /** One aligned owner per Native packet; shared source geometry remains intact. */
-export function* createGeometryPacket(geometries: readonly Geometry[], inputs?: WeakMap<Geometry, LineInput | CanonicalLineInput>): Generator<void, GeometryPacket> {
-  let bytes = 0;
-  for (const [index, geometry] of geometries.entries()) {
-    const input = inputs?.get(geometry);
-    if (inputs && !input)
-      throw new TypeError('line geometry requires source coordinates');
-    bytes = geometryPacketEnd(geometry, bytes, input);
-    if ((index + 1) % geometryQuantum === 0)
-      yield;
-  }
+export function* createGeometryPacket(geometries: readonly Geometry[], bytes: number, inputs?: WeakMap<Geometry, LineInput | CanonicalLineInput>): Generator<void, GeometryPacket> {
+  // Admission already walked the immutable inputs and counted alignment.
   const owner = new ArrayBuffer(bytes);
   const packet: GeometryPacket = {
     subTasks: [],
@@ -128,6 +120,8 @@ export function* createGeometryPacket(geometries: readonly Geometry[], inputs?: 
       yield;
     }
   }
+  if (offset !== bytes)
+    throw new RangeError('Geometry packet layout changed after admission');
   return packet;
 }
 

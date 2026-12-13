@@ -15,6 +15,7 @@ export type PickableLayerType = 'fill' | 'line' | 'circle' | 'symbol' | 'fill-ex
 export type TilesetPickingOptions = boolean | Partial<Record<PickableLayerType, boolean>>;
 
 export interface CesiumVectorTilesetOptions {
+  /** MapLibre style object. Use CesiumVectorTileset.fromUrl for a style URL. */
   style: TilesetStyleSpecification;
   /** Whether the tileset is shown. Defaults to true. */
   show?: boolean;
@@ -38,14 +39,13 @@ export interface CesiumVectorTilesetOptions {
    */
   localIdeographFontFamily?: string | false;
   /**
-   * Drapes fill polygons onto terrain or 3D Tiles through the scene's vector
-   * provider when set to `CLAMP_TO_GROUND`, `CLAMP_TO_TERRAIN` or
-   * `CLAMP_TO_3D_TILE`. Draping applies in 3D scene mode only. Defaults to
-   * `HeightReference.NONE`, which draws geometry at ellipsoid height.
-   *
-   * Only plain fill polygons drape: circles, lines, symbols, extrusions and
-   * patterns keep their ellipsoid heights, because Cesium's vector pipeline
-   * only packs polygons and polylines.
+   * Controls ground placement in 3D. Defaults to HeightReference.NONE.
+   * CLAMP_TO_TERRAIN and CLAMP_TO_GROUND drape plain fills and sample
+   * terrain at line, outline, circle, pattern, raster and extrusion vertices.
+   * Long edges can diverge from steep slopes.
+   * CLAMP_TO_GROUND also drapes plain fills over 3D Tiles.
+   * CLAMP_TO_3D_TILE drapes only plain fills and only over 3D Tiles.
+   * Symbol anchors sample terrain independently of this option.
    */
   heightReference?: HeightReference;
   /**

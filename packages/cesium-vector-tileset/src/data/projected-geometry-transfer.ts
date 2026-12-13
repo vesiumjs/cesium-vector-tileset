@@ -47,6 +47,8 @@ interface PackedCircleGeometry {
 export interface PackedProjectedGeometry {
   fillPlanar?: PackedFillGeometry;
   fill?: PackedFillGeometry;
+  drape?: PackedFillGeometry;
+  lineGranularity?: number;
   lines?: PackedLineGeometry;
   fillOutlines?: PackedFillOutlines;
   fillPlanarOutlines?: PackedFillOutlines;
@@ -372,8 +374,10 @@ function projectedStorage(list: object): PackedGeometry {
 export function serializeProjectedGeometry(geometry: ProjectedBucketGeometry): PackedProjectedGeometry {
   return {
     fill: geometry.fill && projectedStorage(geometry.fill) as PackedFillGeometry | undefined,
+    lineGranularity: geometry.lineGranularity,
     lines: geometry.lines && projectedStorage(geometry.lines) as PackedLineGeometry | undefined,
     fillOutlines: geometry.fillOutlines && projectedStorage(geometry.fillOutlines) as PackedFillOutlines | undefined,
+    drape: geometry.drape && projectedStorage(geometry.drape) as PackedFillGeometry | undefined,
     fillPlanar: geometry.fillPlanar && projectedStorage(geometry.fillPlanar) as PackedFillGeometry | undefined,
     fillPlanarOutlines: geometry.fillPlanarOutlines && projectedStorage(geometry.fillPlanarOutlines) as PackedFillOutlines | undefined,
     circles: geometry.circles && projectedStorage(geometry.circles) as PackedCircleGeometry | undefined,
@@ -384,8 +388,10 @@ export function serializeProjectedGeometry(geometry: ProjectedBucketGeometry): P
 export function restoreProjectedGeometry(packed: PackedProjectedGeometry): ProjectedBucketGeometry {
   return {
     fill: packed.fill && fillViews(packed.fill),
+    lineGranularity: packed.lineGranularity,
     lines: packed.lines && lineViews(packed.lines),
     fillOutlines: packed.fillOutlines && outlineViews(packed.fillOutlines),
+    drape: packed.drape && fillViews(packed.drape),
     fillPlanar: packed.fillPlanar && fillViews(packed.fillPlanar),
     fillPlanarOutlines: packed.fillPlanarOutlines && outlineViews(packed.fillPlanarOutlines),
     circles: packed.circles && circleViews(packed.circles),

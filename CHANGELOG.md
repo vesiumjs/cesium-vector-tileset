@@ -2,7 +2,7 @@
 
 本文件记录 `cesium-vector-tileset` 包对使用者可见的变化。版本号遵循[语义化版本](https://semver.org/lang/zh-CN/)。
 
-## 未发布
+## 2.0.0（2026-12-14）
 
 ### 破坏性变更
 
@@ -17,11 +17,16 @@
 - 符号图层的 `filter` 支持 `["pitch"]` 与 `["bearing"]` 表达式，按 MapLibre 的语义随相机求值。
 - 新增 `CesiumVectorTileset.setFeatureState` / `removeFeatureState` / `getFeatureState`，对应 MapLibre `Map` 的同名方法，修改后自动请求重绘、不重新加载瓦片；新增导出类型 `TilesetFeatureIdentifier`。
 - 支持 `fill-rounded-corner-distance`。
-- 支持 `symbol-height-offset` 与 `symbol-height-anchor`。启用地形时，文字和图标立在 Cesium 已绘制的地形上，被地形或 3D Tiles 挡住时淡出；没有地形时按偏移量抬升。沿线标注整条使用锚点处的高度，符号不贴到 3D Tiles 上。
+- 支持 `symbol-height-offset` 与 `symbol-height-anchor`。启用地形时，文字和图标立在 Cesium 已绘制的地形上，被地形或 3D Tiles 挡住时淡出；没有地形时按偏移量抬升。沿线标注根据俯仰对齐方式采样字形位置或投影后的地形路径。符号不贴到 3D Tiles 上。
+- 三维场景下，设置 `CLAMP_TO_TERRAIN` 或 `CLAMP_TO_GROUND` 时，线、轮廓、圆点、图案、栅格和挤出会在顶点采样地形高程。陡坡上的长边仍可能穿入地形或悬空。
 - 数据源的 `attribution`（来自样式或 TileJSON）显示为 Cesium 署名：只列出可见图层正在视野中绘制的数据源，空白署名与被其他署名包含的署名按 MapLibre 的规则去掉，HTML 经 Cesium 净化后显示。署名默认显示在画面上，新增选项与属性 `showCreditsOnScreen` 可改为放入 Cesium 的数据署名弹窗。
 - `*-layer-blend` 取 `"normal"` 以外的值时，按 `"normal"` 绘制并输出警告，样式照常加载。`line-gradient` 仍会使样式加载失败。
 
 ### 修复
+
+- 修复山地低角度视图下近景瓦片被提前剔除，导致道路、面和标注成片消失的问题。
+- 调整三维低角度视图的绘制参考距离，减轻近景文字、图标和圆点过度放大。
+- 修复部分山地场景中的背景漏色，以及地形采样精度不足导致的道路拉伸。
 
 - 样式初始化中被吞掉的错误（例如添加数据源或创建图层时抛出的异常）改为通过 `errorEvent` 报告，`whenReady()` 与 `fromUrl()` 随之拒绝，不再一直等待。
 - Worker 中的样式广播与消息注册失败改为通过 `errorEvent` 报告，同一失败只报告一次。

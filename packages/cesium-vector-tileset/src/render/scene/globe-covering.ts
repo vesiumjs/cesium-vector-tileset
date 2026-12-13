@@ -7,8 +7,16 @@ import { OverscaledTileID } from '../../tile/tile-id';
 export const MAX_LATITUDE = 85.051129;
 const TILE_EDGE_EPSILON = 1e-8;
 
+export interface TerrainHeightRange {
+  readonly minimumHeight: number;
+  readonly maximumHeight: number;
+}
+
+type TileVisibility = (id: OverscaledTileID, heights?: TerrainHeightRange) => boolean;
+
 /** Cesium's rendered terrain tile already carries its tiling-scheme rectangle. */
 interface GlobeQuadtreeTileLike {
+  data?: { tileBoundingRegion?: TerrainHeightRange };
   level: number;
   x: number;
   y: number;
@@ -195,7 +203,8 @@ function collectCovering(
   id: OverscaledTileID,
   ceiling: number,
   lod: SourceTileLod,
-  visible: (id: OverscaledTileID) => boolean,
+  visible: TileVisibility,
+  heights: TerrainHeightRange | undefined,
   seen: Set<string>,
   out: OverscaledTileID[],
   rendered: boolean,
@@ -204,14 +213,14 @@ function collectCovering(
   // level: its coarse rectangles stand for their whole ground extent, however
   // little of it is on screen. Splitting them without the frustum test would
   // resolve a level-0 rectangle down to the LOD's level over the whole world.
-  if (!visible(id)) {
+  if (!visible(id, heights)) {
     return;
   }
   if (id.overscaledZ < Math.min(lod.desiredZoom(id), ceiling)) {
     // Every ancestor decision is shared by the four children, so either all of
     // them split or none does; nothing here can leave a quarter uncovered.
     for (const child of id.children(ceiling)) {
-      collectCovering(child, ceiling, lod, visible, seen, out, false);
+      collectCovering(child, ceiling, lod, visible, heights, seen, out, false);
     }
     return;
   }
@@ -250,7 +259,7 @@ export function globeVisibleTileIDs(
   minZoom: number,
   targetZoom: number,
   lod?: SourceTileLod,
-  visible?: (id: OverscaledTileID) => boolean,
+  visible?: TileVisibility,
 ): OverscaledTileID[] {
   if (globe.show === false) {
     return [];
@@ -262,7 +271,7 @@ export function globeVisibleTileIDs(
   for (const tile of globe._surface._tilesToRender) {
     for (const root of tilesForRectangle(tile.rectangle, ceiling, world)) {
       if (lod) {
-        collectCovering(root, ceiling, lod, onScreen, seen, result, true);
+        collectCovering(root, ceiling, lod, onScreen, tile.data?.tileBoundingRegion, seen, result, true);
       }
       else if (!seen.has(root.key)) {
         seen.add(root.key);

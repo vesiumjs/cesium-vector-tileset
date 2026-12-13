@@ -84,7 +84,7 @@ interface ConvertFamily {
   renderLayerIds: string[];
   branch: ConvertBranch;
   workerGeometry?: import('../../data/projected-geometry').ProjectedBucketGeometry;
-  fill?: import('../../data/projected-geometry').ProjectedBucketGeometry['fill'] | FillPrimitiveGeometry[];
+  fill?: import('../../data/projected-geometry').ProjectedBucketGeometry['fill'];
   line?: import('../../data/projected-geometry').ProjectedBucketGeometry['lines'];
   circle?: import('../../data/projected-geometry').ProjectedBucketGeometry['circles'];
 }
@@ -171,11 +171,8 @@ export function beginTileConversion(
     // Fill owns distinct masked planar and clipped globe meshes, kept per
     // surface on the bucket (see convertFamilyPrims). Lines share a mesh when
     // both modes choose the same subdivision.
-    const sameSurfaceMesh = branch === 'line' && mode !== undefined
-      && surfaceGranularity(branch, canonicalZoom, mode) === surfaceGranularity(branch, canonicalZoom, SCENE3D);
-    const sameWorkerGeometry = mode === SCENE3D || mode === MORPHING
-      || branch === 'circle'
-      || sameSurfaceMesh;
+    const sameWorkerGeometry = branch !== 'line' || (mode !== undefined
+      && surfaceGranularity('line', canonicalZoom, mode, draped) === bucket.projectedGeometry?.lineGranularity);
     families.push({
       bucket,
       renderLayerIds,
@@ -241,9 +238,7 @@ export function advanceTileConversion(state: TileConversionState, budget: Budget
     // Keep their traversal in this family's existing cooperative cursor.
     state.featureWork ??= outlineBucket && state.primIndex >= prims.length
       ? convertFillOutline(state, outlineBucket, layerId, state.primIndex - prims.length, prims.length)
-      : convertOneFeature(state, family, layerId, Array.isArray(prims)
-          ? prims[state.primIndex]
-          : prims.get(state.primIndex));
+      : convertOneFeature(state, family, layerId, prims.get(state.primIndex));
     let work = state.featureWork.next();
     while (!work.done) {
       if (budget.exhausted)
@@ -260,7 +255,7 @@ export function advanceTileConversion(state: TileConversionState, budget: Budget
 function convertFamilyPrims(
   state: TileConversionState,
   family: ConvertFamily,
-): ProjectedGeometryList<{ featureIndex: number }> | FillPrimitiveGeometry[] {
+): ProjectedGeometryList<{ featureIndex: number }> {
   const { bucket } = family;
   if (family.branch === 'fill') {
     if (!(bucket instanceof FillBucket))
@@ -268,7 +263,7 @@ function convertFamilyPrims(
     // The Worker projected the surface of the mode the tile was requested
     // in; after a mode change the bucket projects and keeps the other one.
     return family.fill ??= state.draped
-      ? fillBucketPrimitives(bucket, state.tileID, state.mode, 'drape')
+      ? projectedFillGeometry(bucket, state.tileID, 'drape')
       : state.mode === undefined
         ? projectFillGeometry(fillBucketPrimitives(bucket, state.tileID, state.mode))
         : projectedFillGeometry(bucket, state.tileID, state.mode !== SCENE3D && state.mode !== MORPHING
@@ -277,7 +272,7 @@ function convertFamilyPrims(
   }
   if (family.branch === 'line') {
     return family.line ??= bucket instanceof LineBucket
-      ? (family.workerGeometry?.lines ?? projectLineGeometry(lineBucketPrimitives(bucket, state.tileID, state.mode)))
+      ? (family.workerGeometry?.lines ?? projectLineGeometry(lineBucketPrimitives(bucket, state.tileID, state.mode, state.draped)))
       : projectLineGeometry([]);
   }
   if (family.branch === 'circle') {

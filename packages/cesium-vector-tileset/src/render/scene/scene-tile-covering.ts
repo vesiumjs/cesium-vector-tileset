@@ -1,14 +1,30 @@
 import type { MapProjection, Occluder } from 'cesium';
 import type { OverscaledTileID } from '../../tile/tile-id';
-import type { GlobeLike } from './globe-covering';
+import type { GlobeLike, TerrainHeightRange } from './globe-covering';
 import type { CameraFrameSnapshot, CoveringCache, CoveringSource, CoveringTilePyramid, RenderCovering, RenderFrameState, RenderZoom } from './render-frame';
 import type { SourceTileLod } from './source-tile-lod';
-import { BoundingSphere, Intersect, SceneMode } from 'cesium';
+import { BoundingSphere, Cartesian4, Intersect, SceneMode } from 'cesium';
+import { BoundedLRUCache } from '../../tile/tile-cache';
 import { compareTileId } from '../../tile/tile-id';
 import { TilePyramid } from '../../tile/tile-pyramid';
-import { tileBoundingSphere, tileRectangle } from '../geometry/tile-bounding-sphere';
+import { terrainDisplacement, tileBoundingSphere, tileRectangle } from '../geometry/tile-bounding-sphere';
 import { globeVisibleTileIDs } from './globe-covering';
 import { cameraPoseForFrame, captureCameraForFrame, planarCoveringForFrame, sourceTileLodForFrame, zoomForFrame } from './render-frame';
+
+const flatHeights = { minimumHeight: 0, maximumHeight: 0 };
+
+// A surface tile can temporarily lack height bounds while Cesium searches
+// its ancestors. NaN must not invalidate the covering on every idle frame.
+function renderedHeights(region?: TerrainHeightRange): TerrainHeightRange {
+  return region && Number.isFinite(region.minimumHeight) && Number.isFinite(region.maximumHeight)
+    ? region
+    : flatHeights;
+}
+
+function sphereVisible(sphere: BoundingSphere, frame: RenderFrameState): boolean {
+  return frame.cullingVolume!.computeVisibility(sphere) !== Intersect.OUTSIDE
+    && (frame.mode !== SceneMode.SCENE3D || !frame.occluder || !sphere.isOccluded(frame.occluder as Occluder));
+}
 
 interface CoveringScene {
   globe?: GlobeLike;
@@ -89,7 +105,13 @@ export class SceneTileCovering {
 
   private _observedGlobe?: GlobeLike;
 
-  private _observedTiles = new Set<string>();
+  private _observedTiles = new Map<string, TerrainHeightRange>();
+
+  private _visibleHeights: TerrainHeightRange = flatHeights;
+
+  private readonly _displacement = new Cartesian4();
+
+  private readonly _raisedBounds = new BoundingSphere();
 
   private _renderedGlobe: GlobeLike = {
     _surface: { _tilesToRender: [] },
@@ -101,7 +123,9 @@ export class SceneTileCovering {
 
   private _globeCoverings = new WeakMap<object, GlobeCoveringCacheEntry>();
 
-  private _tileBounds = new WeakMap<OverscaledTileID, BoundingSphere>();
+  // Covering reconstructs IDs on camera changes. World copies and
+  // overscaled IDs share one ECEF footprint within the same grid.
+  private _tileBounds = new WeakMap<OverscaledTileID['canonical']['world'], BoundedLRUCache<string, BoundingSphere>>();
 
   private _projectedTileBounds = new WeakMap<MapProjection, WeakMap<OverscaledTileID, BoundingSphere>>();
 
@@ -256,7 +280,7 @@ export class SceneTileCovering {
             zoom.zoom,
             lod,
             frameState.cullingVolume
-              ? id => this._isVisible(id, frameState)
+              ? (id, heights) => this._isVisible(id, frameState, heights)
               : undefined,
           );
       // Retain only Globe-authorized requests across unconfirmed poses.
@@ -353,8 +377,7 @@ export class SceneTileCovering {
     return covering;
   }
 
-  private _isVisible(id: OverscaledTileID, frameState: RenderFrameState): boolean {
-    let sphere: BoundingSphere;
+  private _isVisible(id: OverscaledTileID, frameState: RenderFrameState, heights = this._visibleHeights): boolean {
     if (frameState.mode === SceneMode.COLUMBUS_VIEW) {
       const projection = frameState.mapProjection ?? frameState.camera._scene?.mapProjection;
       if (!projection)
@@ -376,16 +399,31 @@ export class SceneTileCovering {
         projected.center.z = y;
         bounds.set(id, projected);
       }
-      sphere = projected;
+      return sphereVisible(projected, frameState);
     }
-    else {
-      const cached = this._tileBounds.get(id);
-      sphere = cached ?? tileBoundingSphere(id);
-      if (!cached)
-        this._tileBounds.set(id, sphere);
+    const { world, key } = id.canonical;
+    let bounds = this._tileBounds.get(world);
+    if (!bounds)
+      this._tileBounds.set(world, bounds = new BoundedLRUCache(1024));
+    let sphere = bounds.get(key);
+    if (!sphere) {
+      sphere = tileBoundingSphere(id);
+      bounds.set(key, sphere);
     }
-    return frameState.cullingVolume!.computeVisibility(sphere) !== Intersect.OUTSIDE
-      && (frameState.mode !== SceneMode.SCENE3D || !frameState.occluder || !sphere.isOccluded(frameState.occluder as Occluder));
+    // A tile below the frustum on the ellipsoid can cover the foreground
+    // on a mountain. Test the two footprints separately so the empty space
+    // between them does not authorize additional source requests.
+    if (sphereVisible(sphere, frameState))
+      return true;
+    if (heights.minimumHeight === 0 && heights.maximumHeight === 0)
+      return false;
+    const delta = terrainDisplacement(sphere, heights.minimumHeight, heights.maximumHeight, this._displacement);
+    const raised = this._raisedBounds;
+    raised.center.x = sphere.center.x + delta.x;
+    raised.center.y = sphere.center.y + delta.y;
+    raised.center.z = sphere.center.z + delta.z;
+    raised.radius = sphere.radius + delta.w;
+    return sphereVisible(raised, frameState);
   }
 
   destroy(): void {
@@ -424,17 +462,35 @@ export class SceneTileCovering {
     const supplemented = this._supplemented;
     this._supplemented = false;
     if (globe === this._observedGlobe && tiles.length === previous.size
-      && tiles.every(tile => previous.has(`${tile.level}/${tile.x}/${tile.y}`))) {
+      && tiles.every((tile) => {
+        const last = previous.get(`${tile.level}/${tile.x}/${tile.y}`);
+        const region = renderedHeights(tile.data?.tileBoundingRegion);
+        return last && last.minimumHeight === region.minimumHeight && last.maximumHeight === region.maximumHeight;
+      })) {
       return cameraChanged && supplemented;
     }
     this._observedGlobe = globe;
-    this._observedTiles = new Set(tiles.map(tile => `${tile.level}/${tile.x}/${tile.y}`));
-    const snapshot = tiles.map(tile => Object.freeze({
-      level: tile.level,
-      x: tile.x,
-      y: tile.y,
-      rectangle: Object.freeze({ ...tile.rectangle }),
-    }));
+    previous.clear();
+    let minimumHeight = 0;
+    let maximumHeight = 0;
+    const snapshot = tiles.map((tile) => {
+      // Cesium mutates this region in place as a mesh refines or vertical
+      // exaggeration changes, even when the quadtree IDs stay the same.
+      const region = renderedHeights(tile.data?.tileBoundingRegion);
+      const heights = { minimumHeight: region.minimumHeight, maximumHeight: region.maximumHeight };
+      previous.set(`${tile.level}/${tile.x}/${tile.y}`, heights);
+      minimumHeight = Math.min(minimumHeight, heights.minimumHeight);
+      maximumHeight = Math.max(maximumHeight, heights.maximumHeight);
+      return Object.freeze({
+        level: tile.level,
+        x: tile.x,
+        y: tile.y,
+        rectangle: Object.freeze({ ...tile.rectangle }),
+        data: { tileBoundingRegion: heights },
+      });
+    });
+    // Loaded fallback tiles have no single terrain rectangle to test against.
+    this._visibleHeights = { minimumHeight, maximumHeight };
     this._renderedGlobe = Object.freeze({
       _surface: Object.freeze({
         _tilesToRender: Object.freeze(snapshot),

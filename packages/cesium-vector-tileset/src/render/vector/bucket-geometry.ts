@@ -34,7 +34,7 @@ export function projectWorkerBuckets(buckets: readonly Bucket[], tileID: Oversca
       projectedFillGeometry(bucket, tileID, surface);
     }
     else if (bucket instanceof LineBucket) {
-      const primitives = lineBucketPrimitives(bucket, tileID, SCENE3D);
+      const primitives = lineBucketPrimitives(bucket, tileID, SCENE3D, surface === 'drape');
       // Dash rows depend on the scene atlas. Pattern-only families were
       // excluded above; only families with a solid member prepare strips.
       const solid = bucket.layers.some((layer) => {
@@ -48,6 +48,7 @@ export function projectWorkerBuckets(buckets: readonly Bucket[], tileID: Oversca
           }, tileID.canonical))
         : undefined;
       bucket.projectedGeometry = {
+        lineGranularity: surfaceGranularity('line', tileID.canonical.z, SCENE3D, surface === 'drape'),
         lines: projectLineGeometry(primitives, prepared),
       };
       lineGeometryCache.delete(bucket);
@@ -65,12 +66,16 @@ export function projectedFillGeometry(bucket: FillBucket, tileID: TileID, surfac
   const projected = bucket.projectedGeometry ??= {};
   const key = surface === 'planar'
     ? 'fillPlanar'
-    : 'fill';
+    : surface === 'drape'
+      ? 'drape'
+      : 'fill';
   let geometry = projected[key];
   if (!geometry) {
-    geometry = projected[key] = projectFillGeometry(fillBucketPrimitives(bucket, tileID, surface === 'planar'
-      ? COLUMBUS_VIEW
-      : SCENE3D));
+    geometry = projected[key] = projectFillGeometry(surface === 'drape'
+      ? fillBucketPrimitives(bucket, tileID, SCENE3D, 'drape')
+      : fillBucketPrimitives(bucket, tileID, surface === 'planar'
+          ? COLUMBUS_VIEW
+          : SCENE3D));
     // The packed owner replaces the per-polygon projection buffers.
     fillGeometryCache.delete(bucket);
   }
@@ -232,10 +237,12 @@ function projectFillOutlines(bucket: FillBucket, tileID: TileID, surface: Projec
   const canonical = 'canonical' in tileID
     ? tileID.canonical
     : tileID;
-  if (surface === 'planar')
+  if (surface === 'planar') {
     projected.fillPlanarOutlines ??= projectOutlineTopology(bucket, canonical, 1, true);
-  else
-    projected.fillOutlines ??= projectOutlineTopology(bucket, canonical, surfaceGranularity('fill', canonical.z, SCENE3D), false);
+  }
+  else if (!projected.fillOutlines || (surface === 'drape' && !projected.drape)) {
+    projected.fillOutlines = projectOutlineTopology(bucket, canonical, surfaceGranularity('fill', canonical.z, SCENE3D, surface === 'drape'), false);
+  }
 }
 
 function projectOutlineTopology(bucket: FillBucket, tileID: CanonicalTileID, granularity: number, planar: boolean): ProjectedGeometryList<readonly FillOutlinePath[]> {
@@ -325,25 +332,29 @@ export function fillBucketPrimitives(
   tileID: TileID,
   mode: number | undefined,
   output: 'pattern',
+  draped?: boolean,
 ): FillPatternGeometry[];
 export function fillBucketPrimitives(
   bucket: FillBucket,
   tileID: TileID,
   mode?: number,
   output?: 'pattern' | 'drape',
+  draped = false,
 ): FillPrimitiveGeometry[] {
   const planar = mode !== undefined && mode !== SCENE3D && mode !== MORPHING;
   if (output !== 'pattern') {
-    projectFillOutlines(bucket, tileID, planar
-      ? 'planar'
-      : 'globe');
+    projectFillOutlines(bucket, tileID, output === 'drape'
+      ? 'drape'
+      : planar
+        ? 'planar'
+        : 'globe');
   }
   const canonical = 'canonical' in tileID
     ? tileID.canonical
     : tileID;
   const subdivision = output === 'drape' || mode === undefined
     ? 1
-    : surfaceGranularity('fill', canonical.z, mode);
+    : surfaceGranularity('fill', canonical.z, mode, draped);
   const pixelMask = planar && output !== 'drape';
   const surfaceKey = `${geometryCacheKey(tileID, subdivision)}${pixelMask ? '/pixel-mask' : ''}`;
   const key = output
@@ -552,13 +563,14 @@ export function lineBucketPrimitives(
   bucket: LineBucket,
   tileID: TileID,
   mode?: number,
+  draped = false,
 ): LinePrimitiveGeometry[] {
   const canonical = 'canonical' in tileID
     ? tileID.canonical
     : tileID;
   const granularity = mode === undefined
     ? 1
-    : surfaceGranularity('line', canonical.z, mode);
+    : surfaceGranularity('line', canonical.z, mode, draped);
   const key = geometryCacheKey(canonical, granularity);
   const cached = lineGeometryCache.get(bucket)?.get(key);
   if (cached) {

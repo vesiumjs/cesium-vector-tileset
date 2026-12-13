@@ -1,7 +1,7 @@
 {
   "name": "cesium-vector-tileset",
   "type": "module",
-  "version": "1.1.0",
+  "version": "2.0.0",
   "description": "Render vector tiles in Cesium with MapLibre styles",
   "license": "MIT",
   "homepage": "https://github.com/vesiumjs/cesium-vector-tileset#readme",
@@ -51,7 +51,7 @@
     "@types/murmurhash-js": "^1.0.7",
     "@types/regenerate": "^1.4.3",
     "@unicode/unicode-17.0.0": "^2.1.1",
-    "cesium": "^1.146.0",
+    "cesium": "^1.148.1",
     "regenerate": "^1.5.0"
   },
   "publishConfig": {

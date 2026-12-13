@@ -1,19 +1,11 @@
 import type { Primitive } from 'cesium';
+import type { NativeTexture } from '../../cesium-internals';
 import type { PreparedLinePositionTexture } from '../geometry/line-position-packing';
 import { PixelDatatype, PixelFormat } from 'cesium';
 import { Sampler, Texture } from '../../cesium-internals';
 
 type PrimitiveOptions = NonNullable<ConstructorParameters<typeof Primitive>[0]>;
 type LineAppearance = NonNullable<PrimitiveOptions['appearance']> & { uniforms: Record<string, unknown> };
-
-interface NativeTexture {
-  readonly width: number;
-  readonly height: number;
-  readonly sizeInBytes: number;
-  copyFrom: (options: { source: { width: number; height: number; arrayBufferView: Uint32Array }; xOffset: number; yOffset: number }) => void;
-  destroy: () => void;
-  isDestroyed: () => boolean;
-}
 
 /**
  * Rewritten vertex shaders by source text. Every line primitive builds its own
@@ -50,54 +42,13 @@ function rewritePositionShader(source: string): string {
   if (!main.test(source))
     throw new TypeError('line position texture requires a line vertex shader main function');
   return `
-precision highp int;
-uniform highp usampler2D lineRecord_texture;
+uniform highp sampler2D lineRecord_texture;
 uniform int lineRecord_width;
-uniform int lineRecord_stride3D;
-uniform highp ivec4 lineRecord_words3D[12];
-uniform int lineRecord_stride2D;
 uniform int lineRecord_start2D;
-uniform highp ivec4 lineRecord_words2D[12];
 in float a_lineRecord;
-highp uvec4 lineRecord0;
-highp uvec4 lineRecord1;
-highp uvec4 lineRecord2;
-int lineRecord_offset;
-highp uvec4 lineRecord_texel(int texel)
+vec4 lineRecord_texel(int texel)
 {
     return texelFetch(lineRecord_texture, ivec2(texel % lineRecord_width, texel / lineRecord_width), 0);
-}
-highp uint lineRecord_part(int part)
-{
-    int lane = lineRecord_offset + part;
-    if (lane < 4) return lineRecord0[lane];
-    if (lane < 8) return lineRecord1[lane - 4];
-    return lineRecord2[lane - 8];
-}
-void lineRecord_load(int word, int stride)
-{
-    int texel = word >> 2;
-    lineRecord_offset = word & 3;
-    lineRecord0 = uvec4(0u);
-    lineRecord1 = uvec4(0u);
-    lineRecord2 = uvec4(0u);
-    if (stride > 0)
-        lineRecord0 = lineRecord_texel(texel);
-    if (lineRecord_offset + stride > 4)
-        lineRecord1 = lineRecord_texel(texel + 1);
-    if (lineRecord_offset + stride > 8)
-        lineRecord2 = lineRecord_texel(texel + 2);
-}
-highp uint lineRecord_word(ivec4 descriptor)
-{
-    highp uint prefix = uint(descriptor.z);
-    if (descriptor.y == 0) return prefix;
-    int part = descriptor.x >> 5;
-    int shift = descriptor.x & 31;
-    highp uint word = lineRecord_part(part) >> uint(shift);
-    if (shift + descriptor.y > 32)
-        word |= lineRecord_part(part + 1) << uint(32 - shift);
-    return prefix | (word & uint(descriptor.w));
 }
 ${source.replace(main, match => `${match}
 ${(['3D', '2D'] as const).map(track => `
@@ -109,43 +60,42 @@ ${(['3D', '2D'] as const).map(track => `
       ? '0.0'
       : '1.0'})
     {
-        lineRecord_load(${track === '2D'
+        int start = ${track === '2D'
           ? 'lineRecord_start2D + '
-          : ''}int(a_lineRecord) * lineRecord_stride${track}, lineRecord_stride${track});
-${[
-  `position${track}High`,
-  `position${track}Low`,
-  `prevOffset${track}`,
-  `nextOffset${track}`,
-].map((name, index) => `        ${name} = uintBitsToFloat(uvec3(${[0, 1, 2].map(component => `lineRecord_word(lineRecord_words${track}[${index * 3 + component}])`).join(', ')}));`).join('\n')}
+          : ''}int(a_lineRecord) * 3;
+        vec4 a = lineRecord_texel(start);
+        vec4 b = lineRecord_texel(start + 1);
+        vec4 c = lineRecord_texel(start + 2);
+        position${track}High = a.xyz;
+        position${track}Low = vec3(a.w, b.xy);
+        prevOffset${track} = vec3(b.zw, c.x);
+        nextOffset${track} = c.yzw;
     }
 `).join('')}
 `)}`;
 }
+
+const UPLOAD_BYTES = 256 * 1024;
 
 /** Immutable source positions. Native vertices retain their shared record IDs. */
 export class LinePositionTexture {
   readonly texture: NativeTexture;
   readonly appearance: LineAppearance;
 
-  private _values?: Uint32Array;
+  private _values?: Float32Array;
 
   constructor(prepared: PreparedLinePositionTexture, appearance: PrimitiveOptions['appearance'], context: object) {
     if (!appearance)
       throw new TypeError('line position texture requires an appearance');
     if (!(context as { webgl2: boolean }).webgl2)
       throw new TypeError('line position texture requires Native WebGL2 texture support');
-    const { spatial, planar, planarStart, width, height, values } = prepared;
+    const { planarStart, width, height, values } = prepared;
     const shader = positionShader(appearance.vertexShaderSource);
     const uniforms = {
       ...(appearance as LineAppearance).uniforms,
       lineRecord_texture: undefined as NativeTexture | undefined,
       lineRecord_width: width,
-      lineRecord_stride3D: spatial.stride,
-      lineRecord_words3D: spatial.descriptors,
-      lineRecord_stride2D: planar.stride,
       lineRecord_start2D: planarStart,
-      lineRecord_words2D: planar.descriptors,
     };
     this.appearance = Object.create(Object.getPrototypeOf(appearance), {
       ...Object.getOwnPropertyDescriptors(appearance),
@@ -157,27 +107,35 @@ export class LinePositionTexture {
         enumerable: true,
       },
     }) as LineAppearance;
-    // Allocation and bounded row writes belong to separate render admissions.
+    // A whole page that fits one upload step can initialize storage directly.
+    // Larger pages retain bounded row writes across render admissions.
+    const initialize = values.byteLength <= UPLOAD_BYTES;
     this.texture = new Texture({
       context,
       width,
       height,
-      pixelFormat: PixelFormat.RGBA_INTEGER,
-      pixelDatatype: PixelDatatype.UNSIGNED_INT,
+      source: initialize
+        ? { width, height, arrayBufferView: values }
+        : undefined,
+      pixelFormat: PixelFormat.RGBA,
+      pixelDatatype: PixelDatatype.FLOAT,
       sampler: Sampler.NEAREST,
       flipY: false,
     });
-    this._values = values;
+    if (!initialize)
+      this._values = values;
     uniforms.lineRecord_texture = this.texture;
   }
 
   * upload(): Generator<void> {
     const values = this._values;
-    if (!values)
+    if (!values) {
+      yield;
       return;
+    }
     const width = this.texture.width;
     const height = this.texture.height;
-    const rows = Math.max(1, Math.floor(256 * 1024 / (width * 16)));
+    const rows = Math.max(1, Math.floor(UPLOAD_BYTES / (width * 16)));
     for (let row = 0; row < height; row += rows) {
       const count = Math.min(rows, height - row);
       this.texture.copyFrom({

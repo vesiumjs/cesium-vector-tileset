@@ -736,11 +736,8 @@ function bucketHasZoomDependentPaint(bucket: Bucket): boolean {
 }
 
 /**
- * Whether the tile's extrusion paints depend on zoom. Extrusion geometry and
- * lighting are baked per feature, so a zoom-dependent extrusion paint needs a
- * zoom-bucket key; a constant one (Liberty's height/base/color are all
- * source-driven) must not rebuild when an unrelated zoom-dependent layer -
- * a road width ramp, a label size - moves the record's own zoom flag.
+ * Extrusion geometry bakes paint per feature. Only changes to its own
+ * zoom-dependent properties should invalidate it when the camera moves.
  */
 function hasZoomDependentExtrusionPaint(buckets: readonly Bucket[]): boolean {
   return buckets.some(bucket => bucket instanceof FillExtrusionBucket && bucketHasZoomDependentPaint(bucket));

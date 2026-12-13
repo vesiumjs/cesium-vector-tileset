@@ -109,6 +109,7 @@ export class TilesetRenderer {
   private _lastShow?: boolean;
 
   private readonly _heightReference: HeightReference;
+  private readonly _clampTerrain: boolean;
   private readonly _transformRequest?: RequestTransformFunction;
   private _backgroundRenderer = new BackgroundRenderer();
 
@@ -161,6 +162,7 @@ export class TilesetRenderer {
     });
     this._styleSpec = options.style;
     this._heightReference = options.heightReference ?? HeightReference.NONE;
+    this._clampTerrain = this._heightReference === HeightReference.CLAMP_TO_TERRAIN || this._heightReference === HeightReference.CLAMP_TO_GROUND;
     this._transformRequest = options.transformRequest;
     this._zoomLevelsToOverscale = Math.max(0, options.zoomLevelsToOverscale ?? 4);
     this.showCreditsOnScreen = options.showCreditsOnScreen ?? true;
@@ -178,7 +180,7 @@ export class TilesetRenderer {
     const picking = new FeaturePicking(options.allowPicking);
     this.vector = new VectorTileRenderer(1, this.style.dashAtlas, picking);
     this.raster = new RasterTileRenderer(picking);
-    this.pattern = new PatternTileRenderer(picking);
+    this.pattern = new PatternTileRenderer(picking, this._clampTerrain);
     this.symbol = new SymbolTileRenderer(picking, this.terrain);
     this.publishQueue = new TilePublishQueue({
       vector: this.vector,
@@ -403,7 +405,7 @@ export class TilesetRenderer {
    * `submittedCommands` counts commands added in this tileset's last update,
    * before Cesium's visibility, frustum, and OIT processing.
    * `gpuMemory` covers tile residency; `renderPassGpuBytes` reports this
-   * tileset's offscreen attachments separately from the tile cache budget.
+   * tileset's terrain textures and offscreen attachments separately from the tile cache budget.
    */
   stats(): TilesetStats {
     this._assertNotDestroyed();
@@ -420,7 +422,7 @@ export class TilesetRenderer {
       raster,
       featureIndexes: this.residency.featureIndexCount,
       gpuMemory: this.residency.memoryStats(),
-      renderPassGpuBytes: this.commands.extrusionGpuBytes,
+      renderPassGpuBytes: this.commands.gpuBytes,
       submittedCommands: this._lastSubmittedCommands,
     };
   }
@@ -687,7 +689,9 @@ export class TilesetRenderer {
     // Later tile requests project only this mode's fill surface.
     this.style.projectedSurface = sceneMode === SceneMode.SCENE2D || sceneMode === SceneMode.COLUMBUS_VIEW
       ? 'planar'
-      : 'globe';
+      : sceneMode === SceneMode.SCENE3D && isClampHeightReference(this._heightReference)
+        ? 'drape'
+        : 'globe';
 
     // The scene globe is reachable through the frame state via the camera's
     // private Scene back-reference (frameState.camera._scene.globe); the
@@ -695,6 +699,7 @@ export class TilesetRenderer {
     // Read it fresh every frame so a globe added or swapped later takes
     // effect. Only its completed rendered tile selection supplies coverage.
     this.covering.observe(frameState.camera._scene);
+    this.terrain.observe(frameState.camera._scene);
 
     const coverings: Array<{
       sourceId: string;
@@ -881,7 +886,6 @@ export class TilesetRenderer {
       this.style.getLayer(this.style.getLayerOrder()[0])?.getCrossfadeParameters(),
     );
     this._memoryBudgetDirty = this.placement.tickFades() || this._memoryBudgetDirty;
-    this.terrain.observe(frameState.camera._scene);
     this.placement.update(frameState, stages, this.evaluation.zoom);
     // Publishing can add several renderer records after the renderable IDs
     // have already stabilized. Sync after all tracks' mutations, while a
@@ -921,7 +925,9 @@ export class TilesetRenderer {
     // Newly queued resources enter Native preparation on the next frame.
     this.collections.updateChildren(frameState, pumped);
     this.draped.prepare(frameState, visibility);
-    this.commands.prepare(frameState, firstCommand, this.mode, visibility, this.covering.scene);
+    this.commands.prepare(frameState, firstCommand, this.mode, visibility, this.covering.scene, this._clampTerrain
+      ? this.terrain
+      : undefined);
     this._lastSubmittedCommands = (frameState.commandList?.length ?? firstCommand) - firstCommand;
     // Symbol atlases and picking data must survive the last old color frame.
     // Native afterRender also covers both date-line viewports before release.

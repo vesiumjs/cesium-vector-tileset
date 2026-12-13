@@ -1,4 +1,4 @@
-import type { Camera, CreditDisplay, CullingVolume, MapProjection, Scene } from 'cesium';
+import type { Camera, CreditDisplay, CullingVolume, Globe, MapProjection, Scene } from 'cesium';
 import type { WorldCoordinateHelper } from '../../geo/world-coordinate-helper';
 import type { OverscaledTileID } from '../../tile/tile-id';
 import type { TileCovering } from '../../tile/tile-pyramid';
@@ -10,7 +10,7 @@ import type { GlobeLike } from './globe-covering';
 import type { TerrainGlobe } from './terrain-height';
 import { Cartesian3, Math as CesiumMath, GeographicProjection, SceneMode, WebMercatorProjection } from 'cesium';
 import { MAX_TILE_ZOOM } from '../../geo/world-bounds';
-import { cameraOrientation, columbusCameraFocus, globeCameraFocus } from './camera-focus';
+import { cameraOrientation, columbusCameraFocus, ellipsoidPaintFocus, globeCameraFocus, terrainCameraFocus } from './camera-focus';
 import { cameraZoom, mapZoomToSourceZoom, planarCameraBounds, planarTileIDs } from './covering';
 import { sourceLodCamera, SourceTileLod } from './source-tile-lod';
 
@@ -27,7 +27,7 @@ export interface RenderFrameState {
     viewMatrix?: ArrayLike<number>;
     /** Camera's owning scene supplies the rendered globe and CSS canvas size. */
     _scene?: Partial<Pick<Scene, 'primitives' | 'requestRender' | 'requestRenderMode' | 'mode' | 'preUpdate' | 'preRender' | 'postRender' | 'verticalExaggeration' | 'verticalExaggerationRelativeHeight'>> & {
-      globe?: GlobeLike & TerrainGlobe;
+      globe?: GlobeLike & TerrainGlobe & Partial<Pick<Globe, 'depthTestAgainstTerrain' | 'translucency'>>;
       canvas?: HTMLCanvasElement;
       mapProjection?: MapProjection;
       vectorProvider?: VectorDrapingProvider;
@@ -115,6 +115,8 @@ interface CameraCache {
   sourceLodCamera: ReturnType<typeof sourceLodCamera>;
   sourceLodMeasured: boolean;
   focus?: CameraFocus;
+  terrainFocus?: CameraFocus;
+  paintFocus?: CameraFocus;
   sourceLods: WeakMap<object, { camera: CameraCache; source: CoveringSource; sourceZoom: number; minZoom: number; maxZoom: number; round: boolean; reparse: boolean; lod: SourceTileLod }>;
   zoom?: number;
   styleZoom?: number;
@@ -156,7 +158,7 @@ function zoomForCamera(frame: RenderFrameState, cache: CoveringCache, sceneMode?
   const frustumWidth = frustum.width ?? (frustum.right !== undefined && frustum.left !== undefined
     ? frustum.right - frustum.left
     : undefined);
-  if (previous && previous.mode === mode && previous.projection === projection
+  const samePose = previous && previous.mode === mode && previous.projection === projection
     && previous.width === width && previous.height === height
     && previous.fovY === fovY && previous.aspectRatio === aspectRatio && previous.frustumWidth === frustumWidth
     && previous.frustumTop === frustum.top && previous.frustumBottom === frustum.bottom
@@ -169,7 +171,14 @@ function zoomForCamera(frame: RenderFrameState, cache: CoveringCache, sceneMode?
     // Near-identical bases can cross the finite-focus boundary. Preserve
     // normalization reuse only while the actual projection/focus agrees.
     && (mode === SceneMode.SCENE2D || Cartesian3.equals(previous.direction, camera.directionWC)
-      || Boolean(previous.focus) === Boolean(focusForCamera(camera, mode, projection, width, height)))) {
+      || Boolean(previous.focus) === Boolean(focusForCamera(camera, mode, projection, width, height)));
+  const focus = samePose
+    ? previous.focus
+    : focusForCamera(camera, mode, projection, width, height);
+  const terrainFocus = mode === SceneMode.SCENE3D
+    ? terrainCameraFocus(camera, projection, width, height, focus)
+    : undefined;
+  if (samePose && previous.terrainFocus === terrainFocus) {
     previous.frame = frame;
     previous.frameNumber = frame.frameNumber;
     return previous;
@@ -181,15 +190,18 @@ function zoomForCamera(frame: RenderFrameState, cache: CoveringCache, sceneMode?
     width,
     height,
   };
-  const focus = focusForCamera(camera, mode, projection, width, height);
   // Source selection uses its optical focus and coarsens distant tiles.
   const zoom = focus?.zoom ?? cameraZoom(input) ?? previous?.zoom ?? cameraZoom({ ...input, sampleY: height - 1 });
-  const styleZoom = (mode === SceneMode.SCENE3D || !focus) && zoom !== undefined && previous?.styleZoom !== undefined
+  const paintFocus = mode === SceneMode.SCENE3D
+    ? terrainFocus ?? ellipsoidPaintFocus(camera, projection, focus)
+    : focus;
+  const paintZoom = paintFocus?.zoom ?? zoom;
+  const styleZoom = (mode === SceneMode.SCENE3D || !focus) && paintZoom !== undefined && previous?.styleZoom !== undefined
     && previous.mode === mode && previous.projection === projection
     && previous.width === width && previous.height === height
-    && Math.abs(zoom - previous.styleZoom) < STYLE_ZOOM_TOLERANCE
+    && Math.abs(paintZoom - previous.styleZoom) < STYLE_ZOOM_TOLERANCE
     ? previous.styleZoom
-    : zoom;
+    : paintZoom;
   const current: CameraCache = {
     frame,
     frameNumber: frame.frameNumber,
@@ -217,6 +229,8 @@ function zoomForCamera(frame: RenderFrameState, cache: CoveringCache, sceneMode?
     sourceLodCamera: undefined,
     sourceLodMeasured: false,
     focus,
+    terrainFocus,
+    paintFocus,
     sourceLods: previous?.sourceLods ?? new WeakMap(),
     zoom,
     styleZoom,
@@ -227,8 +241,9 @@ function zoomForCamera(frame: RenderFrameState, cache: CoveringCache, sceneMode?
 
 /** Symbol perspective distance uses the same units as the Native view clip W. */
 function cameraCenterDistance(camera: CameraCache): number | undefined {
-  if (camera.focus)
-    return camera.focus.cameraToCenterDistance;
+  const focus = camera.paintFocus;
+  if (focus)
+    return focus.cameraToCenterDistance;
   if (camera.mode === SceneMode.COLUMBUS_VIEW) {
     if (!(camera.projection instanceof GeographicProjection || camera.projection instanceof WebMercatorProjection)
       || camera.zoom === undefined || camera.fovY === undefined) {
@@ -274,7 +289,7 @@ export function captureCameraForFrame(frame: RenderFrameState, cache: CoveringCa
   // ECEF translation and keeps stationary collision layouts perpetually dirty.
   if (!camera.viewMatrix) {
     camera.viewMatrix = Object.freeze(Array.from(viewMatrix));
-    camera.orientation = cameraOrientation(frame.camera, mode, camera.projection, camera.focus?.center);
+    camera.orientation = cameraOrientation(frame.camera, mode, camera.projection, (camera.terrainFocus ?? camera.focus)?.center);
   }
   return Object.freeze({
     frameNumber: frame.frameNumber,
@@ -306,7 +321,10 @@ export function cameraBearingForFrame(frame: RenderFrameState, snapshot?: Camera
   const width = canvas?.clientWidth ?? frame.context?.drawingBufferWidth ?? 0;
   const height = canvas?.clientHeight ?? frame.context?.drawingBufferHeight ?? 0;
   const focus = focusForCamera(frame.camera, mode, projection, width, height);
-  return cameraOrientation(frame.camera, mode, projection, focus?.center)?.bearing;
+  const terrain = mode === SceneMode.SCENE3D
+    ? terrainCameraFocus(frame.camera, projection, width, height, focus)
+    : undefined;
+  return cameraOrientation(frame.camera, mode, projection, (terrain ?? focus)?.center)?.bearing;
 }
 
 /** Stable identity of the camera pose and viewport, excluding near/far clipping. */

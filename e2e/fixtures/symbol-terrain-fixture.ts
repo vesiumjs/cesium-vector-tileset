@@ -1,7 +1,7 @@
 import type { StyleSpecification } from '@maplibre/maplibre-gl-style-spec';
 import type { FeatureCollection, Point } from 'geojson';
 import type { TestTileset, TestViewer } from './browser-types';
-import { Cartesian3, Cartographic, Math as CesiumMath, Color, CustomHeightmapTerrainProvider, GeographicTilingScheme, SceneTransforms, Viewer } from 'cesium';
+import { Cartesian3, Cartographic, Math as CesiumMath, Color, CustomHeightmapTerrainProvider, GeographicTilingScheme, HeightReference, SceneTransforms, Viewer, WebMercatorTilingScheme } from 'cesium';
 import { CesiumVectorTileset } from '../../packages/cesium-vector-tileset';
 import 'cesium/Build/Cesium/Widgets/widgets.css';
 
@@ -53,13 +53,71 @@ const data: FeatureCollection<Point> = {
     },
   })),
 };
+const marker = [center.longitude - 0.015, center.latitude];
+const road = [center.longitude + 0.015, center.latitude];
+const hiddenRoad = [
+  center.longitude,
+  north(8000),
+];
+const park = [
+  center.longitude + 0.04,
+  north(-3000),
+];
 const style: StyleSpecification = {
   version: 8,
   transition: { duration: 0, delay: 0 },
   sources: {
+    park: {
+      type: 'geojson',
+      data: {
+        type: 'Polygon',
+        coordinates: [
+          [
+            [park[0] - 0.004, park[1] - 0.004],
+            [park[0] + 0.004, park[1] - 0.004],
+            [park[0] + 0.004, park[1] + 0.004],
+            [park[0] - 0.004, park[1] + 0.004],
+            [park[0] - 0.004, park[1] - 0.004],
+          ],
+        ],
+      },
+    },
     points: { type: 'geojson', data },
+    marker: {
+      type: 'geojson',
+      data: { type: 'Point', coordinates: marker },
+    },
+    road: {
+      type: 'geojson',
+      data: {
+        type: 'MultiLineString',
+        // A diagonal keeps the projected width measurable at grazing pitch.
+        coordinates: [road, hiddenRoad].map(([lon, lat]) => [
+          [lon - 0.006, lat - 0.004],
+          [lon + 0.006, lat + 0.004],
+        ]),
+      },
+    },
   },
   layers: [
+    {
+      id: 'park',
+      type: 'fill',
+      source: 'park',
+      paint: { 'fill-color': '#00ff00', 'fill-opacity': 0.5 },
+    },
+    {
+      id: 'marker',
+      type: 'circle',
+      source: 'marker',
+      paint: { 'circle-color': '#0000ff', 'circle-radius': 8 },
+    },
+    {
+      id: 'road',
+      type: 'line',
+      source: 'road',
+      paint: { 'line-color': '#00ff00', 'line-width': 14 },
+    },
     {
       id: 'icons',
       type: 'symbol',
@@ -100,6 +158,9 @@ function measure(canvas: HTMLCanvasElement, pixels: Uint8Array, expected: { x: n
 }
 
 async function createSymbolTerrain() {
+  const scheme = location.search === '?mercator'
+    ? new WebMercatorTilingScheme()
+    : new GeographicTilingScheme();
   const viewer = new Viewer('cesium', {
     baseLayer: false,
     animation: false,
@@ -121,14 +182,22 @@ async function createSymbolTerrain() {
     terrainProvider: new CustomHeightmapTerrainProvider({
       width: 33,
       height: 33,
-      tilingScheme: new GeographicTilingScheme(),
+      tilingScheme: scheme,
       callback: (x, y, level) => {
-        const rectangle = new GeographicTilingScheme().tileXYToRectangle(x, y, level);
+        const rectangle = scheme.tileXYToNativeRectangle(x, y, level);
         const heights = new Float32Array(33 * 33);
         for (let row = 0; row < 33; row++) {
           for (let column = 0; column < 33; column++) {
-            const longitude = CesiumMath.toDegrees(rectangle.west + (rectangle.east - rectangle.west) * column / 32);
-            const latitude = CesiumMath.toDegrees(rectangle.north - (rectangle.north - rectangle.south) * row / 32);
+            const location = new Cartesian3(rectangle.west + (rectangle.east - rectangle.west) * column / 32, rectangle.north - (rectangle.north - rectangle.south) * row / 32, 0);
+            const projected = scheme instanceof WebMercatorTilingScheme
+              ? scheme.projection.unproject(location)
+              : undefined;
+            const longitude = projected
+              ? CesiumMath.toDegrees(projected.longitude)
+              : location.x;
+            const latitude = projected
+              ? CesiumMath.toDegrees(projected.latitude)
+              : location.y;
             heights[row * 33 + column] = hillHeight(longitude, latitude);
           }
         }
@@ -136,6 +205,7 @@ async function createSymbolTerrain() {
       },
     }),
   }) as unknown as TestViewer;
+  viewer.scene.globe.depthTestAgainstTerrain = scheme instanceof WebMercatorTilingScheme;
   viewer.scene.globe.baseColor = Color.BLACK;
   viewer.scene.globe.showGroundAtmosphere = false;
   viewer.scene.globe.enableLighting = false;
@@ -149,6 +219,8 @@ async function createSymbolTerrain() {
   viewer.scene.renderError.addEventListener((_scene, error: Error) => errors.push(error.stack ?? error.message));
   const tileset = new CesiumVectorTileset({
     style: structuredClone(style),
+    heightReference: HeightReference.CLAMP_TO_GROUND,
+    allowPicking: true,
   }) as unknown as TestTileset;
   const image = {
     width: 16,
@@ -189,6 +261,20 @@ async function createSymbolTerrain() {
         : []));
       return {
         errors,
+        surfaces: [marker, road, hiddenRoad, park].map(([lon, lat], index) => {
+          const ground = viewer.scene.globe.getHeight(Cartographic.fromDegrees(lon, lat));
+          const p = SceneTransforms.worldToWindowCoordinates(scene, Cartesian3.fromDegrees(lon, lat, ground))!;
+          const offset = ((viewer.canvas.height - 1 - Math.floor(p.y)) * viewer.canvas.width + Math.floor(p.x)) * 4;
+          return {
+            ground,
+            x: p.x,
+            y: p.y,
+            channel: pixels![offset + (index === 0
+              ? 2
+              : 1)],
+            picked: !!viewer.scene.pick(p),
+          };
+        }),
         points: points.map((point) => {
           // The drawn terrain, not the analytic surface, is the reference.
           const ground = viewer.scene.globe.getHeight(Cartographic.fromDegrees(point.longitude, point.latitude));

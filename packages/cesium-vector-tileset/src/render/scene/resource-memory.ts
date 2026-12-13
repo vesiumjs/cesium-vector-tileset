@@ -3,10 +3,11 @@ import type { NativePrimitiveRuntime } from '../geometry/geometry-primitive';
 import { BufferPointCollection, BufferPolygonCollection, PointPrimitiveCollection, Primitive, PrimitiveCollection } from 'cesium';
 import { componentDatatypeSize } from '../../cesium-internals';
 import { geometryBytes } from '../geometry/geometry-bytes';
-import { GeometryPrimitive } from '../geometry/geometry-primitive';
 import { lineInputs } from '../geometry/line-input';
 
 const primitiveBytes = new WeakMap<object, number>();
+// Geometry owners report immutable auxiliary storage before becoming ready.
+export const primitiveTextureBytes = new WeakMap<Primitive, number>();
 const uploadedPrimitives = new WeakSet<Primitive>();
 const sharedPrimitives = new WeakMap<object, { primitive: Primitive; additionalBytes: number }>();
 
@@ -97,8 +98,7 @@ export function captureUploadedPrimitiveBytes(primitive: Primitive): boolean {
     // Native exposes a getter, not getIndexBuffer().
     add(vertexArray.indexBuffer);
   }
-  if (primitive instanceof GeometryPrimitive)
-    bytes += primitive.positionTexture?.sizeInBytes ?? 0;
+  bytes += primitiveTextureBytes.get(primitive) ?? 0;
   primitiveBytes.set(primitive, bytes);
   uploadedPrimitives.add(primitive);
   return true;

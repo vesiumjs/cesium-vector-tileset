@@ -33,6 +33,7 @@ import { FeaturePicking } from '../scene/feature-picking';
 import { LayerCollections } from '../scene/layer-collections';
 import { destroyPrimitiveResources } from '../scene/primitive-tile-update';
 import { collectionGpuBytes } from '../scene/resource-memory';
+import { TERRAIN_FRAGMENT, TERRAIN_VERTEX } from '../scene/terrain-atlas';
 import { RasterCoverage, rasterParentTransform, tilePosition, tilePositionKey } from './raster-coverage';
 import {
   rasterGeometryKey,
@@ -217,8 +218,10 @@ export interface RasterTileUpdate extends PrimitiveTileUpdate {
  * framebuffer contribution as MapLibre's PRE_MULTIPLIED_ALPHA_BLEND pass.
  */
 const RASTER_MATERIAL_SOURCE = `
+${TERRAIN_FRAGMENT}
 czm_material czm_getMaterial(czm_materialInput materialInput)
 {
+    cvt_surfaceDepth();
     czm_material material = czm_getDefaultMaterial(materialInput);
     if (u_coverage_size > 0.0) {
         ivec2 size = ivec2(u_coverage_size);
@@ -412,6 +415,25 @@ interface BuiltRasterPrimitive {
 
 function rasterAppearance(material: Material): EllipsoidSurfaceAppearance {
   return new EllipsoidSurfaceAppearance({
+    vertexShaderSource: `
+${TERRAIN_VERTEX}
+in vec3 position3DHigh;
+in vec3 position3DLow;
+in vec2 st;
+in float batchId;
+out vec3 v_positionMC;
+out vec3 v_positionEC;
+out vec2 v_st;
+void main(){
+    vec4 p=czm_computePosition();
+    v_positionMC=position3DHigh+position3DLow;
+    vec3 lift=cvt_terrainOffset(v_positionMC);
+    p.xyz+=lift;
+    v_positionMC+=lift;
+    v_positionEC=(czm_modelViewRelativeToEye*p).xyz;
+    v_st=st;
+    gl_Position=czm_modelViewProjectionRelativeToEye*p;
+}`,
     material,
     flat: true,
     faceForward: true,

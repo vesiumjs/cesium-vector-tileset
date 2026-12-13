@@ -1,7 +1,7 @@
 import type { BoundingRectangle, Camera, Cartesian3, PrimitiveCollection, SceneMode } from 'cesium';
 import type { GeometryBatchTable } from './render/geometry/geometry-primitive';
 import type { PrimitivePipelineApi } from './render/geometry/primitive-pipeline';
-import type { DrapingProviderRuntime, SurfaceShaderSet, SurfaceShaderSource } from './render/scene/draped-surface-pass';
+import type { DepthCommand, DrapingProviderRuntime, SurfaceShaderSet, SurfaceShaderSource } from './render/scene/draped-surface-pass';
 import type { RenderFrameState } from './render/scene/render-frame';
 import * as Cesium from 'cesium';
 
@@ -74,6 +74,7 @@ export interface EncodedPosition {
 }
 
 interface CesiumInternals {
+  _shadersVectorCommon: string;
   BatchTable: new (context: unknown, attributes: Array<{ functionName: string }>, instances: number) => GeometryBatchTable;
   Buffer: {
     createVertexBuffer: (options: object) => NativeBuffer;
@@ -85,19 +86,20 @@ interface CesiumInternals {
   Camera: { clone: (camera: Camera, result?: Camera) => Camera & { update: (mode: SceneMode) => void } };
   Context: abstract new (...args: never[]) => object;
   ContextLimits: { readonly maximumTextureSize: number };
-  DrawCommand: { shallowClone: <T extends object>(source: T, result?: T) => T };
+  DrawCommand: { new (options: object): DepthCommand; shallowClone: <T extends object>(source: T, result?: T) => T };
   EncodedCartesian3: {
     encode: (value: number, result: { high: number; low: number }) => void;
     fromCartesian: (position: Cartesian3, result: EncodedPosition) => EncodedPosition;
   };
   Framebuffer: new (options: object) => { destroy: () => void };
   GlobeSurfaceShaderSet: new () => SurfaceShaderSet;
-  Pass: { readonly GLOBE: number; readonly OPAQUE: number; readonly TRANSLUCENT: number; readonly OVERLAY: number };
+  Pass: { readonly GLOBE: number; readonly TERRAIN_CLASSIFICATION: number; readonly CESIUM_3D_TILE: number; readonly OPAQUE: number; readonly TRANSLUCENT: number; readonly OVERLAY: number };
   PassState: new (context: object) => NativePassState;
   PrimitivePipeline: PrimitivePipelineApi;
   PrimitiveState: { readonly CREATING: number; readonly COMBINING: number; readonly COMBINED: number; readonly COMPLETE: number; readonly FAILED: number };
   RenderState: { fromCache: (options: object) => NativeRenderState };
   Sampler: (new (options: object) => object) & { readonly NEAREST: object };
+  ShaderProgram: { fromCache: (options: object) => DepthCommand['shaderProgram'] };
   ShaderSource: new (options: object) => SurfaceShaderSource;
   Texture: new (options: object) => NativeTexture;
   VectorProvider: new (options: object) => DrapingProviderRuntime;
@@ -141,8 +143,10 @@ export const PrimitivePipeline = /* @__PURE__ */ required((Cesium as unknown as 
 export const PrimitiveState = /* @__PURE__ */ required((Cesium as unknown as Exports).PrimitiveState, 'PrimitiveState');
 export const RenderState = /* @__PURE__ */ required((Cesium as unknown as Exports).RenderState, 'RenderState');
 export const Sampler = /* @__PURE__ */ required((Cesium as unknown as Exports).Sampler, 'Sampler');
+export const ShaderProgram = /* @__PURE__ */ required((Cesium as unknown as Exports).ShaderProgram, 'ShaderProgram');
 export const ShaderSource = /* @__PURE__ */ required((Cesium as unknown as Exports).ShaderSource, 'ShaderSource');
 export const Texture = /* @__PURE__ */ required((Cesium as unknown as Exports).Texture, 'Texture');
+export const VectorCommon = /* @__PURE__ */ required((Cesium as unknown as Exports)._shadersVectorCommon, '_shadersVectorCommon');
 export const VectorProvider = /* @__PURE__ */ required((Cesium as unknown as Exports).VectorProvider, 'VectorProvider');
 export const VertexArray = /* @__PURE__ */ required((Cesium as unknown as Exports).VertexArray, 'VertexArray');
 export const createTaskProcessorWorker = /* @__PURE__ */ required((Cesium as unknown as Exports).createTaskProcessorWorker, 'createTaskProcessorWorker');

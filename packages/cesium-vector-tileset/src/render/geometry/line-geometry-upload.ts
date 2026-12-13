@@ -4,19 +4,12 @@ import { ComponentDatatype, IndexDatatype, Geometry as NativeGeometry } from 'ce
 import { Buffer, BufferUsage, VertexArray } from '../../cesium-internals';
 
 /**
- * One permanent VA per Native geometry, one buffer created per step.
- *
- * Each buffer is created with its data in a single `bufferData`, the way
- * Cesium creates its own. Allocating empty buffers and filling them with
- * `bufferSubData` deadlocked the GPU process in 7 of 12 line-only runs under
- * ANGLE's GL backend on Mesa's d3d12 driver (WSL); creating them with data
- * did so in none. A step's cost stays near the former 256 KiB write quantum:
- * in London with Liberty the largest line buffer is about 300 KB and 95% are
- * under 32 KB.
+ * Build one vertex array per geometry. Each step uploads a complete buffer
+ * with its initial data so the driver can allocate and populate it together.
  */
 export class LineGeometryUpload {
   readonly vertexArrays: NativeVertexArray[] = [];
-  readonly counts: number[];
+  hasIndices = false;
 
   private readonly _buffers: NativeBuffer[] = [];
 
@@ -32,7 +25,6 @@ export class LineGeometryUpload {
   }
 
   constructor(geometries: Geometry[], locations: Record<string, number>, context: object) {
-    this.counts = geometries.map(() => 0);
     this._steps = this._upload(geometries, locations, context);
   }
 
@@ -41,15 +33,8 @@ export class LineGeometryUpload {
       this._steps = undefined;
   }
 
-  count(vertexArray: unknown): number {
-    const index = this.vertexArrays.indexOf(vertexArray as NativeVertexArray);
-    return index < 0
-      ? 0
-      : this.counts[index];
-  }
-
   private* _upload(geometries: Geometry[], locations: Record<string, number>, context: object): Generator<void> {
-    for (const [geometryIndex, geometry] of geometries.entries()) {
+    for (const geometry of geometries) {
       const attributes: object[] = [];
       for (const [name, attribute] of Object.entries(geometry.attributes)) {
         if (!attribute)
@@ -86,7 +71,7 @@ export class LineGeometryUpload {
       });
       this._buffers.push(indexBuffer);
       this.vertexArrays.push(new VertexArray({ context, attributes, indexBuffer }));
-      this.counts[geometryIndex] = indices.length;
+      this.hasIndices ||= indices.length > 0;
       yield;
       if (NativeGeometry.computeNumberOfVertices(geometry) === 0)
         throw new RangeError('line upload requires nonempty geometry');

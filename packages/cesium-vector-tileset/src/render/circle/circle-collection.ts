@@ -4,13 +4,15 @@ import type { PointRenderPrimitive } from '../vector/tile-conversion';
 import { BoundingSphere, Cartesian2, Cartesian3, Cartesian4, ColorGeometryInstanceAttribute, ComponentDatatype, Geometry, GeometryAttribute, GeometryAttributes, GeometryInstance, GeometryInstanceAttribute, Material, MaterialAppearance, PrimitiveCollection, PrimitiveType, SceneMode, ShowGeometryInstanceAttribute, WebMercatorProjection } from 'cesium';
 import { GeometryPrimitive } from '../geometry/geometry-primitive';
 import { MERCATOR_TRANSLATION_SHADER, mercatorTranslation, mercatorTranslationPadding } from '../geometry/mercator-translation';
-import { columbusCameraFocus, globeCameraFocus } from '../scene/camera-focus';
+import { columbusCameraFocus, ellipsoidPaintFocus, globeCameraFocus, terrainCameraFocus } from '../scene/camera-focus';
 import { registerDrawBatch } from '../scene/draw-batch';
 import { DrawCommandReplay } from '../scene/draw-command-replay';
+import { TERRAIN_FRAGMENT, TERRAIN_VERTEX } from '../scene/terrain-atlas';
 import { circleStyleForFeature, constantValue, layerFor } from '../vector/feature-attributes';
 import { freezeCircleCameraPaint } from './frozen-circle-paint';
 
 const vertexShader = `
+${TERRAIN_VERTEX}
 uniform float u_circle_camera_distance;
 uniform float u_circle_meters_per_pixel;
 uniform float u_circle_device_pixel_ratio;
@@ -67,6 +69,9 @@ void main() {
         deltaEC = (czm_modelViewRelativeToEye * vec4(delta, 0.0)).xyz;
     }
     if (czm_sceneMode == czm_sceneMode3D) {
+        vec3 lift = cvt_terrainOffset(position3DHigh + position3DLow);
+        deltaWorld += lift;
+        deltaEC += (czm_modelViewRelativeToEye * vec4(lift,0.0)).xyz;
         vec3 camera = czm_viewerPositionWC * czm_ellipsoidInverseRadii;
         vec3 anchor = (position3DHigh + position3DLow + deltaWorld) * czm_ellipsoidInverseRadii;
         vec3 toAnchor = anchor - camera;
@@ -114,7 +119,9 @@ const materialSource = `
 in vec4 v_circle_fill;
 in vec4 v_circle_stroke;
 in vec4 v_circle_data;
+${TERRAIN_FRAGMENT}
 czm_material czm_getMaterial(czm_materialInput materialInput) {
+    cvt_surfaceDepth();
     float distance = length(v_circle_data.xy);
     float coverage = smoothstep(0.0, v_circle_data.z, distance - 1.0);
     float strokeMix = v_circle_data.w >= 1.0 ? 0.0
@@ -137,7 +144,7 @@ interface CircleEntry extends PointRenderPrimitive {
 }
 
 type CircleFrame = Parameters<GeometryPrimitive['update']>[0] & {
-  camera: Parameters<typeof globeCameraFocus>[0] & { _scene?: { _view: { passState: { viewport: { x: number; y: number; width: number; height: number } } } } };
+  camera: Parameters<typeof terrainCameraFocus>[0] & Parameters<typeof ellipsoidPaintFocus>[0] & { _scene?: { _view: { passState: { viewport: { x: number; y: number; width: number; height: number } } } } };
   pixelRatio: number;
   context: { drawingBufferWidth: number; drawingBufferHeight: number; elementIndexUint: boolean };
 };
@@ -535,9 +542,15 @@ function updateCameraUniforms(state: CircleFrame, uniforms: Material['uniforms']
       const scale = state.mode === SceneMode.SCENE3D
         ? globeCameraFocus(camera, state.mapProjection, width, height)
         : columbusCameraFocus(camera, state.mapProjection, height);
+      const terrain = state.mode === SceneMode.SCENE3D
+        ? terrainCameraFocus(camera, state.mapProjection, width, height, scale)
+        : undefined;
+      const paint = state.mode === SceneMode.SCENE3D
+        ? terrain ?? ellipsoidPaintFocus(camera, state.mapProjection, scale)
+        : scale;
       const distance = state.mode === SceneMode.SCENE2D
         ? 1
-        : scale?.cameraToCenterDistance ?? (camera.directionWC.x < 0
+        : paint?.cameraToCenterDistance ?? (camera.directionWC.x < 0
           ? camera.positionWC.x / -camera.directionWC.x
           : 1);
       const pixels = camera.frustum.getPixelDimensions(width, height, distance, 1, pixelDimensions);

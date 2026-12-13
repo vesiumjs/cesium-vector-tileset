@@ -314,7 +314,7 @@ function* compileLineBuild(state: LineBuildState, sources: LinePrimitiveSourceLi
         if (!layer.instancePaint.has(source.featureIndex)) {
           layer.instancePaint.set(source.featureIndex, lineFeatureStyle(bucket, source.featureIndex, layerId, state.zoom));
           layer.instanceCameraPaint ??= new Map();
-          layer.instanceCameraPaint.set(source.featureIndex, freezeLineFeaturePaint(bucket as LineBucket, layerId, [source.featureIndex]).get(source.featureIndex)!);
+          freezeLineFeaturePaint(bucket as LineBucket, layerId, [source.featureIndex], layer.instanceCameraPaint);
         }
       }
       const layout = lineLayout(bucket, source.featureIndex);
@@ -715,7 +715,7 @@ function* appendLineLayerInstances(
     ? lineFeatureStyle(bucket, source.featureIndex, layerId, zoom)
     : undefined;
   if (style && bucket instanceof LineBucket)
-    cameraPaint.set(source.featureIndex, freezeLineFeaturePaint(bucket, layerId, [source.featureIndex]).get(source.featureIndex)!);
+    freezeLineFeaturePaint(bucket, layerId, [source.featureIndex], cameraPaint);
   // Keep zero paint: camera zoom and transitions can reveal the same strip.
   if (source.positions.length < 6) {
     return;

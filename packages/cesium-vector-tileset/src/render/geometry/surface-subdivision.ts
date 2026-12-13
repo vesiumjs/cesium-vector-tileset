@@ -29,6 +29,7 @@ export function surfaceGranularity(
   kind: 'fill' | 'line' | 'extrusion',
   zoom: number,
   mode: number,
+  draped = false,
 ): number {
   // Cesium's morphing transform interpolates between the globe and the flat
   // representation. Keep the globe mesh during that transition so long
@@ -49,7 +50,12 @@ export function surfaceGranularity(
   const minimum = kind === 'fill' && safeZoom < 14
     ? 2
     : 0;
-  return Math.max(Math.floor(base / (2 ** safeZoom)), minimum, 1);
+  // Keep at least the raster grid resolution when a long edge must
+  // follow local relief even on tiles with negligible ellipsoid curvature.
+  const terrainCells = draped && mode === SCENE3D
+    ? 32
+    : 1;
+  return Math.max(Math.floor(base / (2 ** safeZoom)), minimum, terrainCells);
 }
 
 function samePoint(a: TilePoint, b: TilePoint): boolean {

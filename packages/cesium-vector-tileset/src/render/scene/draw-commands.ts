@@ -1,14 +1,16 @@
-import type { BoundingSphere } from 'cesium';
 import type { ExtrusionDepthScene } from '../vector/extrusion-depth-pass';
 import type { ReplayDrawCommand } from './draw-command-replay';
 import type { DrawVisibility } from './draw-visibility';
 import type { LineVisibilityScene } from './line-visibility';
 import type { RenderFrameState } from './render-frame';
-import { BufferPolygonCollection, DepthFunction, SceneMode, WebMercatorProjection } from 'cesium';
+import type { TerrainHeights } from './terrain-height';
+import { BoundingSphere, BufferPolygonCollection, DepthFunction, SceneMode, WebMercatorProjection } from 'cesium';
 import { DrawCommand, Pass, RenderState } from '../../cesium-internals';
 import { ExtrusionDepthPass } from '../vector/extrusion-depth-pass';
 import { drawBatchForOwner, linePaintForOwner, tileClipForOwner, uniformLineExtentForOwner } from './draw-batch';
+import { DrawCommandReplay } from './draw-command-replay';
 import { LineVisibility } from './line-visibility';
+import { TerrainAtlas } from './terrain-atlas';
 
 const surfaceStates = new WeakMap<object, { ground: object; overlay: object }>();
 
@@ -207,6 +209,8 @@ function extrusionIdCommand(source: NativeCommand, scene: VisibleScene): NativeC
 
 /** Own reusable command preparation and ordering for one tileset. */
 export class DrawCommands {
+  private readonly _atlas = new TerrainAtlas();
+  private readonly _raised = new WeakMap<object, { replay: DrawCommandReplay; bounds: BoundingSphere }>();
   private readonly _lineVisibility = new LineVisibility();
 
   private _lineMercatorProjection = 0;
@@ -233,6 +237,7 @@ export class DrawCommands {
   private readonly _compositedLayers = new Set<string>();
 
   destroy(): void {
+    this._atlas.destroy();
     this._extrusionDepth.destroy();
   }
 
@@ -248,8 +253,8 @@ export class DrawCommands {
     }
   }
 
-  get extrusionGpuBytes(): number {
-    return this._extrusionDepth.memoryBytes;
+  get gpuBytes(): number {
+    return this._extrusionDepth.memoryBytes + this._atlas.memoryBytes;
   }
 
   private _prepareSurfaceState(record: DrawCommandEntry): void {
@@ -270,6 +275,7 @@ export class DrawCommands {
     mode: SceneMode,
     visibility: DrawVisibility,
     scene?: VisibleScene,
+    terrain?: TerrainHeights,
   ): void {
     this._lineMercatorProjection = (frameState.mapProjection ?? frameState.camera._scene?.mapProjection) instanceof WebMercatorProjection
       ? 1
@@ -280,6 +286,7 @@ export class DrawCommands {
     }
     try {
       this._lineVisibility.prepare(frameState, mode, scene);
+      let atlasReady = false;
       let lastGeometryLayer = -1;
       const { firstExtrusionLayerId, retainedStyle } = visibility;
       const firstExtrusionLayer = firstExtrusionLayerId === undefined
@@ -301,14 +308,43 @@ export class DrawCommands {
         if (uniforms && (uniforms.width <= 0 || uniforms.color.alpha <= 0)) {
           continue;
         }
+        let command = source as FrameCommand;
+        if (batch && batch.kind !== 'symbol' && batch.kind !== 'background' && batch.kind !== 'fill') {
+          if (!atlasReady) {
+            this._atlas.update(frameState, mode === SceneMode.SCENE3D
+              ? terrain
+              : undefined);
+            atlasReady = true;
+          }
+          const bounds = (source as ReplayDrawCommand).boundingVolume;
+          if (this._atlas.extent > 0 && bounds) {
+            let raised = this._raised.get(source);
+            if (!raised) {
+              raised = {
+                replay: new DrawCommandReplay(source),
+                bounds: new BoundingSphere(),
+              };
+              this._raised.set(source, raised);
+            }
+            BoundingSphere.clone(bounds, raised.bounds);
+            raised.bounds.radius += this._atlas.extent;
+            command = raised.replay.update(source, raised.bounds) as FrameCommand;
+          }
+          if (command.uniformMap?.u_cvtNodes !== this._atlas.uniforms.u_cvtNodes) {
+            command.uniformMap = {
+              ...command.uniformMap,
+              ...this._atlas.uniforms,
+            };
+          }
+        }
         if ((batch?.kind === 'line' || batch?.kind === 'dash')
-          && this._lineVisibility.outside((source as FrameCommand & { boundingVolume?: BoundingSphere }).boundingVolume, uniforms, uniformLineExtentForOwner(source.owner))) {
+          && this._lineVisibility.outside((command as FrameCommand & { boundingVolume?: BoundingSphere }).boundingVolume, uniforms, uniformLineExtentForOwner(source.owner))) {
           continue;
         }
-        let command = source as FrameCommand;
+
         const extrusion = batch?.kind === 'extrusion' && command.renderState
           ? {
-              ...extrusionCommand(source as NativeCommand),
+              ...extrusionCommand(command as NativeCommand),
               states: extrusionState(command.renderState),
               translucent: source.pass === Pass.TRANSLUCENT,
             }
@@ -375,6 +411,8 @@ export class DrawCommands {
         this._entries.push(record);
         commands[write++] = command;
       }
+      if (!atlasReady && frameState.passes?.render)
+        this._atlas.destroy();
       commands.length = write;
       if (!frameState.passes?.render && !frameState.passes?.pick) {
         return;
@@ -485,6 +523,10 @@ export class DrawCommands {
                 continue;
               }
             }
+          }
+          if (record && (record.batch.kind === 'line' || record.batch.kind === 'dash')
+            && this._lineVisibility.appendVisible(record.command, linePaintForOwner(record.command.owner), uniformLineExtentForOwner(record.command.owner), this._atlas, this._prepared)) {
+            continue;
           }
           this._prepared.push(commands[index]);
         }

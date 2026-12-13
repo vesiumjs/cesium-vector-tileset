@@ -76,7 +76,7 @@ export interface SymbolPrimitiveGeometry {
   /**
    * Per-vertex metres above the ellipsoid along the anchor's surface normal:
    * the generation's sampled (exaggerated) terrain plus the symbol's height
-   * offset. One value per symbol instance, repeated over its vertices.
+   * offset. One value per point symbol or per map-pitched line glyph.
    */
   heights: Float32Array;
   /** Heights changed after the generation's last GPU upload. */
@@ -110,7 +110,7 @@ export interface SymbolInstance {
   vertexCount: number;
   /** First original worker paint slot of this symbol. */
   paintVertexStart?: number;
-  /** Worker anchor in radians, where terrain is sampled for the whole symbol. */
+  /** Worker anchor in radians, used for placement and perspective. */
   anchor: { longitude: number; latitude: number };
   /** Evaluated `symbol-height-offset`, in metres. */
   heightOffset: number;
@@ -134,6 +134,9 @@ export interface SymbolInstance {
 
 /** Worker line and glyph offsets retained for the per-frame projection pass. */
 interface LineLabelView {
+  /** Perspective stays anchored even when the first glyph moves uphill. */
+  anchorHeight?: number;
+  sampleGround?: (longitude: number, latitude: number) => number;
   anchorECEF: { x: number; y: number; z: number };
   /** ECEF points of the worker line, three doubles per point. */
   pathECEF: Float64Array;
@@ -274,9 +277,10 @@ export function projectGlyphsAlongLine(
   anchorX: number,
   anchorY: number,
   anchorSegment: number,
-  glyphDistances: readonly number[],
+  glyphDistances: ArrayLike<number>,
   lineOffset: number,
   options: LineGlyphOptions,
+  scale = 1,
 ): LineGlyphPlacement | undefined {
   if (glyphDistances.length === 0)
     return undefined;
@@ -310,32 +314,38 @@ export function projectGlyphsAlongLine(
           index += direction;
           continue;
         }
-        const normal = { x: -dy / length * options.lineOffsetY * direction, y: dx / length * options.lineOffsetY * direction };
-        const from = offsetPrevious ?? { x: previous.x + normal.x, y: previous.y + normal.y };
-        let to = { x: current.x + normal.x, y: current.y + normal.y };
-        if (options.lineOffsetY !== 0 && inRange(index + direction)) {
-          const next = point(index + direction, required);
-          if (!next)
-            return undefined;
-          const nx = next.x - current.x;
-          const ny = next.y - current.y;
-          const nextLength = Math.hypot(nx, ny);
-          if (nextLength > 0) {
-            const nextNormal = { x: -ny / nextLength * options.lineOffsetY * direction, y: nx / nextLength * options.lineOffsetY * direction };
-            const bx = current.x + nextNormal.x;
-            const by = current.y + nextNormal.y;
-            const ax = to.x - from.x;
-            const ay = to.y - from.y;
-            const denominator = ax * ny - ay * nx;
-            if (denominator !== 0) {
-              const t = ((bx - from.x) * ny - (by - from.y) * nx) / denominator;
-              to = { x: from.x + ax * t, y: from.y + ay * t };
+        let from = previous;
+        let to = current;
+        if (options.lineOffsetY !== 0) {
+          const offset = options.lineOffsetY * direction;
+          from = offsetPrevious ?? { x: previous.x - dy / length * offset, y: previous.y + dx / length * offset };
+          to = { x: current.x - dy / length * offset, y: current.y + dx / length * offset };
+          if (inRange(index + direction)) {
+            const next = point(index + direction, required);
+            if (!next)
+              return undefined;
+            const nx = next.x - current.x;
+            const ny = next.y - current.y;
+            const nextLength = Math.hypot(nx, ny);
+            if (nextLength > 0) {
+              const nextNormal = { x: -ny / nextLength * options.lineOffsetY * direction, y: nx / nextLength * options.lineOffsetY * direction };
+              const bx = current.x + nextNormal.x;
+              const by = current.y + nextNormal.y;
+              const ax = to.x - from.x;
+              const ay = to.y - from.y;
+              const denominator = ax * ny - ay * nx;
+              if (denominator !== 0) {
+                const t = ((bx - from.x) * ny - (by - from.y) * nx) / denominator;
+                to = { x: from.x + ax * t, y: from.y + ay * t };
+              }
             }
           }
         }
         const lx = to.x - from.x;
         const ly = to.y - from.y;
-        const segmentLength = Math.hypot(lx, ly);
+        const segmentLength = options.lineOffsetY === 0
+          ? length
+          : Math.hypot(lx, ly);
         if (segmentLength > 0) {
           legs.push({
             x: from.x,
@@ -358,11 +368,13 @@ export function projectGlyphsAlongLine(
   };
   const forward = makeLegs(1);
   const backward = makeLegs(-1);
-  const distances = glyphDistances.map(distance => (options.flip
-    ? -distance
-    : distance) + lineOffset);
-  const points: Array<{ x: number; y: number; angle: number }> = [];
-  for (const distance of distances) {
+  const signedScale = options.flip
+    ? -scale
+    : scale;
+  const points: Array<{ x: number; y: number }> = [];
+  const angles: number[] = [];
+  for (let glyph = 0; glyph < glyphDistances.length; glyph++) {
+    const distance = glyphDistances[glyph] * signedScale + lineOffset;
     const direction = distance > 0
       ? 1
       : -1;
@@ -373,10 +385,10 @@ export function projectGlyphsAlongLine(
     const legs = branch.ensure(travel);
     if (!legs)
       return undefined;
-    const leg = legs.find(leg => leg.end > travel) ?? (travel === legs.at(-1)?.end
-      ? legs.at(-1)
-      : undefined);
-    if (!leg)
+    let index = 0;
+    while (index + 1 < legs.length && legs[index].end <= travel) index++;
+    const leg = legs[index];
+    if (!leg || travel > leg.end)
       return undefined;
     const t = (travel - leg.start) / (leg.end - leg.start);
     const angle = (options.flip ? Math.PI : 0) + (direction < 0
@@ -385,33 +397,37 @@ export function projectGlyphsAlongLine(
     points.push({
       x: leg.x + leg.dx * t,
       y: leg.y + leg.dy * t,
-      angle: options.rotateToLine
-        ? normalizeAngle(angle)
-        : 0,
     });
+    angles.push(options.rotateToLine
+      ? normalizeAngle(angle)
+      : 0);
   }
-  const firstDistance = distances[0];
-  const lastDistance = distances[distances.length - 1];
+  const firstDistance = glyphDistances[0] * signedScale + lineOffset;
+  const lastDistance = glyphDistances[glyphDistances.length - 1] * signedScale + lineOffset;
   const minimum = Math.min(firstDistance, lastDistance);
   const maximum = Math.max(firstDistance, lastDistance);
-  const intermediates: Array<{ x: number; y: number; distance: number }> = [];
-  for (const [legs, direction] of [
-    [backward.legs, -1],
-    [forward.legs, 1],
-  ] as const) {
-    for (const leg of legs) {
-      const distance = direction * leg.end;
+  // Both walks already have increasing distance from the anchor.
+  const path = [points[0]];
+  const ascending = firstDistance < lastDistance;
+  for (let side = 0; side < 2; side++) {
+    const negative = (side === 0) === ascending;
+    const legs = negative ? backward.legs : forward.legs;
+    for (let i = 0; i < legs.length; i++) {
+      const leg = legs[side === 0
+        ? legs.length - 1 - i
+        : i];
+      const distance = negative
+        ? -leg.end
+        : leg.end;
       if (distance > minimum && distance < maximum)
-        intermediates.push({ x: leg.x + leg.dx, y: leg.y + leg.dy, distance });
+        path.push({ x: leg.x + leg.dx, y: leg.y + leg.dy });
     }
   }
-  intermediates.sort((a, b) => firstDistance < lastDistance
-    ? a.distance - b.distance
-    : b.distance - a.distance);
+  path.push(points[points.length - 1]);
   return {
     points,
-    path: [points[0], ...intermediates, points[points.length - 1]],
-    angles: points.map(point => point.angle),
+    path,
+    angles,
     flipped: options.flip,
   };
 }

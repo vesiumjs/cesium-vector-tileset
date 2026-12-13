@@ -1,7 +1,7 @@
 {
   "name": "cesium-vector-tileset-lib",
   "type": "module",
-  "version": "1.1.0",
+  "version": "2.0.0",
   "private": true,
   "packageManager": "pnpm@12.9.1",
   "license": "MIT",
@@ -30,7 +30,7 @@
     "generate-unicode-data": "tsx packages/cesium-vector-tileset/build/generate-unicode-data.ts"
   },
   "dependencies": {
-    "cesium": "^1.146.0",
+    "cesium": "^1.148.1",
     "cesium-vector-tileset": "workspace:*",
     "vue": "^3.5.47"
   },

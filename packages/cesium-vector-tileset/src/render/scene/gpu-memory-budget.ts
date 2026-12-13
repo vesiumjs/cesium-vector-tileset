@@ -106,8 +106,7 @@ export class GpuMemoryBudget {
         });
       }
     });
-    // Delete while iterating (allowed on Map) so no key array is allocated;
-    // this runs on every evaluation, so the copy showed up in frame profiles.
+    // Map permits deletion during iteration, avoiding a key array on every evaluation.
     for (const key of this._entries.keys()) {
       if (!seen.has(key)) {
         this._entries.delete(key);

@@ -1,5 +1,4 @@
 import type { Appearance, Cartesian4, MapProjection, SceneMode } from 'cesium';
-import type { NativeVertexArray } from '../../cesium-internals';
 import type { Budget } from '../scene/frame-budget';
 import type { ExtrusionAppearance } from './extrusion-appearance';
 import type { GeometryPacket } from './geometry-packet';
@@ -11,10 +10,12 @@ import { ContextLimits, PrimitivePipeline, PrimitiveState } from '../../cesium-i
 import { LinePositionTexture } from '../line/line-position-texture';
 import { drawBatchForOwner, linePaintForOwner } from '../scene/draw-batch';
 import { DrawCommandReplay } from '../scene/draw-command-replay';
+import { primitiveTextureBytes } from '../scene/resource-memory';
 import { createGeometryPacket, geometryPacketEnd } from './geometry-packet';
 import { GeometryPrepareWorker } from './geometry-prepare-worker';
 import { LineGeometryUpload } from './line-geometry-upload';
 import { lineInputs } from './line-input';
+import { lineRanges } from './line-ranges';
 import { mercatorTranslationPadding } from './mercator-translation';
 import { packSurfacePositions } from './surface-position';
 
@@ -192,8 +193,6 @@ export class GeometryPrimitive extends RuntimePrimitive {
 
   private _deferLineResources = false;
 
-  private _lineDrawCounts: number[] = [];
-
   private _lineResourceEnvironment?: Pick<GeometryFrame, 'context' | 'mode' | 'mapProjection' | 'scene3DOnly'>;
 
   private _lineFailurePending = false;
@@ -222,18 +221,13 @@ export class GeometryPrimitive extends RuntimePrimitive {
     this._appearanceForMode = appearanceForMode;
   }
 
-  /** Immutable geometry storage, shared by every layer replaying this owner. */
-  get positionTexture(): LinePositionTexture['texture'] | undefined {
-    return this._linePositions?.texture;
-  }
-
-  /** Uploaded geometries can draw while later ones are still uploading. */
+  /** Upload completion and first presentation occur on separate turns. */
   get hasPendingUpload(): boolean {
     return this._lineUploadPending;
   }
 
   get hasDrawableGeometry(): boolean {
-    return this.ready || this._lineUpload?.counts.some(count => count > 0) === true;
+    return this.ready || this._lineUpload?.hasIndices === true;
   }
 
   /** Resource writes have no Native update, command or readiness side effects. */
@@ -247,9 +241,8 @@ export class GeometryPrimitive extends RuntimePrimitive {
   }
 
   private get _linePresentationNeeded(): boolean {
-    return this._lineResourcesComplete || (!!this._lineUpload
-      && (this._lineUploadAdopted || this._lineUpload.vertexArrays.length === this._geometries?.length)
-      && this._lineUpload.counts.some((count, index) => count > (this._lineDrawCounts[index] ?? 0)));
+    return this._lineResourcesComplete || (!this._lineUploadAdopted && !!this._lineUpload?.hasIndices
+      && this._lineUpload.vertexArrays.length === this._geometries?.length);
   }
 
   /** Called only at a safe scene boundary, once per shared physical tick. */
@@ -497,11 +490,9 @@ export class GeometryPrimitive extends RuntimePrimitive {
       catch (error) {
         this._fail(frameState, error);
       }
-      if (!this._lineUploadAdopted || !this._lineUpload?.counts.some(count => count > 0))
+      if (!this._lineUploadAdopted || !this._lineUpload?.hasIndices)
         return;
     }
-    const commands = frameState.commandList;
-    const firstCommand = commands?.length ?? 0;
     if (this._appearanceForMode) {
       // Packing adds record-load guards and binds this owner's position
       // texture. Always specialize that complete original, never a variant.
@@ -510,31 +501,20 @@ export class GeometryPrimitive extends RuntimePrimitive {
         this.appearance = this._appearanceForMode(source, frameState.mode);
     }
     super.update(frameState);
-    if (this._lineUpload && commands) {
-      for (let index = firstCommand; index < commands.length; index++) {
-        const command = commands[index] as { count: number; vertexArray: unknown };
-        const count = this._lineUpload.count(command.vertexArray);
-        const presented = this._lineDrawCounts[this._lineUpload.vertexArrays.indexOf(command.vertexArray as NativeVertexArray)] ?? 0;
-        command.count = rendering
-          ? count
-          : Math.min(count, presented);
-      }
-    }
-    if (this._lineUpload && rendering) {
-      this._lineDrawCounts = [...this._lineUpload.counts];
-      if (this._lineResourcesComplete && this._lineUploadPending) {
-        this._lineUploadPending = false;
-        this._geometries = undefined;
-        native.geometryInstances = undefined;
-        frameState.afterRender?.push(() => {
-          if (!this.isDestroyed()) {
-            this._lineUploadTurn = undefined;
-            this._lineResourceEnvironment = undefined;
-            this._ready = true;
-          }
-          return true;
-        });
-      }
+    // Adoption only runs in a render pass, after all index buffers are
+    // complete. Native draws their full ranges, including subsequent picks.
+    if (rendering && this._lineResourcesComplete && this._lineUploadPending) {
+      this._lineUploadPending = false;
+      this._geometries = undefined;
+      native.geometryInstances = undefined;
+      frameState.afterRender?.push(() => {
+        if (!this.isDestroyed()) {
+          this._lineUploadTurn = undefined;
+          this._lineResourceEnvironment = undefined;
+          this._ready = true;
+        }
+        return true;
+      });
     }
     if (this._batchTable) {
       this._inputInstances = undefined;
@@ -547,7 +527,9 @@ export class GeometryPrimitive extends RuntimePrimitive {
     const prepared = this._preparedLinePositions;
     if (!geometries || !prepared)
       throw new TypeError('Line upload requires combined geometry and positions');
+    const ranges = prepared.ranges;
     const positions = this._linePositions = new LinePositionTexture(prepared, this._sourceAppearance, frameState.context);
+    primitiveTextureBytes.set(this, positions.texture.sizeInBytes);
     this._preparedLinePositions = undefined;
     yield* positions.upload();
     const upload = this._lineUpload = new LineGeometryUpload(geometries, this._attributeLocations, frameState.context);
@@ -556,6 +538,10 @@ export class GeometryPrimitive extends RuntimePrimitive {
       if (!upload.complete)
         yield;
     }
+    ranges?.forEach((range, i) => {
+      if (range)
+        lineRanges.set(upload.vertexArrays[i], range);
+    });
   }
 
   private _adoptLineUpload(frameState: GeometryFrame): void {
@@ -673,7 +659,7 @@ export class GeometryPrimitive extends RuntimePrimitive {
       this._waitingForSlot = undefined;
       const packets: GeometryPacket[] = [];
       for (const chunk of chunks) {
-        packets.push(yield* createGeometryPacket(chunk.geometries, this._layout === 'line'
+        packets.push(yield* createGeometryPacket(chunk.geometries, chunk.bytes, this._layout === 'line'
           ? lineInputs
           : undefined));
       }
@@ -779,12 +765,12 @@ export class GeometryPrimitive extends RuntimePrimitive {
     this._lineUploadTurn = undefined;
     this._lineResourceEnvironment = undefined;
     this._lineResourcesComplete = false;
-    this._lineDrawCounts = [];
     this._lineFailurePending = false;
     this._lineUpload?.destroy();
     if (this._lineUpload)
       this._va = [];
     this._lineUpload = undefined;
+    primitiveTextureBytes.delete(this);
     this._linePositions?.destroy();
     this._linePositions = undefined;
     (this as NativePrimitiveRuntime).geometryInstances = undefined;
@@ -808,12 +794,12 @@ export class GeometryPrimitive extends RuntimePrimitive {
     this._lineUploadTurn = undefined;
     this._lineResourceEnvironment = undefined;
     this._lineResourcesComplete = false;
-    this._lineDrawCounts = [];
     this._lineFailurePending = false;
     this._lineUpload?.destroy();
     if (this._lineUpload)
       this._va = [];
     this._lineUpload = undefined;
+    primitiveTextureBytes.delete(this);
     this._linePositions?.destroy();
     this._linePositions = undefined;
     // Native checks the instance envelope before propagating a failure.

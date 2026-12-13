@@ -7,6 +7,7 @@ import { packExtrusionAttributes } from './extrusion-attributes';
 import { packAttributes, prepareLineInstances } from './geometry-line';
 import { lineInputs } from './line-input';
 import { compileLinePositionTexture } from './line-position-packing';
+import { compileLineRanges } from './line-ranges';
 
 const indexDatatype = IndexDatatype as typeof IndexDatatype & {
   createTypedArray: (vertices: number, indices: number[]) => Uint16Array | Uint32Array;
@@ -88,7 +89,14 @@ function prepareGeometry(request: GeometryPrepareRequest, transfers: ArrayBuffer
         finish(packAttributes(geometry, request.layout));
     }
     if (lineRecords) {
-      linePositions = finish(compileLinePositionTexture(lineRecords, request.maximumTextureSize));
+      linePositions = compileLinePositionTexture(lineRecords, request.maximumTextureSize);
+      const { spatial } = lineRecords;
+      linePositions.ranges = combined.geometries.map((geometry) => {
+        const ranges = compileLineRanges(geometry, spatial);
+        if (ranges)
+          transfers.push(ranges.spheres.buffer as ArrayBuffer);
+        return ranges;
+      });
       transfers.push(linePositions.values.buffer as ArrayBuffer);
     }
     if (spheresCV) {

@@ -34,7 +34,7 @@ import { fillBoundingSphere } from '../geometry/fill-bounding-sphere';
 import { FillBufferPaint } from '../geometry/fill-buffer-paint';
 import { fillCameraPaintOwners } from '../geometry/fill-camera-paint';
 import { FILL_TRANSLATION_SHADER, FillGeometryPrimitive } from '../geometry/fill-geometry-primitive';
-import { tileBoundingSphere } from '../geometry/tile-bounding-sphere';
+import { tileBoundingSphere, tileRectangle } from '../geometry/tile-bounding-sphere';
 import { beginLineBuild, commitLineBuild, discardLineBuild, stepLineBuild } from '../line/line-renderer';
 import { LineTileClip, SURFACE_TILE_CLIP_FRAGMENT } from '../line/line-tile-clip';
 import { registerDrawBatch, registerTileClip } from '../scene/draw-batch';
@@ -817,7 +817,17 @@ function* appendBufferPolygonCollection(polygons: TileRenderResult['polygons'], 
   fillCameraPaintOwners.set(collection, [
     { layerId, paint },
   ]);
-  registerDrawBatch(collection, { layerId, tileId, kind: 'fill' });
+  registerDrawBatch(collection, {
+    layerId,
+    tileId,
+    kind: 'fill',
+    drape: clamped
+      ? {
+          rectangle: tileRectangle(tileID),
+          radius: boundingVolume.radius,
+        }
+      : undefined,
+  });
   // This build owns the allocation until all layers finish and transfer it.
   entries.push([`polygons:${layerId}`, collection]);
   // Native drillPick toggles each retained flyweight's show value. Without
