@@ -27,8 +27,16 @@ export const LINE_TILE_CLIP_FRAGMENT = `
 #ifdef LINE_TILE_CLIP
 in vec3 v_lineClip3DEye;
 in vec3 v_lineClip2DEye;
+#ifdef LINE_BATCH_SIZE
+flat in int v_tile;
+uniform mat4 u_batchPlanes[LINE_BATCH_SIZE];
+uniform mat4 u_batchLatitudes[LINE_BATCH_SIZE];
+#define u_line_clip_planes u_batchPlanes[v_tile]
+#define u_line_clip_latitudes u_batchLatitudes[v_tile]
+#else
 uniform mat4 u_line_clip_planes;
 uniform mat4 u_line_clip_latitudes;
+#endif
 uniform mat4 u_line_clip_planar;
 ${SURFACE_GLOBE_CLIP_FRAGMENT}
 

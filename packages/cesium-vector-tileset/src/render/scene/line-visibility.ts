@@ -3,9 +3,10 @@ import type { LinePaintUniforms, UniformLineExtent } from './draw-batch';
 import type { ReplayDrawCommand } from './draw-command-replay';
 import type { RenderFrameState } from './render-frame';
 import type { TerrainAtlas } from './terrain-atlas';
+import type { TerrainOcclusion } from './terrain-occlusion';
 import { Cartesian2, Cartesian3, Cartesian4, CullingVolume, Ellipsoid, OrthographicFrustum, PerspectiveFrustum, SceneMode } from 'cesium';
 import { LINE_RANGE_SIZE, lineRanges } from '../geometry/line-ranges';
-import { terrainDisplacement } from '../geometry/tile-bounding-sphere';
+import { linePaintForOwner, uniformLineExtentForOwner } from './draw-batch';
 import { DrawCommandReplay } from './draw-command-replay';
 
 export interface LineVisibilityScene {
@@ -17,7 +18,10 @@ export interface LineVisibilityScene {
 export class LineVisibility {
   private readonly _volume = new CullingVolume(Array.from({ length: 4 }, () => new Cartesian4()));
 
-  private readonly _displacement = new Cartesian4();
+  private readonly _planeMargins = new Float64Array(4);
+  private _inverseRadiiSquared = Ellipsoid.WGS84.oneOverRadiiSquared;
+  private _nearMargin = 0;
+  private _farMargin = 0;
 
   private readonly _position = new Cartesian3();
 
@@ -90,6 +94,9 @@ export class LineVisibility {
       return;
     Cartesian3.clone(position, this._position);
     Cartesian3.clone(direction, this._direction);
+    this._inverseRadiiSquared = (frame.mapProjection?.ellipsoid ?? Ellipsoid.WGS84).oneOverRadiiSquared;
+    this._planeMargins.fill(0);
+    this._nearMargin = this._farMargin = 0;
     this._perspective = frustum instanceof PerspectiveFrustum;
     this._near = frustum.near;
     this._pixelRatio = ratio;
@@ -116,9 +123,9 @@ export class LineVisibility {
     const padding = this._padding(bounds, paint, extent);
     if (!Number.isFinite(padding))
       return false;
-    const { x: dx, y: dy, z: dz, w: margin } = terrainDisplacement(bounds, terrain.minimum, terrain.maximum, this._displacement);
+    this._terrainMargins(bounds, terrain);
     for (let k = 0, index = 0; k < spheres.length; k += 4, index += LINE_RANGE_SIZE) {
-      if (this._outside(spheres[k] + dx, spheres[k + 1] + dy, spheres[k + 2] + dz, spheres[k + 3] + margin, padding))
+      if (this._outside(spheres[k], spheres[k + 1], spheres[k + 2], spheres[k + 3], padding))
         continue;
       if (first < 0) {
         first = index;
@@ -136,6 +143,40 @@ export class LineVisibility {
     return true;
   }
 
+  // Trim only the ends of existing ordered draws. Holes in the middle
+  // must not produce additional submissions or reorder blended triangles.
+  visibleRange<T extends ReplayDrawCommand>(command: T, terrain: TerrainAtlas, occlusion: TerrainOcclusion): T | null | undefined {
+    const bounds = command.boundingVolume;
+    if (!this._enabled || !this._perspective || !bounds || !command.vertexArray || command.castShadows)
+      return;
+    const ranges = lineRanges.get(command.vertexArray as object);
+    if (!ranges)
+      return;
+    const extent = uniformLineExtentForOwner(command.owner);
+    const paint = linePaintForOwner(command.owner);
+    if (!extent || !paint)
+      return;
+    const { spheres } = ranges;
+    const padding = this._padding(bounds, paint, extent);
+    if (!Number.isFinite(padding))
+      return;
+    const start = command.offset ?? 0;
+    const end = start + (command.count ?? ranges.count);
+    let first = start;
+    let last = end;
+    if (start % LINE_RANGE_SIZE || end > ranges.count)
+      return;
+    const hidden = (k: number) => occlusion.hidden(spheres[k], spheres[k + 1], spheres[k + 2], spheres[k + 3] + padding, terrain.minimum, terrain.maximum);
+    while (first < end && hidden(first / LINE_RANGE_SIZE * 4))
+      first += LINE_RANGE_SIZE;
+    if (first >= end)
+      return null;
+    while (last > first + LINE_RANGE_SIZE && hidden(Math.floor((last - 1) / LINE_RANGE_SIZE) * 4))
+      last = Math.floor((last - 1) / LINE_RANGE_SIZE) * LINE_RANGE_SIZE;
+    if (first !== start || last !== end)
+      return this._range(command, 0, first, last);
+  }
+
   private _range<T extends ReplayDrawCommand>(source: T, run: number, first: number, end: number): T {
     let runs = this._runs.get(source);
     if (!runs) {
@@ -149,15 +190,50 @@ export class LineVisibility {
     return command as T;
   }
 
-  outside(bounds: BoundingSphere | undefined, paint: LinePaintUniforms | undefined, extent: UniformLineExtent | undefined): boolean {
+  outside(bounds: BoundingSphere | undefined, paint: LinePaintUniforms | undefined, extent: UniformLineExtent | undefined, terrain: TerrainAtlas): boolean {
     if (!this._enabled || !bounds || !paint || !extent)
       return false;
     const { center, radius } = bounds;
-    return this._outside(center.x, center.y, center.z, radius, this._padding(bounds, paint, extent));
+    this._terrainMargins(bounds, terrain);
+    return this._outside(center.x, center.y, center.z, radius, this._padding(bounds, paint, extent, terrain.extent));
   }
 
-  private _padding(bounds: BoundingSphere, paint: LinePaintUniforms, extent: UniformLineExtent): number {
+  // Heights displace vertices along the geodetic normal. A spherical
+  // expansion by the highest peak keeps kilometres of offscreen roads in
+  // a low-angle view. Project the height interval onto each plane instead.
+  private _terrainMargins(bounds: BoundingSphere, terrain: TerrainAtlas): void {
+    const { minimum, maximum, extent } = terrain;
+    if (!extent)
+      return;
     const { center, radius } = bounds;
+    const inv = this._inverseRadiiSquared;
+    const x = center.x * inv.x;
+    const y = center.y * inv.y;
+    const z = center.z * inv.z;
+    const length = Math.sqrt(x * x + y * y + z * z);
+    // Bound the change of the normalized vector as in terrainDisplacement.
+    // Include roundoff in the shader's single-precision normal.
+    const variation = 2 * radius * Math.max(inv.x, inv.y, inv.z) / length + 1e-5;
+    if (!(variation < 1)) {
+      this._planeMargins.fill(extent);
+      this._nearMargin = this._farMargin = extent;
+      return;
+    }
+    const error = variation * extent;
+    for (let i = 0; i < 4; i++) {
+      const p = this._volume.planes[i];
+      const dot = (p.x * x + p.y * y + p.z * z) / length;
+      this._planeMargins[i] = Math.max(dot * minimum, dot * maximum) + error;
+    }
+    const d = this._direction;
+    const dot = (d.x * x + d.y * y + d.z * z) / length;
+    this._nearMargin = error - Math.min(dot * minimum, dot * maximum);
+    this._farMargin = error + Math.max(dot * minimum, dot * maximum);
+  }
+
+  private _padding(bounds: BoundingSphere, paint: LinePaintUniforms, extent: UniformLineExtent, height = 0): number {
+    const { center } = bounds;
+    const radius = bounds.radius + height;
     const { widthFactor, miterLimit } = extent;
     const metersPerPixel = paint.metersPerPixel;
     if (!Number.isFinite(radius) || !Number.isFinite(paint.width)
@@ -188,8 +264,8 @@ export class LineVisibility {
     const depth = (x - this._position.x) * this._direction.x
       + (y - this._position.y) * this._direction.y
       + (z - this._position.z) * this._direction.z;
-    if (depth - radius <= this._near)
-      return depth + radius + expansion < 0;
+    if (depth - radius <= this._near + this._nearMargin)
+      return depth + radius + expansion + this._farMargin < 0;
     // The normalized side planes are already copied in prepare. Only
     // OUTSIDE matters, so avoid converting every Cartesian4 back to Plane.
     const expandedRadius = radius + expansion;
@@ -197,7 +273,7 @@ export class LineVisibility {
       return false;
     for (let i = 0; i < 4; i++) {
       const p = this._volume.planes[i];
-      if (p.x * x + p.y * y + p.z * z + p.w < -expandedRadius)
+      if (p.x * x + p.y * y + p.z * z + p.w < -expandedRadius - this._planeMargins[i])
         return true;
     }
     return false;

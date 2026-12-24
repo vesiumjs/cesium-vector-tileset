@@ -570,7 +570,7 @@ export interface SymbolTileInput {
   tileID: TileID;
   buckets: Record<string, Bucket>;
   collisionBoxArray: CollisionBoxArray;
-  layers: SymbolStyleLayer[];
+  layers: readonly SymbolStyleLayer[];
   glyphAtlasImage?: { data: Uint8Array | Uint8ClampedArray; width: number; height: number };
   /**
    * Sprite atlas for icon batches. Carries the packed layout and revision
@@ -903,7 +903,7 @@ export class SymbolTileRenderer {
 
   private _visibleInputsDirty = false;
 
-  private _placementLayerInputs = new WeakMap<SymbolTileEntry, readonly unknown[]>();
+  private _placementLayerInputs = new WeakMap<readonly SymbolStyleLayer[], readonly unknown[]>();
 
   /** Per batch geometry; replaced when setFilter installs another camera filter. */
   private _cameraFilters = new WeakMap<SymbolTileGeometry, SymbolCameraFilter>();
@@ -2324,20 +2324,24 @@ export class SymbolTileRenderer {
       material.uniforms.u_symbol_mercator_projection = view.mercatorProjection ? 1 : 0;
     }
     this._drainPendingAttributes();
+    // RenderLayerIndex shares an immutable ordered list across all tiles
+    // for one source. Retained generations can still hold an older list.
+    const layerLists = new Set<readonly SymbolStyleLayer[]>();
+    for (const entry of this._tiles.values())
+      layerLists.add(entry.input.layers);
+    for (const entry of this._visibleEntries.values())
+      layerLists.add(entry.input.layers);
     let placementInputsChanged = false;
-    for (const entry of new Set([
-      ...this._tiles.values(),
-      ...this._visibleEntries.values(),
-    ])) {
-      const previous = this._placementLayerInputs.get(entry);
-      const evaluated = entry.input.layers.flatMap(layer => [
+    for (const layers of layerLists) {
+      const previous = this._placementLayerInputs.get(layers);
+      const evaluated = layers.flatMap(layer => [
         !layer.isHidden(view.cameraZoom),
         layer.layout?.get('text-optional') === true,
         layer.layout?.get('icon-optional') === true,
         layer._featureFilter.needCamera && layer._featureFilter,
       ]);
       placementInputsChanged ||= !previous || previous.length !== evaluated.length || evaluated.some((value, index) => value !== previous[index]);
-      this._placementLayerInputs.set(entry, evaluated);
+      this._placementLayerInputs.set(layers, evaluated);
     }
     if (placementInputsChanged) {
       this._invalidatePlacementInputs();

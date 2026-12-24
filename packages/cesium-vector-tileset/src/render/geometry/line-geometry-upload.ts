@@ -1,4 +1,4 @@
-import type { Geometry } from 'cesium';
+import type { Geometry, GeometryAttribute, GeometryInstance, Material } from 'cesium';
 import type { NativeBuffer, NativeVertexArray } from '../../cesium-internals';
 import { ComponentDatatype, IndexDatatype, Geometry as NativeGeometry } from 'cesium';
 import { Buffer, BufferUsage, VertexArray } from '../../cesium-internals';
@@ -90,4 +90,46 @@ export class LineGeometryUpload {
         buffer.destroy();
     }
   }
+}
+
+export interface LineStrip {
+  dash?: { material: Material; distance: ArrayLike<number>; from: ArrayLike<number>; to: ArrayLike<number> };
+  records: Float32Array;
+  ids: ArrayLike<number>;
+  flags: ArrayLike<number>;
+  instances: ArrayLike<number>;
+  miters: Float32Array;
+  indices: ArrayLike<number>;
+}
+
+export const lineStrips = new WeakMap<object, LineStrip>();
+
+// Borrow the worker's immutable spatial data while the corresponding VA
+// lives. Large strips already amortize their draw and stay on the native VA.
+export function retainLineStrip(va: NativeVertexArray, geometry: Geometry, records: Float32Array, instances: GeometryInstance[], material?: Material): void {
+  const indices = geometry.indices;
+  if (!indices || indices.length > 12288 || records.byteLength > 192 * 1024)
+    return;
+  const attributes = geometry.attributes as Geometry['attributes'] & Record<string, GeometryAttribute>;
+  if (!!attributes.a_dashFrom !== !!material)
+    return;
+  const miters = new Float32Array(instances.length);
+  for (let i = 0; i < instances.length; i++)
+    miters[i] = instances[i].attributes.lineMiterLimit.value[0];
+  lineStrips.set(va, {
+    dash: material
+      ? {
+          material,
+          distance: attributes.a_linesofar.values,
+          from: attributes.a_dashFrom.values,
+          to: attributes.a_dashTo.values,
+        }
+      : undefined,
+    records,
+    ids: attributes.a_lineRecord.values,
+    flags: attributes.a_lineFlags.values,
+    instances: attributes.batchId.values,
+    miters,
+    indices,
+  });
 }

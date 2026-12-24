@@ -4,8 +4,10 @@ import type { DrawVisibility } from './draw-visibility';
 import type { LineVisibilityScene } from './line-visibility';
 import type { RenderFrameState } from './render-frame';
 import type { TerrainHeights } from './terrain-height';
+import type { TerrainOcclusion } from './terrain-occlusion';
 import { BoundingSphere, BufferPolygonCollection, DepthFunction, SceneMode, WebMercatorProjection } from 'cesium';
 import { DrawCommand, Pass, RenderState } from '../../cesium-internals';
+import { LineBatches } from '../line/line-batches';
 import { ExtrusionDepthPass } from '../vector/extrusion-depth-pass';
 import { drawBatchForOwner, linePaintForOwner, tileClipForOwner, uniformLineExtentForOwner } from './draw-batch';
 import { DrawCommandReplay } from './draw-command-replay';
@@ -20,7 +22,7 @@ type NativeCommand = NonNullable<RenderFrameState['commandList']>[number] & { di
 const paintCommands = new WeakMap<NativeCommand, NativeCommand>();
 const extrusionCommands = new WeakMap<NativeCommand, { color: NativeCommand; depth: NativeCommand }>();
 const extrusionStates = new WeakMap<object, { offscreen: object; opaque: object }>();
-const extrusionIdCommands = new WeakMap<NativeCommand, NativeCommand>();
+const extrusionIdCommands = new WeakMap<NativeCommand, DrawCommandReplay>();
 const extrusionIdStates = new WeakMap<object, object>();
 const extrusionPickStates = new WeakMap<object, object>();
 
@@ -182,8 +184,12 @@ function extrusionIdCommand(source: NativeCommand, scene: VisibleScene): NativeC
   // Native owns geometry, shaders and its real picking derivatives. This
   // separate cached command participates only in selected-ID rendering;
   // its ordinary color draw contributes neither color nor scene depth.
-  const command = DrawCommand.shallowClone(source, extrusionIdCommands.get(source));
-  extrusionIdCommands.set(source, command);
+  let replay = extrusionIdCommands.get(source);
+  if (!replay) {
+    replay = new DrawCommandReplay(source);
+    extrusionIdCommands.set(source, replay);
+  }
+  const command = replay.update(source) as NativeCommand;
   let state = extrusionIdStates.get(source.renderState!);
   if (!state) {
     state = RenderState.fromCache({
@@ -200,7 +206,9 @@ function extrusionIdCommand(source: NativeCommand, scene: VisibleScene): NativeC
     extrusionIdStates.set(source.renderState!, state);
   }
   command.renderState = state;
-  Object.assign(command, { castShadows: false });
+  replay.command.castShadows = false;
+  // Native also checks changes to log depth, HDR and shadows. Preserve its
+  // clean-command fast path without skipping that scene-level validation.
   scene.updateDerivedCommands!(command);
   enableExtrusionPickColor(command as DerivedCommand);
   enableExtrusionPickColor((command as DerivedCommand).derivedCommands?.logDepth?.command);
@@ -212,6 +220,7 @@ export class DrawCommands {
   private readonly _atlas = new TerrainAtlas();
   private readonly _raised = new WeakMap<object, { replay: DrawCommandReplay; bounds: BoundingSphere }>();
   private readonly _lineVisibility = new LineVisibility();
+  private readonly _batches = new LineBatches();
 
   private _lineMercatorProjection = 0;
   private readonly _lineProjectionUniform = () => this._lineMercatorProjection;
@@ -239,6 +248,7 @@ export class DrawCommands {
   destroy(): void {
     this._atlas.destroy();
     this._extrusionDepth.destroy();
+    this._batches.destroy();
   }
 
   /** Native terrain commands arrive after the owner's ordered slots prepare. */
@@ -253,8 +263,14 @@ export class DrawCommands {
     }
   }
 
+  visibleLineRange<T extends ReplayDrawCommand>(command: T, occlusion: TerrainOcclusion): T | null | undefined {
+    if (command.uniformMap?.u_cvtNodes !== this._atlas.uniforms.u_cvtNodes || !this._atlas.extent)
+      return;
+    return this._lineVisibility.visibleRange(command, this._atlas, occlusion);
+  }
+
   get gpuBytes(): number {
-    return this._extrusionDepth.memoryBytes + this._atlas.memoryBytes;
+    return this._extrusionDepth.memoryBytes + this._atlas.memoryBytes + this._batches.memoryBytes;
   }
 
   private _prepareSurfaceState(record: DrawCommandEntry): void {
@@ -276,6 +292,7 @@ export class DrawCommands {
     visibility: DrawVisibility,
     scene?: VisibleScene,
     terrain?: TerrainHeights,
+    allowBatchUpload = true,
   ): void {
     this._lineMercatorProjection = (frameState.mapProjection ?? frameState.camera._scene?.mapProjection) instanceof WebMercatorProjection
       ? 1
@@ -317,6 +334,10 @@ export class DrawCommands {
             atlasReady = true;
           }
           const bounds = (source as ReplayDrawCommand).boundingVolume;
+          if ((batch.kind === 'line' || batch.kind === 'dash')
+            && this._lineVisibility.outside(bounds, uniforms, uniformLineExtentForOwner(source.owner), this._atlas)) {
+            continue;
+          }
           if (this._atlas.extent > 0 && bounds) {
             let raised = this._raised.get(source);
             if (!raised) {
@@ -337,11 +358,6 @@ export class DrawCommands {
             };
           }
         }
-        if ((batch?.kind === 'line' || batch?.kind === 'dash')
-          && this._lineVisibility.outside((command as FrameCommand & { boundingVolume?: BoundingSphere }).boundingVolume, uniforms, uniformLineExtentForOwner(source.owner))) {
-          continue;
-        }
-
         const extrusion = batch?.kind === 'extrusion' && command.renderState
           ? {
               ...extrusionCommand(command as NativeCommand),
@@ -530,6 +546,7 @@ export class DrawCommands {
           }
           this._prepared.push(commands[index]);
         }
+        this._batches.combine(this._prepared, frameState, mode, allowBatchUpload);
         for (let index = 0; index < this._prepared.length; index++)
           commands[firstCommand + index] = this._prepared[index];
         commands.length = firstCommand + this._prepared.length;

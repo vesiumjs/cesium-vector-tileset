@@ -927,7 +927,7 @@ export class TilesetRenderer {
     this.draped.prepare(frameState, visibility);
     this.commands.prepare(frameState, firstCommand, this.mode, visibility, this.covering.scene, this._clampTerrain
       ? this.terrain
-      : undefined);
+      : undefined, this._lastPendingPublishes === 0 && this.collections.pendingFirstUpdateCount === 0);
     this._lastSubmittedCommands = (frameState.commandList?.length ?? firstCommand) - firstCommand;
     // Symbol atlases and picking data must survive the last old color frame.
     // Native afterRender also covers both date-line viewports before release.

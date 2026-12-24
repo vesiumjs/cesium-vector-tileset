@@ -1234,6 +1234,12 @@ export class SceneCollections {
     const waiting = new Set<unknown>(pumped);
     for (const queue of this._firstUpdates) {
       for (const collection of queue.keys()) {
+        // A visible draped fill is baked by the surface pass this frame,
+        // even if its first-update queue has not run. Native update only
+        // prepares bounds and pick IDs for a clamped polygon. Delaying those
+        // IDs leaves an unpickable frame and invalidates the entire grid.
+        if (collection instanceof BufferPolygonCollection && collection.show && isClampHeightReference(collection.heightReference))
+          continue;
         waiting.add(collection);
       }
     }

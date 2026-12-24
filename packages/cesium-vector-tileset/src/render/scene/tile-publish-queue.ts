@@ -856,7 +856,7 @@ export class TilePublishQueue {
         tileID: job.generation.data.tileID,
         buckets: job.generation.data.buckets,
         collisionBoxArray: job.generation.data.collisionBoxArray,
-        layers: [...layers],
+        layers,
         glyphAtlasImage: job.generation.data.glyphAtlasImage,
         iconAtlas: job.generation.data.imageAtlas,
         pixelRatio: browser.devicePixelRatio,

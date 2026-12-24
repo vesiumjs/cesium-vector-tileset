@@ -7,7 +7,29 @@ import { terrainGrid } from './terrain-height';
 
 const MAX_SIZE = 129;
 const GRID = 32;
-const GRID_ROWS = GRID * GRID / 8;
+const GRID_ROWS = 1 + GRID * GRID / 8;
+
+// Quadtree refinement can replace a page with children and then return to
+// the same mesh. Keep only its last resolution, in raw (unexaggerated) metres.
+// Like the triangle index, page samples live at most as long as the mesh.
+const samples = new WeakMap<TerrainMesh, { grid: Float32Array; minimum: number; maximum: number }>();
+
+function pageSamples(tile: TerrainTile, mesh: TerrainMesh, size: number) {
+  const previous = samples.get(mesh);
+  if (previous?.grid.length === size * size)
+    return previous;
+  const grid = new Float32Array(size * size);
+  terrainGrid(tile, mesh, size, grid);
+  let minimum = Infinity;
+  let maximum = -Infinity;
+  for (let i = 0; i < grid.length; i++) {
+    minimum = Math.min(minimum, grid[i]);
+    maximum = Math.max(maximum, grid[i]);
+  }
+  const result = { grid, minimum, maximum };
+  samples.set(mesh, result);
+  return result;
+}
 
 interface Page {
   tile: TerrainTile;
@@ -62,17 +84,35 @@ function directory(pages: Page[], columns: number, size: number): Float32Array {
   // The shader checks exact bounds before using a hint. Cells spanning
   // multiple levels, holes or page seams can still walk the original tree.
   if (rows > nodes) {
-    const sx = GRID / (data[2] - data[0]);
-    const sy = GRID / (data[3] - data[1]);
+    // Near the horizon, one coarse page can be hundreds of times
+    // wider than a foreground page. Concentrate the hints around the
+    // finest mesh. Distant positions still use the exact tree.
+    let finest = pages[0].tile.rectangle;
+    for (const { tile } of pages) {
+      const r = tile.rectangle;
+      if (r.east - r.west < finest.east - finest.west)
+        finest = r;
+    }
+    const width = Math.min(data[2] - data[0], (finest.east - finest.west) * GRID / 2);
+    const height = Math.min(data[3] - data[1], (finest.north - finest.south) * GRID / 2);
+    if (!(width > 0 && height > 0))
+      return data;
+    const west = Math.max(data[0], Math.min(data[2] - width, finest.west - width / 2));
+    const south = Math.max(data[1], Math.min(data[3] - height, finest.south - height / 2));
+    const sx = GRID / width;
+    const sy = GRID / height;
+    data.set([west, south, sx, sy], nodes * 8);
     for (let k = 0; k < nodes * 8; k += 8) {
       if (data[k + 4] < 0)
         continue;
-      const x0 = Math.round((data[k] - data[0]) * sx);
-      const x1 = Math.round((data[k + 2] - data[0]) * sx);
-      const y0 = Math.round((data[k + 1] - data[1]) * sy);
-      const y1 = Math.round((data[k + 3] - data[1]) * sy);
+      const x0 = Math.max(0, Math.round((data[k] - west) * sx));
+      const x1 = Math.min(GRID, Math.round((data[k + 2] - west) * sx));
+      if (x0 >= x1)
+        continue;
+      const y0 = Math.max(0, Math.round((data[k + 1] - south) * sy));
+      const y1 = Math.min(GRID, Math.round((data[k + 3] - south) * sy));
       for (let y = y0; y < y1; y++) {
-        const start = nodes * 8 + y * GRID;
+        const start = (nodes + 1) * 8 + y * GRID;
         data.fill(k / 8, start + x0, start + x1);
       }
     }
@@ -85,7 +125,6 @@ export class TerrainAtlas {
   private readonly _free: number[] = [];
   private readonly _scale = new Cartesian2();
   private _size = 0;
-  private _grid = new Float32Array(0);
   private _columns = 0;
   private _texture?: NativeTexture;
   private _directory?: NativeTexture;
@@ -151,7 +190,6 @@ export class TerrainAtlas {
     if (visible.size > this._columns ** 2 || size > this._size) {
       this.destroy();
       this._size = size;
-      this._grid = new Float32Array(size * size);
       this._columns = Math.min(Math.floor(limit / size), Math.ceil(Math.sqrt(visible.size * 1.5)));
       const width = this._columns * size;
       this._texture = new Texture({
@@ -183,15 +221,9 @@ export class TerrainAtlas {
         if (!page)
           changed = true;
         const slot = page?.slot ?? this._free.pop()!;
-        terrainGrid(tile, mesh, size, this._grid);
-        let minimum = Infinity;
-        let maximum = -Infinity;
-        for (let i = 0; i < this._grid.length; i++) {
-          minimum = Math.min(minimum, this._grid[i]);
-          maximum = Math.max(maximum, this._grid[i]);
-        }
+        const { grid, minimum, maximum } = pageSamples(tile, mesh, size);
         this._texture!.copyFrom({
-          source: { width: size, height: size, arrayBufferView: this._grid },
+          source: { width: size, height: size, arrayBufferView: grid },
           xOffset: (slot % this._columns) * size,
           yOffset: Math.floor(slot / this._columns) * size,
         });
@@ -241,6 +273,10 @@ export class TerrainAtlas {
 }
 
 export const TERRAIN_VERTEX = `
+#ifdef CVT_NO_TERRAIN
+const int u_cvtNodes = 0;
+vec3 cvt_terrainOffset(vec3 position) { return vec3(0.0); }
+#else
 // Reduced sampler precision can collapse adjacent geographic tile bounds.
 uniform highp sampler2D u_cvtTerrain;
 uniform highp sampler2D u_cvtTiles;
@@ -253,11 +289,10 @@ bool cvt_locate(vec2 p) {
     if (all(greaterThanEqual(p,cvt_rect.xy)) && all(lessThanEqual(p,cvt_rect.zw))) return true;
 
     if (u_cvtNodes > 1 && textureSize(u_cvtTiles, 0).y >= u_cvtNodes + ${GRID_ROWS}) {
-        vec4 bounds = texelFetch(u_cvtTiles, ivec2(0), 0);
-        if (any(lessThan(p,bounds.xy)) || any(greaterThan(p,bounds.zw))) return false;
-        ivec2 cell = ivec2(clamp((p-bounds.xy)/(bounds.zw-bounds.xy)*${GRID}.0, 0.0, ${GRID - 1}.0));
+        vec4 hint = texelFetch(u_cvtTiles, ivec2(0, u_cvtNodes), 0);
+        ivec2 cell = ivec2(clamp((p-hint.xy)*hint.zw, 0.0, ${GRID - 1}.0));
         int key = cell.x + ${GRID} * cell.y;
-        int page = int(texelFetch(u_cvtTiles, ivec2((key >> 2) & 1, u_cvtNodes + (key >> 3)), 0)[key & 3]);
+        int page = int(texelFetch(u_cvtTiles, ivec2((key >> 2) & 1, u_cvtNodes + 1 + (key >> 3)), 0)[key & 3]);
         vec4 r = texelFetch(u_cvtTiles, ivec2(0,page), 0);
         if (page > 0 && all(greaterThan(p,r.xy)) && all(lessThan(p,r.zw))) {
             cvt_rect = r;
@@ -296,7 +331,8 @@ vec3 cvt_terrainOffset(vec3 position) {
     float corner = texelFetch(u_cvtTerrain,origin+(f.x>f.y?ivec2(1,0):ivec2(0,1)),0).r;
     float h = (1.0-max(f.x,f.y))*sw+min(f.x,f.y)*ne+abs(f.x-f.y)*corner;
     return n * (h*u_cvtScale.x+u_cvtScale.y);
- }
+}
+#endif
 `;
 
 // The globe copy has one resolved depth per pixel. On an MSAA target
@@ -319,8 +355,10 @@ float cvt_groundDepth(float depth)
 // Keep a small depth band for interpolation between sampled terrain vertices.
 export const TERRAIN_FRAGMENT = `
 ${GLOBE_SURFACE_DEPTH}
+#ifndef CVT_NO_TERRAIN
 uniform highp sampler2D u_cvtDepth;
 uniform bool u_cvtReadDepth;
+#endif
 void cvt_surfaceDepth()
 {
 #ifdef LOG_DEPTH
@@ -328,6 +366,7 @@ void cvt_surfaceDepth()
 #else
     gl_FragDepth = gl_FragCoord.z;
 #endif
+#ifndef CVT_NO_TERRAIN
     if (!u_cvtReadDepth) return;
     float ground = czm_unpackDepth(texelFetch(u_cvtDepth, ivec2(gl_FragCoord.xy), 0));
     float resolved = cvt_groundDepth(ground);
@@ -347,5 +386,6 @@ void cvt_surfaceDepth()
     float band = 0.06 * surfaceDistance;
     if (ground <= 0.0 || ground >= 1.0 || fragmentDistance > surfaceDistance + band) discard;
     gl_FragDepth = min(gl_FragDepth, resolved);
+#endif
 }
 `;
