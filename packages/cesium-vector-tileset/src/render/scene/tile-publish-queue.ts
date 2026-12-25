@@ -164,7 +164,7 @@ export class TilePublishQueue {
   /** The host can advance detached CPU preparation without rendering a frame. */
   idlePreparationsEnabled = false;
 
-  private _minimumJob?: string;
+  private _minimumJob?: SceneTileId;
 
   private _idleJob?: SceneTileId;
 
@@ -532,7 +532,7 @@ export class TilePublishQueue {
             break;
           if (this._jobs.get(job.tileId) !== job || job[track] !== phase)
             continue;
-          committed += this._stepTrack(job, track, budget);
+          committed += this._stepTrack(job, budget, track);
         }
       }
       if (track === 'surfaces')
@@ -546,40 +546,41 @@ export class TilePublishQueue {
    * Spend one Scene admission quota fairly; only its first unit may start spent.
    */
   private _drainMinimum(budget: Budget, maxCommits: number): number {
-    const minimum = budget.takeMinimumProgress?.() ?? false;
+    let minimum = budget.takeMinimumProgress?.() ?? false;
     let committed = 0;
-    let admitted = false;
-    while (this.size > 0 && committed < maxCommits) {
-      if (budget.exhausted && (admitted || !minimum))
-        break;
-      const pending = [
-        ...[
-          ...this._jobs.keys(),
-        ].map(tileId => ({ tileId, refresh: false })),
-        ...[
-          ...this._patternRefreshes.keys(),
-        ].map(tileId => ({ tileId, refresh: true })),
-      ];
-      const key = (entry: typeof pending[number]): string => `${entry.refresh ? 'refresh' : 'tile'}/${entry.tileId}`;
-      const previous = pending.findIndex(entry => key(entry) === this._minimumJob);
-      const selected = pending[(previous + 1) % pending.length];
-      this._minimumJob = key(selected);
-      admitted = true;
-      if (selected.refresh) {
-        const refresh = this._patternRefreshes.get(selected.tileId)!;
-        if (refresh.state.styleMutationRevision !== this._options.style().styleRevision) {
-          this.cancelPatternRefresh(selected.tileId);
-        }
-        else if (this._options.pattern.stepPatternBuild(refresh.state, budget)) {
-          this._patternRefreshes.delete(selected.tileId);
-          this._options.publishPattern(refresh.sourceId, refresh.tileID, this._options.pattern.commitPatternBuild(refresh.state));
-          committed++;
-        }
+    // A tile cannot have both a publication and a pattern refresh. Walk
+    // one snapshot per slice, retaining only the last tile ID across ticks.
+    const pending = [
+      ...this._jobs.keys(),
+      ...this._patternRefreshes.keys(),
+    ];
+    let cursor = this._minimumJob === undefined
+      ? 0
+      : pending.indexOf(this._minimumJob) + 1;
+    while (pending.length && committed < maxCommits && (!budget.exhausted || minimum)) {
+      cursor %= pending.length;
+      const tileId = pending[cursor];
+      const job = this._jobs.get(tileId);
+      const refresh = this._patternRefreshes.get(tileId);
+      if (!job && !refresh) {
+        pending.splice(cursor, 1);
         continue;
       }
-      const job = this._jobs.get(selected.tileId)!;
-      this._begin(job);
-      const track = job.surfaces === 'done'
+      this._minimumJob = tileId;
+      minimum = false;
+      committed += job
+        ? this._stepTrack(job, budget)
+        : this._stepRefresh(tileId, refresh!, budget);
+      cursor++;
+    }
+    this._requestBuildContinuation();
+    return committed;
+  }
+
+  private _stepTrack(job: PublishJob, budget: Budget, track?: PublishTrack): number {
+    this._begin(job);
+    if (!track) {
+      track = job.surfaces === 'done'
         ? 'symbols'
         : job.symbols === 'done'
           ? 'surfaces'
@@ -587,14 +588,7 @@ export class TilePublishQueue {
       job.nextTrack = track === 'surfaces'
         ? 'symbols'
         : 'surfaces';
-      committed += this._stepTrack(job, track, budget);
     }
-    this._requestBuildContinuation();
-    return committed;
-  }
-
-  private _stepTrack(job: PublishJob, track: PublishTrack, budget: Budget): number {
-    this._begin(job);
     if (track === 'symbols') {
       if (job.symbols === 'done') {
         if (job.surfaces !== 'done')
@@ -632,19 +626,23 @@ export class TilePublishQueue {
     return 1;
   }
 
+  private _stepRefresh(tileId: SceneTileId, refresh: PatternRefreshJob, budget: Budget): number {
+    if (refresh.state.styleMutationRevision !== this._options.style().styleRevision) {
+      this.cancelPatternRefresh(tileId);
+      return 0;
+    }
+    if (!this._options.pattern.stepPatternBuild(refresh.state, budget))
+      return 0;
+    this._patternRefreshes.delete(tileId);
+    this._options.publishPattern(refresh.sourceId, refresh.tileID, this._options.pattern.commitPatternBuild(refresh.state));
+    return 1;
+  }
+
   private _drainPatternRefreshes(budget: Budget, viewpoint?: Viewpoint): void {
     for (const [tileId, refresh] of prioritize(this._patternRefreshes, ([, job]) => job.tileID, viewpoint)) {
-      if (budget.exhausted) {
+      if (budget.exhausted)
         break;
-      }
-      if (refresh.state.styleMutationRevision !== this._options.style().styleRevision) {
-        this.cancelPatternRefresh(tileId);
-        continue;
-      }
-      if (this._options.pattern.stepPatternBuild(refresh.state, budget)) {
-        this._patternRefreshes.delete(tileId);
-        this._options.publishPattern(refresh.sourceId, refresh.tileID, this._options.pattern.commitPatternBuild(refresh.state));
-      }
+      this._stepRefresh(tileId, refresh, budget);
     }
     if (this._patternRefreshes.size > 0) {
       this._options.requestRender();

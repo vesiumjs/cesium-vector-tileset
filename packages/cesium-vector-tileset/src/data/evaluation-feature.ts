@@ -1,9 +1,4 @@
-import type Point from '@mapbox/point-geometry';
 import type { Feature } from '@maplibre/maplibre-gl-style-spec';
-import type { VectorTileFeature } from '../source/vector-tile-data';
-import { loadGeometry } from './load-geometry';
-
-type EvaluationFeature = Feature & { geometry: Point[][] };
 
 const minimumSafeInteger = BigInt(Number.MIN_SAFE_INTEGER);
 const maximumSafeInteger = BigInt(Number.MAX_SAFE_INTEGER);
@@ -15,8 +10,9 @@ function evaluationProperties(properties: Record<string, unknown>): Record<strin
   if (cached)
     return cached;
   let view = properties;
-  for (const [key, value] of Object.entries(properties)) {
-    if (typeof value === 'bigint' && value >= minimumSafeInteger && value <= maximumSafeInteger) {
+  for (const key in properties) {
+    const value = properties[key];
+    if (typeof value === 'bigint' && Object.hasOwn(properties, key) && value >= minimumSafeInteger && value <= maximumSafeInteger) {
       if (view === properties)
         view = { ...properties };
       view[key] = Number(value);
@@ -37,20 +33,4 @@ export function numericEvaluationFeature<F extends Feature | null | undefined>(f
   return properties === feature.properties
     ? feature
     : { ...feature, properties };
-}
-/**
- * Construct a new feature for expression evaluation, the geometry of which
- * will be loaded based on necessity.
- * @param feature - the feature to evaluate
- * @param needGeometry - if set to true this will load the geometry
- */
-export function toEvaluationFeature(feature: VectorTileFeature, needGeometry: boolean): EvaluationFeature {
-  return numericEvaluationFeature({
-    type: feature.type,
-    id: feature.id,
-    properties: feature.properties,
-    geometry: needGeometry
-      ? loadGeometry(feature)
-      : [],
-  });
 }

@@ -149,6 +149,7 @@ void clipSurfaceTile()
 `;
 
 interface ClipUniformState {
+  readonly frameState?: { readonly morphTime: number };
   readonly view: Matrix4;
   readonly ellipsoid: Ellipsoid;
 }
@@ -220,7 +221,9 @@ export class LineTileClip {
 
   private readonly _north: number;
 
-  private readonly _planes: Cartesian4[];
+  private readonly _longitudePlanes: Cartesian4[];
+
+  private readonly _latitudePlanes?: Cartesian4[];
 
   /**
    * `rectangle` clips a lng/lat rectangle exactly. A CRS tile's edges are
@@ -236,11 +239,11 @@ export class LineTileClip {
 
   private readonly _planarPlanes: Cartesian4[];
 
-  private readonly _eyePlanes: Cartesian4[];
+  private readonly _eyePlane = new Cartesian4();
 
   private readonly _origins: Cartesian3[];
 
-  private readonly _eyeOrigins: Cartesian3[];
+  private readonly _eyeOrigin = new Cartesian3();
 
   private readonly _shapes: Cartesian4[];
 
@@ -256,7 +259,7 @@ export class LineTileClip {
 
   private readonly _view = new Matrix4();
 
-  private _hasView = false;
+  private readonly _planarView = new Matrix4();
 
   private _uniformState!: ClipUniformState;
 
@@ -313,7 +316,7 @@ export class LineTileClip {
         ];
     if (this._mode === 'rectangle') {
       // Separable worlds span the same longitudes per tile column as Mercator.
-      const longitudePlanes = canonical.z === 1
+      this._longitudePlanes = canonical.z === 1
         ? [
             new Cartesian4(0, canonical.x === 0
               ? -1
@@ -326,10 +329,6 @@ export class LineTileClip {
             this._longitudePlane(canonical.x, dimension),
             this._longitudePlane(canonical.x + 1, dimension),
           ];
-      this._planes = [
-        ...longitudePlanes,
-        ...this._planarPlanes,
-      ];
     }
     else {
       const point = (u: number, v: number) => {
@@ -344,17 +343,16 @@ export class LineTileClip {
         point(0.5, 0.5),
       ];
       const [northWest, northEast, southEast, southWest, center] = points.map(cartographic => Cartographic.toCartesian(cartographic, Ellipsoid.WGS84));
-      this._planes = [
+      this._longitudePlanes = [
         greatCirclePlane(southWest, northWest, center, 1),
         greatCirclePlane(southEast, northEast, center, -1),
-        ...this._planarPlanes,
+      ];
+      this._latitudePlanes = [
         greatCirclePlane(southWest, southEast, center, 1),
         greatCirclePlane(northWest, northEast, center, -1),
       ];
     }
-    this._eyePlanes = this._planes.map(() => new Cartesian4());
     this._origins = [this._south, this._north].map(latitude => Cartesian3.fromRadians(0, latitude, 0, Ellipsoid.WGS84));
-    this._eyeOrigins = this._origins.map(() => new Cartesian3());
     this._shapes = [this._south, this._north].map((latitude, index) => new Cartesian4(
       1,
       0,
@@ -380,15 +378,21 @@ export class LineTileClip {
             : 0);
     Matrix4.setColumn(this._packedPlanes, 2, edges, this._packedPlanes);
     const packed = (matrix: Matrix4) => () => {
-      this._updateView();
+      if (this._uniformState.frameState?.morphTime === 0)
+        return Matrix4.IDENTITY;
+      this._updateGlobe();
       return matrix;
     };
     this.uniforms = {
       u_line_clip_planes: packed(this._packedPlanes),
       u_line_clip_latitudes: packed(this._packedLatitudes),
-      u_line_clip_planar: packed(this._packedPlanar),
+      // Match the shader's morph branches at draw time. A constant
+      // matrix also avoids uploading unused planar edges on every 3D tile.
+      u_line_clip_planar: () => this._uniformState.frameState?.morphTime === 1
+        ? Matrix4.IDENTITY
+        : this._planarClip(),
       u_surface_globe_camera: () => {
-        this._updateView();
+        this._updateGlobe();
         return this._globeCamera;
       },
     };
@@ -416,7 +420,12 @@ export class LineTileClip {
     return new Cartesian4(-Math.sin(longitude), Math.cos(longitude), 0, 0);
   }
 
-  private _updateView(): void {
+  // Cesium may change the actual view for a second viewport after
+  // tileset.update. Keep the two projections independent during morphs.
+  private _planarClip(): Matrix4 {
+    const view = this._uniformState.view;
+    if (this._projectedWith === this._projection && Matrix4.equals(this._planarView, view))
+      return this._packedPlanar;
     if (this._mode !== 'none' && this._projectedWith !== this._projection) {
       const projection = this._projection!;
       if (this._crsPoints) {
@@ -435,23 +444,30 @@ export class LineTileClip {
         this._planarPlanes[3].w = -northWest.y;
       }
       this._projectedWith = projection;
-      this._hasView = false;
     }
-    const view = this._uniformState.view;
-    // Native may move the camera for a second 2D viewport or frustum after
-    // tileset.update. Compute at uniform use, once per actual Native view.
-    if (this._hasView && Matrix4.equals(this._view, view))
-      return;
-    Matrix4.clone(view, this._view);
-    this._hasView = true;
-    for (let index = 0; index < this._planes.length; index++) {
-      const plane = this._planes[index];
-      const target = this._eyePlanes[index];
+    Matrix4.clone(view, this._planarView);
+    this._packPlanes(view, this._planarPlanes, this._packedPlanar);
+    return this._packedPlanar;
+  }
+
+  private _packPlanes(view: Matrix4, planes: readonly Cartesian4[], matrix: Matrix4): void {
+    const target = this._eyePlane;
+    for (let index = 0; index < planes.length; index++) {
+      const plane = planes[index];
       target.x = view[0] * plane.x + view[4] * plane.y + view[8] * plane.z;
       target.y = view[1] * plane.x + view[5] * plane.y + view[9] * plane.z;
       target.z = view[2] * plane.x + view[6] * plane.y + view[10] * plane.z;
       target.w = plane.w - target.x * view[12] - target.y * view[13] - target.z * view[14];
+      Matrix4.setColumn(matrix, index, target, matrix);
     }
+  }
+
+  private _updateGlobe(): void {
+    const view = this._uniformState.view;
+    if (Matrix4.equals(this._view, view))
+      return;
+    Matrix4.clone(view, this._view);
+    this._packPlanes(view, this._longitudePlanes, this._packedPlanes);
     // A latitude boundary has the same shape at every longitude. Choose
     // the camera meridian to keep its eye-space origin near low-altitude
     // fragments, including those in wide tiles at small zoom levels.
@@ -466,31 +482,25 @@ export class LineTileClip {
     // Compute the limb in double precision before upload: subtracting 1
     // in the shader loses sub-metre camera heights near the surface.
     camera.w = camera.x * camera.x + camera.y * camera.y + camera.z * camera.z - 1;
+    if (this._latitudePlanes) {
+      this._packPlanes(view, this._latitudePlanes, this._packedLatitudes);
+      return;
+    }
     const longitude = Math.atan2(cameraY, cameraX);
     const cosine = Math.cos(longitude);
     const sine = Math.sin(longitude);
-    if (this._mode === 'crs') {
-      Matrix4.setColumn(this._packedLatitudes, 0, this._eyePlanes[6], this._packedLatitudes);
-      Matrix4.setColumn(this._packedLatitudes, 1, this._eyePlanes[7], this._packedLatitudes);
-    }
-    for (let index = 0; this._mode === 'rectangle' && index < this._origins.length; index++) {
+    for (let index = 0; index < this._origins.length; index++) {
       const shape = this._shapes[index];
       shape.x = cosine;
       shape.y = sine;
       this._origins[index].x = shape.z * cosine;
       this._origins[index].y = shape.z * sine;
-      const origin = Matrix4.multiplyByPoint(view, this._origins[index], this._eyeOrigins[index]);
+      const origin = Matrix4.multiplyByPoint(view, this._origins[index], this._eyeOrigin);
       this._originColumn.x = origin.x;
       this._originColumn.y = origin.y;
       this._originColumn.z = origin.z;
       Matrix4.setColumn(this._packedLatitudes, index, this._originColumn, this._packedLatitudes);
       Matrix4.setColumn(this._packedLatitudes, index + 2, shape, this._packedLatitudes);
     }
-    // Cesium uploads Matrix4 in column-major order; GLSL matrix[i] reads
-    // the original vector without changing clip arithmetic or precision.
-    for (let index = 0; index < 2; index++)
-      Matrix4.setColumn(this._packedPlanes, index, this._eyePlanes[index], this._packedPlanes);
-    for (let index = 0; index < 4; index++)
-      Matrix4.setColumn(this._packedPlanar, index, this._eyePlanes[index + 2], this._packedPlanar);
   }
 }

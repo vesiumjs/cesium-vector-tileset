@@ -3,10 +3,8 @@ import type { LinePaintUniforms, UniformLineExtent } from './draw-batch';
 import type { ReplayDrawCommand } from './draw-command-replay';
 import type { RenderFrameState } from './render-frame';
 import type { TerrainAtlas } from './terrain-atlas';
-import type { TerrainOcclusion } from './terrain-occlusion';
 import { Cartesian2, Cartesian3, Cartesian4, CullingVolume, Ellipsoid, OrthographicFrustum, PerspectiveFrustum, SceneMode } from 'cesium';
 import { LINE_RANGE_SIZE, lineRanges } from '../geometry/line-ranges';
-import { linePaintForOwner, uniformLineExtentForOwner } from './draw-batch';
 import { DrawCommandReplay } from './draw-command-replay';
 
 export interface LineVisibilityScene {
@@ -141,40 +139,6 @@ export class LineVisibility {
     if (first >= 0)
       output.push(this._range(source, run, first, end));
     return true;
-  }
-
-  // Trim only the ends of existing ordered draws. Holes in the middle
-  // must not produce additional submissions or reorder blended triangles.
-  visibleRange<T extends ReplayDrawCommand>(command: T, terrain: TerrainAtlas, occlusion: TerrainOcclusion): T | null | undefined {
-    const bounds = command.boundingVolume;
-    if (!this._enabled || !this._perspective || !bounds || !command.vertexArray || command.castShadows)
-      return;
-    const ranges = lineRanges.get(command.vertexArray as object);
-    if (!ranges)
-      return;
-    const extent = uniformLineExtentForOwner(command.owner);
-    const paint = linePaintForOwner(command.owner);
-    if (!extent || !paint)
-      return;
-    const { spheres } = ranges;
-    const padding = this._padding(bounds, paint, extent);
-    if (!Number.isFinite(padding))
-      return;
-    const start = command.offset ?? 0;
-    const end = start + (command.count ?? ranges.count);
-    let first = start;
-    let last = end;
-    if (start % LINE_RANGE_SIZE || end > ranges.count)
-      return;
-    const hidden = (k: number) => occlusion.hidden(spheres[k], spheres[k + 1], spheres[k + 2], spheres[k + 3] + padding, terrain.minimum, terrain.maximum);
-    while (first < end && hidden(first / LINE_RANGE_SIZE * 4))
-      first += LINE_RANGE_SIZE;
-    if (first >= end)
-      return null;
-    while (last > first + LINE_RANGE_SIZE && hidden(Math.floor((last - 1) / LINE_RANGE_SIZE) * 4))
-      last = Math.floor((last - 1) / LINE_RANGE_SIZE) * LINE_RANGE_SIZE;
-    if (first !== start || last !== end)
-      return this._range(command, 0, first, last);
   }
 
   private _range<T extends ReplayDrawCommand>(source: T, run: number, first: number, end: number): T {

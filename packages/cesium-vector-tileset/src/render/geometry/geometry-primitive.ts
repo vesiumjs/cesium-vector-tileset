@@ -20,7 +20,7 @@ import { lineRanges } from './line-ranges';
 import { mercatorTranslationPadding } from './mercator-translation';
 import { packSurfacePositions } from './surface-position';
 
-interface GeometryFrame {
+export interface GeometryFrame {
   camera?: { _scene?: TerrainScene };
   frameNumber?: number;
   mode: SceneMode;

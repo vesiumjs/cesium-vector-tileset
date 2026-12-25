@@ -14,17 +14,15 @@ import { VectorTileFeature } from '@mapbox/vector-tile';
 import { classifyRings } from '@maplibre/maplibre-gl-style-spec';
 
 import earcut from 'earcut';
-import { EvaluationParameters } from '../../style/evaluation-parameters';
 
 import { FillExtrusionLayoutArray, TriangleIndexArray } from '../array-types.g';
 import { getPrimaryLayer } from '../bucket';
 import { FillExtrusionBucket as FillExtrusionBucketRuntime } from '../bucket-runtime';
-import { toEvaluationFeature } from '../evaluation-feature';
 import { EXTENT } from '../extent';
-import { loadGeometry } from '../load-geometry';
 import { ProgramConfigurationSet } from '../program-configuration';
 import { fillSegmentsTriangles, fixWindingOrder, SegmentVector } from '../segment';
 import { addPatternDependencies, hasPattern } from './pattern-bucket-features';
+import { populateGeometry } from './populate';
 
 import { getTileUnitsForMeters, roundPolygonCornersIfNeeded } from './round-polygon-corners';
 
@@ -73,35 +71,14 @@ export class FillExtrusionBucket extends FillExtrusionBucketRuntime {
   populate(features: IndexedFeature[], options: PopulateParameters, canonical: CanonicalTileID): void {
     this.hasDependencies = hasPattern('fill-extrusion', this.layers, options);
 
-    const globalProperties = new EvaluationParameters(this.zoom);
     const layer = getPrimaryLayer(this.layers);
     const roundedCornerDistanceInMeters = layer.layout.get('fill-extrusion-rounded-corner-distance');
     const roundedCornerDistance = roundedCornerDistanceInMeters > 0
       ? getTileUnitsForMeters(roundedCornerDistanceInMeters, canonical)
       : 0;
-    const needGeometry = layer._featureFilter.needGeometry;
-
-    for (const { feature, id, index, sourceLayerIndex } of features) {
-      const evaluationFeature = toEvaluationFeature(feature, needGeometry);
-
-      if (!layer._featureFilter.filter(globalProperties, evaluationFeature, canonical))
-        continue;
-
-      const rawGeometry = needGeometry
-        ? evaluationFeature.geometry
-        : loadGeometry(feature);
-      const geometry = roundPolygonCornersIfNeeded(rawGeometry, roundedCornerDistance);
-
-      const bucketFeature: BucketFeature = {
-        id,
-        sourceLayerIndex,
-        index,
-        geometry,
-        properties: feature.properties,
-        type: feature.type,
-        patterns: {},
-      };
-
+    populateGeometry(features, layer._featureFilter, this.zoom, canonical, (bucketFeature) => {
+      const { index, sourceLayerIndex } = bucketFeature;
+      bucketFeature.geometry = roundPolygonCornersIfNeeded(bucketFeature.geometry, roundedCornerDistance);
       if (this.hasDependencies) {
         this.features.push(addPatternDependencies('fill-extrusion', this.layers, bucketFeature, { zoom: this.zoom }, options));
       }
@@ -110,7 +87,7 @@ export class FillExtrusionBucket extends FillExtrusionBucketRuntime {
       }
 
       options.featureIndex.insert(index, sourceLayerIndex, this.index);
-    }
+    });
   }
 
   addFeatures(_options: PopulateParameters, canonical: CanonicalTileID, imagePositions: { [_: string]: ImagePosition }): void {

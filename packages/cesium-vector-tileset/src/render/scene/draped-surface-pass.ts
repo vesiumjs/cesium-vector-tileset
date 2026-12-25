@@ -2,19 +2,19 @@ import type { BufferPolygonCollection, HeightReference as HeightReferenceType, S
 import type { NativeRenderState } from '../../cesium-internals';
 import type { VectorDrapingProvider } from '../vector/vector-tile-renderer';
 import type { DrawBatch } from './draw-batch';
-import type { DrawCommands } from './draw-commands';
 import type { DrawVisibility } from './draw-visibility';
 import type { MemoryBudgetVisitor } from './gpu-memory-budget';
 import type { RenderFrameState } from './render-frame';
 import type { SceneTileId } from './scene-tile-id';
 import type { TerrainMesh } from './terrain-height';
 import type { RetainedSourceStyle } from './tile-residency';
-import { BlendingState, BoundingSphere, Cartesian2, Cartesian3, Cartesian4, DepthFunction, Ellipsoid, HeightmapTerrainData, HeightReference, Intersect, Matrix4, OrientedBoundingBox, Rectangle, SceneMode } from 'cesium';
+import { BlendingState, BoundingSphere, Cartesian2, Cartesian3, Cartesian4, DepthFunction, HeightReference, Intersect, Matrix4, OrientedBoundingBox, Rectangle, SceneMode } from 'cesium';
 import { ClearCommand, DrawCommand, EncodedCartesian3, GlobeSurfaceShaderSet, Pass, RenderState, ShaderProgram, ShaderSource, VectorCommon, VectorProvider } from '../../cesium-internals';
+import { DrapedTerrain, fillCoverage } from './draped-fill-coverage';
 import { drawBatchForOwner, registerDrawBatch } from './draw-batch';
 import { DrawCommandReplay } from './draw-command-replay';
+import { restorePickDepth } from './draw-commands';
 import { GLOBE_SURFACE_DEPTH } from './terrain-atlas';
-import { TerrainOcclusion } from './terrain-occlusion';
 
 interface Texture { readonly sizeInBytes: number }
 interface VectorData {
@@ -46,7 +46,7 @@ interface SurfaceTile {
   vectorData?: VectorData;
   surfaceShader?: object;
 }
-interface TerrainTile { rectangle: Rectangle; data: SurfaceTile }
+export interface TerrainTile { rectangle: Rectangle; data: SurfaceTile }
 interface SurfaceState {
   depthMask: boolean;
   depthTest: { enabled: boolean; func: number };
@@ -223,7 +223,6 @@ function drapedRenderState(source: SurfaceState): NativeRenderState {
   return state;
 }
 
-interface CollectionEntry { frameNumber: number; heightReference: HeightReferenceType }
 interface FillLookup {
   members: readonly BufferPolygonCollection[];
   provider: DrapingProviderRuntime;
@@ -256,277 +255,7 @@ function lookupRectangle(collection: BufferPolygonCollection, scheme: TilingSche
 }
 
 const scratchBox = new OrientedBoundingBox();
-const scratchPatch = new Rectangle();
 const scratchProjection = new Matrix4();
-
-// VectorPipeline.packPolygonRings already clipped these UVs to the lookup
-// rectangle. A sparse fill (e.g. a lake) should shade only its own extent,
-// even when its source tile straddles the camera.
-function fillCoverage(lookup: FillLookup) {
-  const { rectangle, data } = lookup;
-  if (!data.polygonRings?.length)
-    throw new Error('Cesium polygon lookup is missing its clipped rings');
-  let west = 1;
-  let east = 0;
-  let south = 1;
-  let north = 0;
-  for (const ring of data.polygonRings) {
-    for (let i = 0; i < ring.length; i += 2) {
-      west = Math.min(west, ring[i]);
-      east = Math.max(east, ring[i]);
-      south = Math.min(south, ring[i + 1]);
-      north = Math.max(north, ring[i + 1]);
-    }
-  }
-  // Native clips rings with a small margin outside the tile. Only UVs in
-  // [0, 1] reach vectorPolygonRender, including across the date line.
-  return {
-    rectangle: Rectangle.subsection(rectangle, Math.max(0, west), Math.max(0, south), Math.min(1, east), Math.min(1, north)),
-    revision: -1,
-    local: undefined as LocalProjection | undefined,
-    boxes: new Map<TerrainTile, { region: FillRegion; corners: Cartesian3[]; parts: Cartesian3[][] }>(),
-  };
-}
-
-// For all corners of the local boxes, |point - center| <= radius on
-// each world axis. Bound each change in homogeneous x, y and w by
-// evaluating the changed matrix row at the center plus its L1 norm
-// times radius. This includes translation and projection changes.
-class LocalProjection {
-  readonly matrix = new Matrix4();
-  readonly clip = new Cartesian4();
-  readonly center = new Cartesian3();
-  radius = 0;
-  tolerance = 0;
-  count = 0;
-
-  contains(projection: Matrix4): boolean {
-    if (!this.tolerance)
-      return false;
-    const { center, matrix } = this;
-    for (let i = 0; i < 4; i++) {
-      if (i === 2)
-        continue;
-      const x = projection[i] - matrix[i];
-      const y = projection[i + 4] - matrix[i + 4];
-      const z = projection[i + 8] - matrix[i + 8];
-      const shift = x * center.x + y * center.y + z * center.z + (projection[i + 12] - matrix[i + 12]);
-      if (Math.abs(shift) + this.radius * (Math.abs(x) + Math.abs(y) + Math.abs(z)) > this.tolerance)
-        return false;
-    }
-    return true;
-  }
-}
-
-interface HeightPatch {
-  rectangle: Rectangle;
-  minimum: number;
-  maximum: number;
-}
-
-interface FillRegion {
-  minimumHeight: number;
-  maximumHeight: number;
-  mesh?: TerrainMesh;
-  patches?: HeightPatch[];
-}
-
-const heightPatches = new WeakMap<TerrainMesh, HeightPatch[]>();
-
-// A close heightmap can span an entire valley and its surrounding peaks.
-// Bound contiguous blocks of actual triangles, not the coarser samples in
-// the height atlas. Blocks share the last row and column with their next
-// neighbour. Use the encoded UVs since Mercator rows are not equidistant.
-function heightmapPatches(tile: TerrainTile, mesh: TerrainMesh, skirt: number): HeightPatch[] {
-  const { vertices, encoding } = mesh;
-  const size = mesh.northIndicesWestToEast.length;
-  const step = Math.ceil((size - 1) / 6);
-  const patches: HeightPatch[] = [];
-  const uv = new Cartesian2();
-  for (let row = 0; row < size - 1; row += step) {
-    const end = Math.min(size - 1, row + step);
-    for (let col = 0; col < size - 1; col += step) {
-      const last = Math.min(size - 1, col + step);
-      let minimum = Infinity;
-      let maximum = -Infinity;
-      for (let i = row; i <= end; i++) {
-        for (let j = col; j <= last; j++) {
-          const height = encoding.decodeHeight(vertices, i * size + j);
-          minimum = Math.min(minimum, height);
-          maximum = Math.max(maximum, height);
-        }
-      }
-      const { x: west, y: north } = encoding.decodeTextureCoordinates(vertices, row * size + col, uv);
-      const { x: east, y: south } = encoding.decodeTextureCoordinates(vertices, end * size + last, uv);
-      const rectangle = Rectangle.subsection(tile.rectangle, west, south, east, north);
-      // Keep the seam, quantized UVs and displacement of the skirts
-      // inside the patch. Heights are in metres, angles in radians.
-      rectangle.west -= 0.00001;
-      rectangle.east += 0.00001;
-      rectangle.south -= 0.000005;
-      rectangle.north += 0.000005;
-      if (!col || !row || last === size - 1 || end === size - 1)
-        minimum -= skirt;
-      patches.push({ rectangle, minimum: minimum - 16, maximum: maximum + 16 });
-    }
-  }
-  heightPatches.set(mesh, patches);
-  return patches;
-}
-
-// Bound each overlap separately. Applying a distant peak's elevation to
-// the foreground can make the combined box straddle the camera and shade
-// the entire viewport. Cesium already exaggerates tileBoundingRegion.
-function projectFill(lookup: FillLookup, hub: SceneHub, projection: Matrix4, context: NonNullable<RenderFrameState['context']>): boolean {
-  const coverage = lookup.coverage ??= fillCoverage(lookup);
-  const { regions: terrain, terrainRevision: revision } = hub;
-  const { rectangle, boxes } = coverage;
-  if (rectangle.width === 0 || rectangle.height === 0)
-    return false;
-  if (coverage.revision !== revision) {
-    let changed = false;
-    for (const tile of boxes.keys()) {
-      if (!terrain.has(tile)) {
-        boxes.delete(tile);
-        changed = true;
-      }
-    }
-    for (const [tile, region] of terrain) {
-      if (boxes.get(tile)?.region === region)
-        continue;
-      const overlap = Rectangle.intersection(tile.rectangle, rectangle, scratchIntersection);
-      if (!overlap)
-        continue;
-      changed = true;
-      const ellipsoid = lookup.provider.tilingScheme.ellipsoid;
-      const parts: Cartesian3[][] = [];
-      if (region.patches) {
-        for (const patch of region.patches) {
-          const part = Rectangle.intersection(overlap, patch.rectangle, scratchPatch);
-          if (!part)
-            continue;
-          OrientedBoundingBox.fromRectangle(part, patch.minimum, patch.maximum, ellipsoid, scratchBox);
-          parts.push(OrientedBoundingBox.computeCorners(scratchBox));
-        }
-      }
-      OrientedBoundingBox.fromRectangle(overlap, region.minimumHeight, region.maximumHeight, ellipsoid, scratchBox);
-      boxes.set(tile, {
-        region,
-        corners: OrientedBoundingBox.computeCorners(scratchBox),
-        parts,
-      });
-    }
-    if (changed) {
-      coverage.local = undefined;
-      for (const entry of boxes.values()) {
-        if (!entry.parts.length)
-          continue;
-        const local = coverage.local = new LocalProjection();
-        Cartesian3.clone(entry.corners[0], local.center);
-        for (const { parts, corners } of boxes.values()) {
-          local.count += parts.length || 1;
-          for (const part of parts.length
-            ? parts
-            : [corners]) {
-            for (const point of part) {
-              local.radius = Math.max(local.radius, Math.abs(point.x - local.center.x), Math.abs(point.y - local.center.y), Math.abs(point.z - local.center.z));
-            }
-          }
-        }
-        break;
-      }
-    }
-    coverage.revision = revision;
-  }
-  const clip = Cartesian4.fromElements(1, 1, -1, -1, lookup.clip);
-  for (const entry of boxes.values())
-    extendClip(clip, entry.corners, projection);
-  if (clip.x >= clip.z || clip.y >= clip.w)
-    return false;
-  const { drawingBufferWidth: width, drawingBufferHeight: height } = context;
-  const { local } = coverage;
-  if (!local || !width || !height || (clip.z - clip.x) * (clip.w - clip.y) < 0.08)
-    return true;
-  const refined = local.clip;
-  if (!local.contains(projection)) {
-    // Fall back to the current coarse rectangle during rapid motion.
-    if (hub.remainingBoxes < local.count)
-      return true;
-    hub.remainingBoxes -= local.count;
-    Matrix4.clone(projection, local.matrix);
-    const { center } = local;
-    const w = projection[3] * center.x + projection[7] * center.y + projection[11] * center.z + projection[15];
-    local.tolerance = Math.max(1, Math.abs(w), local.radius) * 0.008;
-    Cartesian4.fromElements(1, 1, -1, -1, refined);
-    for (const { corners, parts } of boxes.values()) {
-      if (parts.length) {
-        for (const part of parts)
-          extendClip(refined, part, projection, local.tolerance);
-      }
-      else {
-        extendClip(refined, corners, projection, local.tolerance);
-      }
-    }
-  }
-  if (refined.x >= refined.z || refined.y >= refined.w)
-    return false;
-  // Depth resolves at ridges can reconstruct points outside the local
-  // height interval. A pixel alone missed mountain-edge samples in the
-  // low-angle views. Retain 8% of each original span (at least two
-  // drawing-buffer pixels), never expanding the original MSAA boundary.
-  const dx = Math.max(4 / width, (clip.z - clip.x) * 0.08);
-  const dy = Math.max(4 / height, (clip.w - clip.y) * 0.08);
-  clip.x = Math.max(clip.x, refined.x - dx);
-  clip.y = Math.max(clip.y, refined.y - dy);
-  clip.z = Math.min(clip.z, refined.z + dx);
-  clip.w = Math.min(clip.w, refined.w + dy);
-  return clip.x < clip.z && clip.y < clip.w;
-}
-
-function extendClip(clip: Cartesian4, corners: Cartesian3[], projection: Matrix4, tolerance = 0): void {
-  // For any screen coordinate u in [-1,1], x - u*w can change by
-  // at most twice the tolerance. The same holds for y - v*w.
-  const pad = 2 * tolerance;
-  let left = 1;
-  let right = -1;
-  let bottom = 1;
-  let top = -1;
-  let crossing = false;
-  let outside = 15;
-  for (const corner of corners) {
-    // Only the two screen axes and homogeneous divisor are needed.
-    const x = projection[0] * corner.x + projection[4] * corner.y + projection[8] * corner.z + projection[12];
-    const y = projection[1] * corner.x + projection[5] * corner.y + projection[9] * corner.z + projection[13];
-    const w = projection[3] * corner.x + projection[7] * corner.y + projection[11] * corner.z + projection[15];
-    // Test the four homogeneous side planes even behind the eye.
-    if (x >= -w - pad)
-      outside &= ~1;
-    if (x <= w + pad)
-      outside &= ~2;
-    if (y >= -w - pad)
-      outside &= ~4;
-    if (y <= w + pad)
-      outside &= ~8;
-    if (w <= tolerance) {
-      crossing = true;
-      continue;
-    }
-    left = Math.min(left, (x - pad) / w);
-    right = Math.max(right, (x + pad) / w);
-    bottom = Math.min(bottom, (y - pad) / w);
-    top = Math.max(top, (y + pad) / w);
-  }
-  if (outside)
-    return;
-  if (crossing) {
-    Cartesian4.fromElements(-1, -1, 1, 1, clip);
-    return;
-  }
-  clip.x = Math.max(-1, Math.min(clip.x, left));
-  clip.y = Math.max(-1, Math.min(clip.y, bottom));
-  clip.z = Math.min(1, Math.max(clip.z, right));
-  clip.w = Math.min(1, Math.max(clip.w, top));
-}
 
 const DEPTH_VERTEX = `
 in vec4 position;
@@ -606,7 +335,8 @@ interface Run {
   shaderSet?: SurfaceShaderSet;
   slot: SurfaceCommand;
   entries: Map<BufferPolygonCollection, FillLookup>;
-  frame?: RenderFrameState;
+  output: SurfaceCommand[];
+  nextPosition: number;
   sourceOrder: BufferPolygonCollection[];
   layerIndex: number;
   position: number;
@@ -688,10 +418,8 @@ function groupFills(runs: readonly Run[]): void {
  * Cesium upgrade must re-verify draped rendering.
  */
 class SceneHub {
-  private readonly _occlusion = new TerrainOcclusion();
-  readonly regions = new Map<TerrainTile, FillRegion>();
-  terrainRevision = 0;
-  remainingBoxes = 0;
+  readonly slots = new Map<SurfaceCommand, Run>();
+  readonly terrain = new DrapedTerrain();
   readonly scene: DrapedSurfaceScene;
   provider: DrapingProviderRuntime;
   readonly owners = new Set<DrapedSurfacePass>();
@@ -761,59 +489,6 @@ class SceneHub {
       this._globe.render = this._renderOwned;
   }
 
-  private _updateRegions(frame: RenderFrameState, tiles: ReadonlySet<TerrainTile>): void {
-    // Reuse only regions belonging to the current draws. A replacement
-    // mesh can have exactly the same extreme heights as its predecessor.
-    const refine = frame.mode === SceneMode.SCENE3D && frame.camera._scene?.verticalExaggeration === 1
-      && Ellipsoid.WGS84.equals(this.provider.tilingScheme.ellipsoid);
-    const regions = this.regions;
-    let updated = false;
-    // At most one grid per scene per frame, after terrain loading.
-    let canSubdivide = this._globe!.tilesLoaded && frame.passes?.render && !frame.passes.pick
-      && !frame.commandList?.some(command => command.pass === Pass.CESIUM_3D_TILE);
-    for (const owner of tiles) {
-      const prior = regions.get(owner);
-      const { minimumHeight, maximumHeight } = owner.data.tileBoundingRegion;
-      const data = owner.data.terrainData as { _mesh?: TerrainMesh; _skirtHeight?: number } | undefined;
-      const mesh = refine && data instanceof HeightmapTerrainData && owner.data.renderedMesh === data._mesh
-        ? data._mesh
-        : undefined;
-      let patches = mesh && heightPatches.get(mesh);
-      if (canSubdivide && mesh && !patches && data?._skirtHeight !== undefined) {
-        const size = mesh.northIndicesWestToEast.length;
-        const rectangle = owner.rectangle;
-        // Restrict the angular and height margins to small regular grids
-        // away from poles and the longitude discontinuity.
-        if (size >= 33 && size <= 257 && size === mesh.westIndicesSouthToNorth.length
-          && mesh.indexCountWithoutSkirts === 6 * (size - 1) ** 2
-          && rectangle.width <= 0.015 && rectangle.height <= 0.015
-          && rectangle.west > -Math.PI + 0.00001 && rectangle.east < Math.PI - 0.00001 && rectangle.east > rectangle.west
-          && rectangle.north < 1.25 && rectangle.south > -1.25) {
-          patches = heightmapPatches(owner, mesh, data._skirtHeight);
-          canSubdivide = false;
-        }
-      }
-      if (!prior || prior.minimumHeight !== minimumHeight || prior.maximumHeight !== maximumHeight
-        || prior.mesh !== mesh || prior.patches !== patches) {
-        regions.set(owner, {
-          minimumHeight,
-          maximumHeight,
-          mesh,
-          patches,
-        });
-        updated = true;
-      }
-    }
-    for (const tile of regions.keys()) {
-      if (!tiles.has(tile)) {
-        regions.delete(tile);
-        updated = true;
-      }
-    }
-    if (updated)
-      this.terrainRevision++;
-  }
-
   private _renderOwned = (frame: RenderFrameState): void => {
     if (this._routingDirty && frame.context) {
       // Native beginFrame precedes primitive updates. On scene/globe handoff
@@ -821,9 +496,7 @@ class SceneHub {
       // only packets that actually contain it, before Native emits commands.
       for (const tile of this._globe!._surface._tilesToRender) {
         const data = tile.data.vectorData;
-        if (data && [
-          ...data.collectionVersions.keys(),
-        ].some(collection => this.collections.has(collection))) {
+        if (data && data.collectionVersions.size && Array.from(data.collectionVersions.keys()).some(collection => this.collections.has(collection))) {
           this.provider.releaseTileData(data);
           tile.data.vectorData = this.provider.requestDataForRectangle(tile.rectangle, frame.context, HeightReference.CLAMP_TO_TERRAIN);
         }
@@ -837,9 +510,12 @@ class SceneHub {
     if (!commands)
       return;
     const terrain: TerrainCommand[] = [];
+    let hasModels = false;
     const tiles = new Set<TerrainTile>();
     for (let index = first; index < commands.length; index++) {
       const command = commands[index];
+      if (command.pass === Pass.CESIUM_3D_TILE)
+        hasModels = true;
       if (command.pass !== Pass.GLOBE)
         continue;
       const source = command as TerrainCommand;
@@ -865,11 +541,7 @@ class SceneHub {
           : BoundingSphere.clone(command.boundingVolume, this._globeBounds);
       }
     }
-    const slots = new Map<SurfaceCommand, SurfaceCommand[]>();
-    const submitted = new Set<SurfaceCommand>();
-    for (const owner of this.owners)
-      owner.collectSlots(submitted);
-    const present = new Map<SurfaceCommand, number>();
+    let hasFills = false;
     // Promoted symbols keep their array slots but Cesium executes OVERLAY
     // after all opaque commands. Counting those slots as barriers repeatedly
     // splits and re-bakes the same terrain grids as labels appear and fade.
@@ -878,44 +550,51 @@ class SceneHub {
       const command = commands[index];
       if (command.pass === Pass.OVERLAY)
         continue;
-      if (submitted.has(command))
-        present.set(command, position);
+      if (command.pass === Pass.CESIUM_3D_TILE)
+        hasModels = true;
+      const run = this.slots.get(command);
+      if (run) {
+        hasFills = true;
+        run.nextPosition = position;
+      }
       position++;
       if (command.pass === Pass.TERRAIN_CLASSIFICATION && drawBatchForOwner(command.owner)?.kind === 'background')
         command.boundingVolume = bounds;
     }
-    if (present.size) {
-      this.remainingBoxes = 192;
-      this._updateRegions(frame, tiles);
-    }
-    else if (this.regions.size) {
-      this.regions.clear();
-      this.terrainRevision++;
-    }
+    // Even a wholly culled run must release its previous lookup textures.
     for (const owner of this.owners)
-      owner.resolve(frame, terrain, this._globe!, slots, present, bounds);
-    // Globe.render selects terrain *after* primitive updates. Only current
-    // globe draws can certify occlusion, never the previous atlas footprint.
-    if (this._occlusion.prepare(frame, terrain)) {
-      for (const owner of this.owners)
-        owner.cullLines(commands, first, this._occlusion, slots);
-    }
-    if (!slots.size)
+      owner.syncGroups();
+    if (!hasFills) {
+      this.terrain.clear();
       return;
-    // Expand only owned reserved slots. Existing compositor commands and
-    // other primitives keep their exact relative positions and identities.
-    let write = 0;
+    }
+    // 3D Tiles can overwrite globe depth before OPAQUE. Only replaying
+    // terrain itself can keep model and terrain fills separate in that case.
+    const view = frame.camera.viewMatrix;
+    const context = frame.context as DepthContext | undefined;
+    const useDepth = !hasModels && view instanceof Matrix4 && context?.depthTexture && frame.passes?.render && !frame.passes.pick;
+    const projection = useDepth
+      ? Matrix4.multiply(frame.camera.frustum.projectionMatrix, view, scratchProjection)
+      : undefined;
+    this.terrain.update(frame, tiles, this.provider.tilingScheme.ellipsoid, !!projection && !!this._globe!.tilesLoaded);
+    for (const owner of this.owners)
+      owner.resolve(frame, terrain, this._globe!, projection, bounds);
+    // Expand the reserved slots in order, leaving unrelated commands intact.
     const output = this._output;
     for (const command of commands) {
-      const expanded = slots.get(command);
-      if (expanded)
-        output.push(...expanded);
-      else
+      const run = this.slots.get(command);
+      if (run) {
+        for (const draw of run.output)
+          output.push(draw);
+        run.output.length = 0;
+      }
+      else {
         output.push(command);
+      }
     }
-    for (const command of output)
-      commands[write++] = command;
-    commands.length = write;
+    commands.length = output.length;
+    for (let i = 0; i < output.length; i++)
+      commands[i] = output[i];
     output.length = 0;
   };
 
@@ -933,10 +612,9 @@ class SceneHub {
 
 /** Owner-scoped terrain lookup resources and their ordered submission slots. */
 export class DrapedSurfacePass {
-  private readonly _commands: DrawCommands;
   private readonly _memoryChanged: () => void;
   private _hub?: SceneHub;
-  private readonly _collections = new Map<BufferPolygonCollection, CollectionEntry>();
+  private readonly _collections = new Map<BufferPolygonCollection, number>();
   private readonly _runs: Run[] = [];
   private _nextRun = 0;
   private _groupsDirty = false;
@@ -951,7 +629,7 @@ export class DrapedSurfacePass {
         // including its target, before the next terrain lookup is baked.
         hub.claim(collection, this);
       }
-      this._collections.set(collection, { frameNumber, heightReference });
+      this._collections.set(collection, frameNumber);
       hub.markModel(collection, frameNumber, heightReference);
     },
     remove: (collection) => {
@@ -961,8 +639,7 @@ export class DrapedSurfacePass {
     },
   };
 
-  constructor(commands: DrawCommands, memoryChanged: () => void) {
-    this._commands = commands;
+  constructor(memoryChanged: () => void) {
     this._memoryChanged = memoryChanged;
   }
 
@@ -991,9 +668,9 @@ export class DrapedSurfacePass {
     if (!this._hub || !frame.commandList || frame.frameNumber === undefined)
       return;
     const groups = new Map<Run, BufferPolygonCollection[]>();
-    for (const [collection, entry] of this._collections) {
+    for (const [collection, frameNumber] of this._collections) {
       const batch = drawBatchForOwner(collection);
-      if (entry.frameNumber !== frame.frameNumber || !collection.show || !batch || visibility.hides(batch)) {
+      if (frameNumber !== frame.frameNumber || !collection.show || !batch || visibility.hides(batch)) {
         continue;
       }
       const style = visibility.retainedStyleOf(batch);
@@ -1009,9 +686,12 @@ export class DrapedSurfacePass {
           groups: new Map(),
           layerIndex: -1,
           position: -1,
+          nextPosition: -1,
+          output: [],
           translated: false,
         };
         this._runs.push(run);
+        this._hub.slots.set(run.slot, run);
       }
       const group = groups.get(run) ?? [];
       group.push(collection);
@@ -1053,38 +733,19 @@ export class DrapedSurfacePass {
         depthMask: false,
         blending: BlendingState.ALPHA_BLEND,
       });
-      run.frame = frame;
       frame.commandList.push(run.slot);
     }
     this._updateMemory();
   }
 
-  cullLines(commands: readonly SurfaceCommand[], end: number, occlusion: TerrainOcclusion, slots: Map<SurfaceCommand, SurfaceCommand[]>): void {
-    for (let i = 0; i < end; i++) {
-      const command = commands[i];
-      const range = this._commands.visibleLineRange(command, occlusion);
-      if (range !== undefined) {
-        slots.set(command, range
-          ? [range]
-          : []);
-      }
-    }
-  }
-
-  collectSlots(slots: Set<SurfaceCommand>): void {
-    for (const run of this._runs)
-      slots.add(run.slot);
-  }
-
   // Only the sorted command list reveals barriers such as an intervening
   // outline or a different tileset. Reuse groups on camera-only frames.
-  private _syncGroups(frame: RenderFrameState, present: ReadonlyMap<SurfaceCommand, number>): void {
+  syncGroups(): void {
     for (const run of this._runs) {
-      const position = run.frame === frame
-        ? present.get(run.slot) ?? -1
-        : -1;
-      this._groupsDirty ||= run.position !== position;
-      run.position = position;
+      this._groupsDirty ||= run.position !== run.nextPosition;
+      run.position = run.nextPosition;
+      run.nextPosition = -1;
+      run.output.length = 0;
     }
     if (!this._groupsDirty)
       return;
@@ -1115,38 +776,34 @@ export class DrapedSurfacePass {
         }
       }
     }
+    if (!ordered.length)
+      this._updateMemory();
   }
 
-  resolve(frame: RenderFrameState, terrain: readonly TerrainCommand[], globe: SurfaceGlobe, slots: Map<SurfaceCommand, SurfaceCommand[]>, present: ReadonlyMap<SurfaceCommand, number>, globeBounds?: BoundingSphere): void {
-    // Cesium updates globe depth with 3D Tiles before OPAQUE. In that case
-    // only replaying the terrain itself can keep model and terrain fills separate.
-    const context = frame.context as DepthContext | undefined;
+  resolve(frame: RenderFrameState, terrain: readonly TerrainCommand[], globe: SurfaceGlobe, projection?: Matrix4, globeBounds?: BoundingSphere): void {
     const logDepth = !!(frame as RenderFrameState & { useLogDepth?: boolean }).useLogDepth;
-    const view = frame.camera.viewMatrix;
-    const useDepth = view instanceof Matrix4 && context?.depthTexture && frame.passes?.render && !frame.passes.pick
-      && !frame.commandList?.some(command => command.pass === Pass.CESIUM_3D_TILE);
-    if (useDepth)
-      Matrix4.multiply(frame.camera.frustum.projectionMatrix, view, scratchProjection);
-    const { regions, terrainRevision } = this._hub!;
-    this._syncGroups(frame, present);
+    const hub = this._hub!;
     for (const run of this._runs) {
       if (run.position < 0)
         continue;
-      const output: SurfaceCommand[] = [];
-      slots.set(run.slot, output);
+      const { output } = run;
       if (!frame.context || frame.frameNumber === undefined)
         continue;
-      const { tilingScheme, antialias } = this._hub!.provider;
+      const { tilingScheme, antialias } = hub.provider;
       // A coarse terrain tile can cover thousands of source tiles. Keep
       // source-local grids across terrain refinements to avoid crowding
       // unrelated edges into a few cells of the terrain grid.
       for (const [collection, members] of run.groups) {
         let lookup = run.entries.get(collection);
         const bounds = collection.boundingVolume;
-        const provider = lookup?.provider ?? new VectorProvider({ tilingScheme, antialias });
-        for (const member of members)
-          provider.markForFrame(member, frame.frameNumber, HeightReference.CLAMP_TO_TERRAIN);
         if (!lookup) {
+          // This private provider owns exactly this immutable group. A
+          // membership or order change replaces the whole lookup. Native
+          // still checks every baked version, including drillPick changes.
+          const provider = new VectorProvider({ tilingScheme, antialias });
+          for (const member of members)
+            provider.markForFrame(member, frame.frameNumber, HeightReference.CLAMP_TO_TERRAIN);
+          provider.makeClean();
           const rectangle = lookupRectangle(collection, tilingScheme);
           lookup = {
             members,
@@ -1170,33 +827,34 @@ export class DrapedSurfacePass {
             lookup.quad?.shaderProgram.destroy();
             lookup.quad = undefined;
           }
-          const data = provider.updateDataForRectangle(lookup.rectangle, frame.context, lookup.data, HeightReference.CLAMP_TO_TERRAIN);
+          const data = lookup.provider.updateDataForRectangle(lookup.rectangle, frame.context, lookup.data, HeightReference.CLAMP_TO_TERRAIN);
           if (data !== lookup.data) {
             lookup.data = data;
             this._memoryDirty = true;
             lookup.coverage = undefined;
           }
         }
-        provider.makeClean();
         for (const tile of lookup.surfaces.keys()) {
-          if (!regions.has(tile))
+          if (!hub.terrain.regions.has(tile))
             lookup.surfaces.delete(tile);
         }
         if (!lookup.data.show || !lookup.data.hasPolygons)
           continue;
-        if (useDepth) {
-          if (projectFill(lookup, this._hub!, scratchProjection, frame.context)) {
-            const quad = depthCommand(lookup, context, logDepth, run.slot);
+        const coverage = lookup.coverage ??= fillCoverage(lookup.rectangle, lookup.data.polygonRings);
+        if (projection) {
+          if (hub.terrain.project(coverage, lookup.clip, projection, frame.context)) {
+            const quad = depthCommand(lookup, frame.context as DepthContext, logDepth, run.slot);
             quad.boundingVolume = globeBounds;
             output.push(quad);
           }
           continue;
         }
         const rect = lookup.rectangle;
-        const coverage = lookup.coverage ??= fillCoverage(lookup);
         // Do not retain old quadtree tiles when 3D Tiles takes over depth.
-        if (coverage.revision !== terrainRevision)
+        if (coverage.revision !== hub.terrain.revision) {
           coverage.boxes.clear();
+          coverage.local = undefined;
+        }
         for (const source of terrain) {
           const tile = source.owner;
           // Pick uses a narrow frustum. Bound the actual intersection rather
@@ -1267,7 +925,11 @@ export class DrapedSurfacePass {
             }
           }
           command.uniformMap = entry.uniformMap;
-          this._commands.finishSurfaceCommand(command, frame, this._hub!.scene);
+          const scene = hub.scene;
+          if (frame.passes?.pick && scene.updateDerivedCommands) {
+            scene.updateDerivedCommands(command);
+            restorePickDepth(command);
+          }
           output.push(command);
         }
       }
@@ -1308,6 +970,7 @@ export class DrapedSurfacePass {
   }
 
   private _releaseRun(run: Run): void {
+    this._hub!.slots.delete(run.slot);
     this._memoryDirty ||= run.entries.size > 0;
     for (const entry of run.entries.values())
       releaseLookup(entry);
@@ -1330,7 +993,6 @@ export class DrapedSurfacePass {
     }
     this._collections.clear();
     this.releaseSurfaces();
-    this._runs.length = 0;
     this._hub?.detach(this);
     this._hub = undefined;
   }

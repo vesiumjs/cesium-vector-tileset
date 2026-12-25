@@ -1,6 +1,6 @@
 import type { NativeVertexArray } from '../../cesium-internals';
 import type { LineStrip } from '../geometry/line-geometry-upload';
-import type { LinePaintUniforms } from '../scene/draw-batch';
+import type { DrawBatch, LinePaintUniforms } from '../scene/draw-batch';
 import type { ReplayDrawCommand } from '../scene/draw-command-replay';
 import type { RenderFrameState } from '../scene/render-frame';
 import { BoundingSphere, Cartesian3, Color, ComponentDatatype, IndexDatatype, Matrix4, SceneMode } from 'cesium';
@@ -159,15 +159,16 @@ export class LineBatches {
           : 15;
         // Prefer more tiles per draw to large partial strips. Bounding
         // remapped storage by input index count keeps assembly bounded.
-        const previous = this._groups.get(first);
-        let group = previous;
+        let group = this._groups.get(first);
         let count = 0;
         let vertices = 0;
         let n = 0;
         for (; n < LINE_BATCH_SIZE && i + n < commands.length; n++) {
           const c = commands[i + n];
-          const b = drawBatchForOwner(c.owner);
-          if (b?.kind !== batch.kind || b.layerId !== batch.layerId || c.shaderProgram !== first.shaderProgram || c.renderState !== first.renderState || c.pass !== first.pass
+          const candidate: DrawBatch | undefined = n
+            ? drawBatchForOwner(c.owner)
+            : batch;
+          if (candidate?.kind !== batch.kind || candidate.layerId !== batch.layerId || c.shaderProgram !== first.shaderProgram || c.renderState !== first.renderState || c.pass !== first.pass
             || c.castShadows || c.receiveShadows || !c.boundingVolume || !c.vertexArray || (c.modelMatrix && !Matrix4.equals(c.modelMatrix as Matrix4, Matrix4.IDENTITY))) {
             break;
           }
@@ -179,22 +180,25 @@ export class LineBatches {
           const additional = Math.min(length, strip.ids.length);
           if (start + length > strip.indices.length || (vertices + additional) * stride * 4 + (count + length) * 2 > UPLOAD_LIMIT)
             break;
-          const input = linePaintForOwner(c.owner);
+          const input = n
+            ? linePaintForOwner(c.owner)
+            : paint;
           if (!input || !compatible(input, paint) || !native.isVisible(frame.cullingVolume, c, frame.occluder))
             break;
           const part = group?.parts[n];
           // Replays are mutable: a range may move even when its command
           // and VA identities stay the same.
           if (!part || part.command !== c || part.strip !== strip || part.paint !== input || part.start !== start || part.length !== length) {
-            if (!group || group === previous)
-              group = { frame: stamp, stable: 0, parts: previous?.parts.slice(0, n) ?? [] };
-            group.parts.push({
+            group ??= { frame: stamp, stable: 0, parts: [] };
+            if (group.stable)
+              this._release(group);
+            group.parts[n] = {
               command: c,
               strip,
               paint: input,
               start,
               length,
-            });
+            };
           }
           count += length;
           vertices += additional;
@@ -203,64 +207,20 @@ export class LineBatches {
           commands[write++] = commands[i++];
           continue;
         }
-        if (group !== previous || group.parts.length !== n) {
-          if (previous)
-            this._release(previous);
-          if (group === previous) {
-            group = {
-              frame: stamp,
-              stable: 0,
-              parts: group.parts.slice(0, n),
-            };
-          }
-          this._groups.set(first, group);
+        if (group.parts.length !== n) {
+          this._release(group);
+          group.parts.length = n;
         }
+        if (!group.stable)
+          this._groups.set(first, group);
         group.frame = stamp;
         group.stable++;
         const bytes = vertices * stride * 4 + count * 2;
         // Let visibility and tile replacements settle before copying a
         // range. Pick frames never enter this loop or retire color buffers.
         if (!group.draw && group.stable >= 6 && bytes <= budget && bytes + this.memoryBytes <= MAX_BYTES) {
-          const dash = group.parts[0].strip.dash?.material;
-          const key = dash?.shaderSource ?? '';
-          let shader = this._shaders.get(key);
-          if (!shader) {
-            shader = ShaderProgram.fromCache({
-              context,
-              ...lineBatchShaders(dash),
-              attributeLocations: locations,
-            });
-            this._shaders.set(key, shader);
-          }
-          const parts = group.parts;
-          const planes = Array.from<Readonly<Matrix4>>({ length: LINE_BATCH_SIZE }).fill(Matrix4.IDENTITY);
-          const latitudes = planes.slice();
-          const { vao, bytes: actual } = createArray(context, parts, vertices, count, stride);
-          const bounds = new BoundingSphere();
-          const command = new DrawCommand({
-            owner: first.owner,
-            vertexArray: vao,
-            boundingVolume: bounds,
-            shaderProgram: shader,
-            pass: Pass.OPAQUE,
-            renderState: first.renderState,
-            uniformMap: {
-              ...first.uniformMap,
-              u_batchPlanes: () => {
-                for (let j = 0; j < parts.length; j++)
-                  planes[j] = parts[j].paint.clip.uniforms.u_line_clip_planes() as Matrix4;
-                return planes;
-              },
-              u_batchLatitudes: () => {
-                for (let j = 0; j < parts.length; j++)
-                  latitudes[j] = parts[j].paint.clip.uniforms.u_line_clip_latitudes() as Matrix4;
-                return latitudes;
-              },
-            },
-          });
-          group.draw = { command, vao, bounds, bytes: actual };
+          group.draw = this._upload(context, group.parts, vertices, count, stride);
           budget -= bytes;
-          this.memoryBytes += actual;
         }
         if (group.draw) {
           const { command, bounds } = group.draw;
@@ -272,8 +232,10 @@ export class LineBatches {
           i += n;
         }
         else {
-          for (let j = 0; j < n; j++)
-            commands[write++] = commands[i++];
+          if (write !== i)
+            commands.copyWithin(write, i, i + n);
+          write += n;
+          i += n;
         }
       }
       commands.length = write;
@@ -286,10 +248,54 @@ export class LineBatches {
     }
   }
 
+  private _upload(context: object, parts: Part[], vertices: number, count: number, stride: number) {
+    const first = parts[0].command;
+    const dash = parts[0].strip.dash?.material;
+    const key = dash?.shaderSource ?? '';
+    let shader = this._shaders.get(key);
+    if (!shader) {
+      shader = ShaderProgram.fromCache({
+        context,
+        ...lineBatchShaders(dash),
+        attributeLocations: locations,
+      });
+      this._shaders.set(key, shader);
+    }
+    const planes = Array.from<Readonly<Matrix4>>({ length: LINE_BATCH_SIZE }).fill(Matrix4.IDENTITY);
+    const latitudes = planes.slice();
+    const { vao, bytes: actual } = createArray(context, parts, vertices, count, stride);
+    const bounds = new BoundingSphere();
+    const command = new DrawCommand({
+      owner: first.owner,
+      vertexArray: vao,
+      boundingVolume: bounds,
+      shaderProgram: shader,
+      pass: Pass.OPAQUE,
+      renderState: first.renderState,
+      uniformMap: {
+        ...first.uniformMap,
+        u_batchPlanes: () => {
+          for (let j = 0; j < parts.length; j++)
+            planes[j] = parts[j].paint.clip.uniforms.u_line_clip_planes() as Matrix4;
+          return planes;
+        },
+        u_batchLatitudes: () => {
+          for (let j = 0; j < parts.length; j++)
+            latitudes[j] = parts[j].paint.clip.uniforms.u_line_clip_latitudes() as Matrix4;
+          return latitudes;
+        },
+      },
+    });
+    this.memoryBytes += actual;
+    return { command, vao, bounds, bytes: actual };
+  }
+
   private _release(group: Group): void {
+    group.stable = 0;
     if (group.draw) {
       group.draw.vao.destroy();
       this.memoryBytes -= group.draw.bytes;
+      group.draw = undefined;
     }
   }
 

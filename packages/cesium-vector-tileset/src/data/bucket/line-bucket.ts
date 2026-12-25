@@ -9,13 +9,11 @@ import type {
   IndexedFeature,
   PopulateParameters,
 } from '../bucket';
-import { EvaluationParameters } from '../../style/evaluation-parameters';
 import { getPrimaryLayer } from '../bucket';
 import { LineBucket as LineBucketRuntime } from '../bucket-runtime';
-import { toEvaluationFeature } from '../evaluation-feature';
-import { loadGeometry } from '../load-geometry';
 import { ProgramConfigurationSet } from '../program-configuration';
 import { addPatternDependencies, hasPattern } from './pattern-bucket-features';
+import { populateGeometry } from './populate';
 
 /**
  * Line bucket class
@@ -54,50 +52,8 @@ export class LineBucket extends LineBucketRuntime {
     const dash = this.hasLineDasharray(this.layers);
     this.hasDependencies = pattern || dash;
     const layer = getPrimaryLayer(this.layers);
-    const lineSortKey = layer.layout.get('line-sort-key');
-    const sortFeaturesByKey = !lineSortKey.isConstant();
-    const bucketFeatures: BucketFeature[] = [];
-
-    const globalProperties = new EvaluationParameters(this.zoom);
-    const needGeometry = layer._featureFilter.needGeometry;
-    for (const { feature, id, index, sourceLayerIndex } of features) {
-      const evaluationFeature = toEvaluationFeature(feature, needGeometry);
-
-      if (!layer._featureFilter.filter(globalProperties, evaluationFeature, canonical))
-        continue;
-
-      const sortKey = sortFeaturesByKey
-        ? lineSortKey.evaluate(evaluationFeature, {}, canonical)
-        : undefined;
-
-      const bucketFeature: BucketFeature = {
-        id,
-        properties: feature.properties,
-        type: feature.type,
-        sourceLayerIndex,
-        index,
-        geometry: needGeometry
-          ? evaluationFeature.geometry
-          : loadGeometry(feature),
-        patterns: {},
-        dashes: {},
-        sortKey,
-      };
-
-      bucketFeatures.push(bucketFeature);
-    }
-
-    if (sortFeaturesByKey) {
-      bucketFeatures.sort((a, b) => {
-        if (a.sortKey === undefined || b.sortKey === undefined)
-          return 0;
-        return (a.sortKey) - (b.sortKey);
-      });
-    }
-
-    for (const bucketFeature of bucketFeatures) {
-      const { geometry, index, sourceLayerIndex } = bucketFeature;
-
+    populateGeometry(features, layer._featureFilter, this.zoom, canonical, (bucketFeature) => {
+      const { index, sourceLayerIndex } = bucketFeature;
       if (this.hasDependencies) {
         if (pattern) {
           addPatternDependencies('line', this.layers, bucketFeature, { zoom: this.zoom }, options);
@@ -111,11 +67,11 @@ export class LineBucket extends LineBucketRuntime {
         this.patternFeatures.push(bucketFeature);
       }
       else {
-        this.addFeature(bucketFeature, geometry, index, canonical, {}, {});
+        this.addFeature(bucketFeature, bucketFeature.geometry, index, canonical, {}, {});
       }
 
       options.featureIndex.insert(index, sourceLayerIndex, this.index);
-    }
+    }, layer.layout.get('line-sort-key'));
   }
 
   addFeatures(_options: PopulateParameters, canonical: CanonicalTileID, imagePositions: { [_: string]: ImagePosition }, dashPositions?: { [_: string]: DashEntry }): void {

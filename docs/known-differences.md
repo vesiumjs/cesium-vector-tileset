@@ -42,7 +42,7 @@
 - **符号高度顶点流**（`render/symbol/symbol-gpu-resources.ts`）：高度按顶点写在 `a_height` 中，地形细化时只覆写这一段缓冲区，不重建 Primitive。实例属性（batch table）不能承载它：未开启拾取时一个 half 只有一个实例，而高度随每个符号变化。`a_offset` 与 `a_pxoffset` 合并成一个 vec4，为它腾出 16 个顶点属性中的一个。
 - **小角度正弦展开**（`render/geometry/mercator-translation.ts`、`render/symbol/symbol-gpu-resources.ts`）：部分 GPU 在小角度上的 `sin`/`tanh` 精度不足，误差经地球半径放大成米级位移。|x| < 0.01 时改用级数展开。
 - **地球背面遮挡**（`render/line/line-tile-clip.ts`）：排在 3D 图层之后的线和轮廓不受场景深度约束，以便画在建筑上方；地球背面的部分在片元着色器中按椭球单独剔除。
-- **跨瓦片线条与山体遮挡**（`render/line/line-batches.ts`、`render/scene/terrain-occlusion.ts`）在三维颜色绘制时合并相邻、同图层且样式一致的短线，按瓦片裁剪。规则高度图还可用于剔除完全被挡住的未合批线段。相机平移时停用这项遮挡判断。适用条件、拾取回退和内存开销见[贴地设计](development/terrain.md#山体遮挡与跨瓦片绘制)。
+- **跨瓦片线条与山体遮挡**（`render/line/line-batches.ts`、`render/scene/terrain-atlas.ts`）在三维颜色绘制时合并相邻、同图层且样式一致的短线，按瓦片裁剪。片元使用地球深度纹理判断山体遮挡，保留插值容差。适用条件、拾取回退和内存开销见[贴地设计](development/terrain.md#山体遮挡与跨瓦片绘制)。
 
 ## 已定位、尚未实施的优化
 

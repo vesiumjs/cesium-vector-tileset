@@ -9,14 +9,12 @@ import type {
   IndexedFeature,
   PopulateParameters,
 } from '../bucket';
-import { EvaluationParameters } from '../../style/evaluation-parameters';
 import { PosArray } from '../array-types.g';
 import { getPrimaryLayer } from '../bucket';
 import { CircleBucket as CircleBucketRuntime } from '../bucket-runtime';
-import { toEvaluationFeature } from '../evaluation-feature';
 import { EXTENT } from '../extent';
-import { loadGeometry } from '../load-geometry';
 import { ProgramConfigurationSet } from '../program-configuration';
+import { populateGeometry } from './populate';
 
 /**
  * Native point primitives consume one tile-local center per circle.
@@ -43,53 +41,12 @@ export class CircleBucket<Layer extends CircleStyleLayer = CircleStyleLayer> ext
   }
 
   populate(features: IndexedFeature[], options: PopulateParameters, canonical: CanonicalTileID): void {
-    const styleLayer = getPrimaryLayer(this.layers);
-    const bucketFeatures: BucketFeature[] = [];
-    const circleSortKey = styleLayer.layout.get('circle-sort-key');
-    const sortFeaturesByKey = !circleSortKey.isConstant();
-
-    const globalProperties = new EvaluationParameters(this.zoom);
-    const needGeometry = styleLayer._featureFilter.needGeometry;
-    for (const { feature, id, index, sourceLayerIndex } of features) {
-      const evaluationFeature = toEvaluationFeature(feature, needGeometry);
-
-      if (!styleLayer._featureFilter.filter(globalProperties, evaluationFeature, canonical))
-        continue;
-
-      const sortKey = sortFeaturesByKey
-        ? circleSortKey.evaluate(evaluationFeature, {}, canonical)
-        : undefined;
-
-      const bucketFeature: BucketFeature = {
-        id,
-        properties: feature.properties,
-        type: feature.type,
-        sourceLayerIndex,
-        index,
-        geometry: needGeometry
-          ? evaluationFeature.geometry
-          : loadGeometry(feature),
-        patterns: {},
-        sortKey,
-      };
-
-      bucketFeatures.push(bucketFeature);
-    }
-
-    if (sortFeaturesByKey) {
-      bucketFeatures.sort((a, b) => {
-        if (a.sortKey === undefined || b.sortKey === undefined)
-          return 0;
-        return a.sortKey - b.sortKey;
-      });
-    }
-
-    for (const bucketFeature of bucketFeatures) {
-      const { geometry, index, sourceLayerIndex } = bucketFeature;
-
-      this.addFeature(bucketFeature, geometry, index, canonical);
+    const layer = getPrimaryLayer(this.layers);
+    populateGeometry(features, layer._featureFilter, this.zoom, canonical, (bucketFeature) => {
+      const { index, sourceLayerIndex } = bucketFeature;
+      this.addFeature(bucketFeature, bucketFeature.geometry, index, canonical);
       options.featureIndex.insert(index, sourceLayerIndex, this.index);
-    }
+    }, layer.layout.get('circle-sort-key'));
   }
 
   addFeature(feature: BucketFeature, geometry: Point[][], index: number, canonical: CanonicalTileID): void {

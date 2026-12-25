@@ -80,7 +80,7 @@ export class TilesetRenderer {
 
   readonly commands = new DrawCommands();
 
-  readonly draped = new DrapedSurfacePass(this.commands, () => {
+  readonly draped = new DrapedSurfacePass(() => {
     this._memoryBudgetDirty = true;
     this.wake.request();
   });

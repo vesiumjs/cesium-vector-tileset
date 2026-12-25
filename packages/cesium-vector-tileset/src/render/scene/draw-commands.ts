@@ -4,7 +4,6 @@ import type { DrawVisibility } from './draw-visibility';
 import type { LineVisibilityScene } from './line-visibility';
 import type { RenderFrameState } from './render-frame';
 import type { TerrainHeights } from './terrain-height';
-import type { TerrainOcclusion } from './terrain-occlusion';
 import { BoundingSphere, BufferPolygonCollection, DepthFunction, SceneMode, WebMercatorProjection } from 'cesium';
 import { DrawCommand, Pass, RenderState } from '../../cesium-internals';
 import { LineBatches } from '../line/line-batches';
@@ -147,6 +146,16 @@ function symbolOrder(a: DrawCommandEntry, b: DrawCommandEntry): number {
   return a.layer - b.layer || a.order - b.order;
 }
 
+// Both ordinary commands and later terrain replays need the same
+// depth policy on the native and logarithmic pick derivatives.
+export function restorePickDepth(command: DerivedCommand): void {
+  const state = command.renderState;
+  if (state) {
+    preservePickDepth(command, state);
+    preservePickDepth(command.derivedCommands?.logDepth?.command, state);
+  }
+}
+
 function preservePickDepth(command: DerivedCommand | undefined, colorState: NonNullable<DerivedCommand['renderState']>): void {
   const pick = command?.derivedCommands?.picking?.pickCommand;
   const state = pick?.renderState;
@@ -249,24 +258,6 @@ export class DrawCommands {
     this._atlas.destroy();
     this._extrusionDepth.destroy();
     this._batches.destroy();
-  }
-
-  /** Native terrain commands arrive after the owner's ordered slots prepare. */
-  finishSurfaceCommand(command: ReplayDrawCommand, frame: RenderFrameState, scene: { updateDerivedCommands?: (command: object) => void }): void {
-    if (!frame.passes?.pick || !scene.updateDerivedCommands)
-      return;
-    scene.updateDerivedCommands(command);
-    const derived = command as DerivedCommand;
-    if (derived.renderState) {
-      preservePickDepth(derived, derived.renderState);
-      preservePickDepth(derived.derivedCommands?.logDepth?.command, derived.renderState);
-    }
-  }
-
-  visibleLineRange<T extends ReplayDrawCommand>(command: T, occlusion: TerrainOcclusion): T | null | undefined {
-    if (command.uniformMap?.u_cvtNodes !== this._atlas.uniforms.u_cvtNodes || !this._atlas.extent)
-      return;
-    return this._lineVisibility.visibleRange(command, this._atlas, occlusion);
   }
 
   get gpuBytes(): number {
@@ -481,6 +472,24 @@ export class DrawCommands {
         const record = this._paint[index];
         commands[slot] = record.command;
         this._entries[slot - firstCommand] = record;
+        if (!record.extrusion) {
+          // MapLibre's opaque-pass cutoff is its first 3D layer. Later
+          // surfaces follow paint order above buildings, while earlier ones
+          // retain scene depth and never write it for subsequent surfaces.
+          this._prepareSurfaceState(record);
+          continue;
+        }
+        const { extrusion } = record;
+        record.command.renderState = extrusion.states.opaque;
+        extrusion.depth.renderState = extrusion.states.offscreen;
+        const id = record.batch.layerId;
+        if (extrusion.translucent)
+          this._compositedLayers.add(id);
+        const layer = this._extrusionLayers.get(id);
+        if (layer)
+          layer.push(record);
+        else
+          this._extrusionLayers.set(id, [record]);
       }
       for (let index = 0; index < this._symbols.length; index++) {
         const slot = this._symbolSlots[index];
@@ -489,56 +498,28 @@ export class DrawCommands {
         this._entries[slot - firstCommand] = record;
         this._prepareSurfaceState(record);
       }
-      for (const record of this._paint) {
-        if (!record.extrusion) {
-          // MapLibre's opaque-pass cutoff is its first 3D layer. Later
-          // surfaces follow paint order above buildings, while earlier ones
-          // retain scene depth and never write it for subsequent surfaces.
-          this._prepareSurfaceState(record);
-          continue;
-        }
-        const id = record.batch.layerId;
-        let layer = this._extrusionLayers.get(id);
-        if (!layer) {
-          layer = [];
-          this._extrusionLayers.set(id, layer);
-        }
-        layer.push(record);
-      }
-      for (const records of this._extrusionLayers.values()) {
-        for (const record of records) {
-          const extrusion = record.extrusion!;
-          record.command.renderState = extrusion.states.opaque;
-          extrusion.depth.renderState = extrusion.states.offscreen;
-        }
-      }
       if (frameState.passes.render && !frameState.passes.pick) {
         // A layer's owned compositor retains all owners together across
         // Native's independent depth frustums and resolves coincident faces
         // without borrowing scene stencil bits or accumulating surface alpha.
         for (let index = firstCommand; index < commands.length; index++) {
           const record = this._entries[index - firstCommand];
-          if (record?.extrusion) {
-            if (this._compositedLayers.has(record.batch.layerId))
-              continue;
-            const layer = this._extrusionLayers.get(record.batch.layerId);
-            if (layer) {
-              if (layer.some(entry => entry.extrusion!.translucent)) {
-                if (!scene?.updateDerivedCommands)
-                  throw new Error('Extrusion compositor requires the owning Native scene');
-                this._compositedLayers.add(record.batch.layerId);
-                this._prepared.push(this._extrusionDepth.prepare(record.batch.layerId, layer.map(entry => entry.extrusion!.depth), frameState, scene as unknown as ExtrusionDepthScene) as FrameCommand);
-                // Native sets this flag from PostProcessStageCollection's
-                // actual selected feature list. ClearCommand compositors
-                // have no Native ID derivatives, so retain each source's
-                // real geometry solely for that selected-ID pass.
-                if ((frameState.passes as { postProcess?: boolean }).postProcess) {
-                  for (const entry of layer)
-                    this._prepared.push(extrusionIdCommand(entry.command as NativeCommand, scene));
-                }
-                continue;
+          if (record?.extrusion && this._compositedLayers.has(record.batch.layerId)) {
+            const layer = this._extrusionLayers.get(record.batch.layerId)!;
+            if (record === layer[0]) {
+              if (!scene?.updateDerivedCommands)
+                throw new Error('Extrusion compositor requires the owning Native scene');
+              this._prepared.push(this._extrusionDepth.prepare(record.batch.layerId, layer.map(entry => entry.extrusion!.depth), frameState, scene as unknown as ExtrusionDepthScene) as FrameCommand);
+              // Native sets this flag from PostProcessStageCollection's
+              // actual selected feature list. ClearCommand compositors
+              // have no Native ID derivatives, so retain each source's
+              // real geometry solely for that selected-ID pass.
+              if ((frameState.passes as { postProcess?: boolean }).postProcess) {
+                for (const entry of layer)
+                  this._prepared.push(extrusionIdCommand(entry.command as NativeCommand, scene));
               }
             }
+            continue;
           }
           if (record && (record.batch.kind === 'line' || record.batch.kind === 'dash')
             && this._lineVisibility.appendVisible(record.command, linePaintForOwner(record.command.owner), uniformLineExtentForOwner(record.command.owner), this._atlas, this._prepared)) {
@@ -560,11 +541,7 @@ export class DrawCommands {
           // Derive through Native before command collection, then preserve
           // surface depth state for ordinary and logarithmic-depth picking.
           scene.updateDerivedCommands(record.command);
-          const derived = record.command as DerivedCommand;
-          if (derived.renderState) {
-            preservePickDepth(derived, derived.renderState);
-            preservePickDepth(derived.derivedCommands?.logDepth?.command, derived.renderState);
-          }
+          restorePickDepth(record.command as DerivedCommand);
         }
       }
     }

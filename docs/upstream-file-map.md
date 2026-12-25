@@ -10,7 +10,7 @@
 | --- | --- | --- |
 | `worker/worker-channel.ts`（`WorkerChannel`） | `util/actor.ts`（`Actor`） | 每个通道持有自己的 `TransferRegistry`；增加取消与失败传播 |
 | `worker/messages.ts` | `util/actor_messages.ts` | 消息类型表 `RequestResponseMessageMap` 保持上游形状 |
-| `worker/transfer-registry.ts`、`worker/tile-transfer.ts`、`worker/transferables.ts` | `util/web_worker_transfer.ts` | 全局注册表改为按通道实例；瓦片可传输类型的注册集中在 `tile-transfer.ts` |
+| `worker/transfer-registry.ts`、`worker/tile-transfer.ts` | `util/web_worker_transfer.ts` | 全局注册表改为按通道实例；瓦片可传输类型的注册集中在 `tile-transfer.ts` |
 | `worker/tile-worker.ts` | `source/worker.ts` | Worker 端消息路由；入口为 `worker/tile.worker.ts` |
 | `worker/dispatcher.ts`、`worker/worker-pool.ts` | `util/dispatcher.ts`、`util/worker_pool.ts`、`util/global_worker_pool.ts` | 从 `util/` 移到 `worker/` |
 | `tile/tile-pyramid.ts`（`TilePyramid`） | `tile/tile_manager.ts`（`TileManager`） | 理想瓦片来自 Cesium 可视覆盖（见 `CONTEXT.md`） |

@@ -537,7 +537,7 @@ describe('primitive frame lifecycle', () => {
       const commands = [...state.commandList!];
       const draws = owner.upload.mock.calls.length;
       vi.spyOn(internals.collections, 'hasRunnablePreparations', 'get').mockReturnValue(true);
-      const advance = vi.spyOn(internals.collections, 'advancePreparations').mockReturnValue({ units: 1, renderNeeded: false });
+      const advance = vi.spyOn(internals.collections, 'advanceDetached').mockReturnValue(false);
       expect(owner.tick().rendered).toBe(false);
       expect(advance).toHaveBeenCalledOnce();
       expect(update).not.toHaveBeenCalled();

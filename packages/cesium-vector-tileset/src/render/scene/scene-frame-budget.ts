@@ -68,6 +68,17 @@ function deferredCharge(frame: FrameWork, now: number): number {
     : now - frame.operationStart);
 }
 
+// Use the same rolling P95 for rendered and idle work, but keep separate
+// histories so expensive draws do not starve preparation on idle ticks.
+function mandatoryReserve(samples: number[], frame: FrameWork): number {
+  const now = performance.now();
+  samples.push(Math.max(0, now - frame.start - deferredCharge(frame, now)));
+  if (samples.length > SAMPLE_COUNT)
+    samples.shift();
+  const sorted = [...samples].sort((a, b) => a - b);
+  return sorted[Math.floor(sorted.length * 0.95)] + MANDATORY_MARGIN_MS;
+}
+
 export class MinimumProgressBudget extends FrameBudget {
   private _available = true;
 
@@ -120,16 +131,7 @@ class SceneBudget {
         if (!frame || this._start === undefined || frame.tick !== this._tick) {
           return;
         }
-        const now = performance.now();
-        const mandatory = Math.max(0, now - frame.start - deferredCharge(frame, now));
-        this._samples.push(mandatory);
-        if (this._samples.length > SAMPLE_COUNT)
-          this._samples.shift();
-        const sorted = [...this._samples].sort((a, b) => a - b);
-        const measured = sorted[Math.floor(sorted.length * 0.95)] + MANDATORY_MARGIN_MS;
-        // Recover only when the rolling mandatory P95 supports it. Retaining
-        // an expired startup spike would reduce preparation to its minimum.
-        this._reserve = measured;
+        this._reserve = mandatoryReserve(this._samples, frame);
       }));
     }
     if (scene.postUpdate) {
@@ -144,12 +146,7 @@ class SceneBudget {
         queueMicrotask(() => {
           if (this._destroyed || this._frame !== frame || frame.tick !== this._tick || !frame.idle)
             return;
-          const now = performance.now();
-          this._idleSamples.push(Math.max(0, now - frame.start - deferredCharge(frame, now)));
-          if (this._idleSamples.length > SAMPLE_COUNT)
-            this._idleSamples.shift();
-          const sorted = [...this._idleSamples].sort((a, b) => a - b);
-          this._idleReserve = sorted[Math.floor(sorted.length * 0.95)] + MANDATORY_MARGIN_MS;
+          this._idleReserve = mandatoryReserve(this._idleSamples, frame);
         });
       }));
     }

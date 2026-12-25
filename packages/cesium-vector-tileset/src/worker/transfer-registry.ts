@@ -1,5 +1,4 @@
 import { isImageBitmap } from '../util/image';
-import { addTransferable } from './transferables';
 
 interface SerializedObject {
   [key: string]: Serialized;
@@ -9,7 +8,7 @@ export type Serialized = null | undefined | boolean | number | string | Date | R
 
 interface TransferConstructor {
   new (...args: any[]): any;
-  serialize?: (input: any, transferables?: Transferable[]) => SerializedObject;
+  serialize?: (input: any, transferables?: Set<Transferable>) => SerializedObject;
   deserialize?: (input: any) => unknown;
 }
 
@@ -33,7 +32,7 @@ function isArrayBuffer(value: unknown): value is ArrayBuffer {
   return value instanceof ArrayBuffer || Object.prototype.toString.call(value) === '[object ArrayBuffer]';
 }
 
-/** Class codecs belong to an channel, without modifying shared constructors. */
+/** Class codecs belong to a channel, without modifying shared constructors. */
 export class TransferRegistry {
   private readonly registrations = new Map<string, Registration>();
 
@@ -75,13 +74,9 @@ export class TransferRegistry {
     return undefined;
   }
 
-  private isBuiltin(input: unknown, registration?: Registration): boolean {
-    if (input === null || input === undefined || typeof input !== 'object') {
-      return typeof input !== 'function' && typeof input !== 'symbol' && typeof input !== 'bigint';
-    }
-    if (registration && registration.name !== 'Object') {
+  private isBuiltin(input: object): boolean {
+    if (Object.getPrototypeOf(input) === Object.prototype)
       return false;
-    }
     return input instanceof Date || input instanceof RegExp || input instanceof Blob
       || input instanceof Map || input instanceof Set || input instanceof Error
       || Object.prototype.toString.call(input) === '[object DOMException]'
@@ -89,27 +84,26 @@ export class TransferRegistry {
       || (typeof ImageData !== 'undefined' && input instanceof ImageData);
   }
 
-  serialize(input: unknown, transferables?: Transferable[]): Serialized {
+  serialize(input: unknown, transferables?: Set<Transferable>): Serialized {
+    if (input === null || input === undefined || typeof input === 'boolean' || typeof input === 'number' || typeof input === 'string')
+      return input;
+    if (typeof input !== 'object')
+      throw new TypeError(`can't serialize object of type ${typeof input}`);
     if (Array.isArray(input)) {
       return input.map(value => this.serialize(value, transferables));
     }
-    const registration = input !== null && typeof input === 'object'
-      ? this.registrationFor(input)
-      : undefined;
-    if (this.isBuiltin(input, registration)) {
+    const registration = this.registrationFor(input);
+    if ((!registration || registration.name === 'Object') && this.isBuiltin(input)) {
       if (isArrayBuffer(input) || isImageBitmap(input)) {
-        addTransferable(transferables, input);
+        transferables?.add(input);
       }
       else if (ArrayBuffer.isView(input)) {
-        addTransferable(transferables, input.buffer as Transferable);
+        transferables?.add(input.buffer as Transferable);
       }
       else if (typeof ImageData !== 'undefined' && input instanceof ImageData) {
-        addTransferable(transferables, input.data.buffer);
+        transferables?.add(input.data.buffer);
       }
       return input as Serialized;
-    }
-    if (input === null || typeof input !== 'object') {
-      throw new TypeError(`can't serialize object of type ${typeof input}`);
     }
     if (!registration) {
       throw new Error(`can't serialize object of unregistered class ${Object.getPrototypeOf(input)?.constructor?.name}`);
@@ -152,10 +146,14 @@ export class TransferRegistry {
   }
 
   /**
-   * Consume an channel-owned structured-clone payload, restoring its objects in
+   * Consume a channel-owned structured-clone payload, restoring its objects in
    * place. Callers must not reuse the serialized input after deserialization.
    */
   deserialize(input: Serialized): unknown {
+    if (input === null || input === undefined || typeof input === 'boolean' || typeof input === 'number' || typeof input === 'string')
+      return input;
+    if (typeof input !== 'object')
+      throw new TypeError(`can't deserialize object of type ${typeof input}`);
     if (Array.isArray(input)) {
       const length = input.length;
       for (let index = 0; index < length; index++) {
@@ -167,9 +165,6 @@ export class TransferRegistry {
     }
     if (this.isBuiltin(input)) {
       return input;
-    }
-    if (input === null || typeof input !== 'object') {
-      throw new TypeError(`can't deserialize object of type ${typeof input}`);
     }
     const tagged = Object.hasOwn(input, '$name');
     const name = tagged ? (input as SerializedObject).$name : 'Object';

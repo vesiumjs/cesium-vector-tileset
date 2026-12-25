@@ -136,14 +136,7 @@ export class WorkerTile {
       }
 
       const sourceLayerIndex = sourceLayerIndices.get(sourceLayerId)!;
-      const features: IndexedFeature[] = [];
-      for (let index = 0; index < sourceLayer.length; index++) {
-        const feature = sourceLayer.feature(index);
-        const id = featureIndex.getId(feature, sourceLayerId);
-        features.push({ feature, id, index, sourceLayerIndex });
-      }
-      sourceFeatures.set(sourceLayerId, features);
-
+      let features: IndexedFeature[] | undefined;
       for (const family of layerFamilies[sourceLayerId]) {
         const layer = family[0];
 
@@ -152,6 +145,21 @@ export class WorkerTile {
         }
         if (layer.isHidden(this.zoom, true))
           continue;
+        if (!features) {
+          features = [];
+          for (let index = 0; index < sourceLayer.length; index++) {
+            const feature = sourceLayer.feature(index);
+            const id = featureIndex.getId(feature, sourceLayerId);
+            features.push({
+              feature,
+              id,
+              index,
+              sourceLayerIndex,
+              geometry: undefined,
+            });
+          }
+          sourceFeatures.set(sourceLayerId, features);
+        }
         recalculateLayers(family, this.zoom, availableImages);
 
         const bucket = buckets[layer.id] = createBucket(layer.type, {
@@ -168,6 +176,12 @@ export class WorkerTile {
 
         bucket.populate(features, options, this.tileID.canonical);
         featureIndex.bucketLayerIDs.push(family.map(l => l.id));
+      }
+      // Atlas requests can outlive this synchronous pass. Retain only
+      // coordinates still owned by a deferred bucket during the wait.
+      if (features) {
+        for (const input of features)
+          input.geometry = undefined;
       }
     }
 

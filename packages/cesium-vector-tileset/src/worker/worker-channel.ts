@@ -117,7 +117,7 @@ export class WorkerChannel implements WorkerMessageSender {
     if (this.removed) {
       return;
     }
-    const buffers: Transferable[] = [];
+    const buffers = new Set<Transferable>();
     const notification: WireMessage = {
       ...message,
       id: Math.round((Math.random() * 1e18)).toString(36).substring(0, 10),
@@ -126,7 +126,9 @@ export class WorkerChannel implements WorkerMessageSender {
       data: this.transferRegistry.serialize(message.data, buffers),
       notification: true,
     };
-    this.target.postMessage(notification, { transfer: buffers });
+    this.target.postMessage(notification, {
+      transfer: [...buffers],
+    });
   }
 
   /**
@@ -221,7 +223,7 @@ export class WorkerChannel implements WorkerMessageSender {
       }
 
       try {
-        const buffers: Transferable[] = [];
+        const buffers = new Set<Transferable>();
         const messageToPost: WireMessage = {
           ...message,
           id,
@@ -229,7 +231,9 @@ export class WorkerChannel implements WorkerMessageSender {
           origin: location.origin,
           data: this.transferRegistry.serialize(message.data, buffers),
         };
-        this.target.postMessage(messageToPost, { transfer: buffers });
+        this.target.postMessage(messageToPost, {
+          transfer: [...buffers],
+        });
       }
       catch (err) {
         rejectRequest(ensureError(err));
@@ -380,7 +384,7 @@ export class WorkerChannel implements WorkerMessageSender {
       delete this.abortControllers[id];
       return;
     }
-    const buffers: Transferable[] = [];
+    const buffers = new Set<Transferable>();
     delete this.abortControllers[id];
     const responseMessage: WireMessage = {
       id,
@@ -393,7 +397,9 @@ export class WorkerChannel implements WorkerMessageSender {
       data: this.transferRegistry.serialize(data, buffers),
     };
     try {
-      this.target.postMessage(responseMessage, { transfer: buffers });
+      this.target.postMessage(responseMessage, {
+        transfer: [...buffers],
+      });
     }
     catch {
       // The counterpart may have been terminated between the removed check
