@@ -7,7 +7,7 @@ import { terrainGrid } from './terrain-height';
 
 const MAX_SIZE = 129;
 const GRID = 32;
-const GRID_ROWS = 1 + GRID * GRID / 8;
+const GRID_ROWS = 1 + GRID * GRID;
 
 // Quadtree refinement can replace a page with children and then return to
 // the same mesh. Keep only its last resolution, in raw (unexaggerated) metres.
@@ -80,7 +80,8 @@ function directory(pages: Page[], columns: number, size: number): Float32Array {
     data[index + 6] = next;
   }
   visit(pages);
-  // Pack a geographic page hint grid in the tail of the same texture.
+  // Store the rectangle and atlas origin directly in each cell. The two
+  // texels can be read together without first fetching a tree index.
   // The shader checks exact bounds before using a hint. Cells spanning
   // multiple levels, holes or page seams can still walk the original tree.
   if (rows > nodes) {
@@ -112,8 +113,8 @@ function directory(pages: Page[], columns: number, size: number): Float32Array {
       const y0 = Math.max(0, Math.round((data[k + 1] - south) * sy));
       const y1 = Math.min(GRID, Math.round((data[k + 3] - south) * sy));
       for (let y = y0; y < y1; y++) {
-        const start = (nodes + 1) * 8 + y * GRID;
-        data.fill(k / 8, start + x0, start + x1);
+        for (let x = x0; x < x1; x++)
+          data.copyWithin((nodes + 1 + y * GRID + x) * 8, k, k + 6);
       }
     }
   }
@@ -291,12 +292,12 @@ bool cvt_locate(vec2 p) {
     if (u_cvtNodes > 1 && textureSize(u_cvtTiles, 0).y >= u_cvtNodes + ${GRID_ROWS}) {
         vec4 hint = texelFetch(u_cvtTiles, ivec2(0, u_cvtNodes), 0);
         ivec2 cell = ivec2(clamp((p-hint.xy)*hint.zw, 0.0, ${GRID - 1}.0));
-        int key = cell.x + ${GRID} * cell.y;
-        int page = int(texelFetch(u_cvtTiles, ivec2((key >> 2) & 1, u_cvtNodes + 1 + (key >> 3)), 0)[key & 3]);
-        vec4 r = texelFetch(u_cvtTiles, ivec2(0,page), 0);
-        if (page > 0 && all(greaterThan(p,r.xy)) && all(lessThan(p,r.zw))) {
+        int row = u_cvtNodes + 1 + cell.x + ${GRID} * cell.y;
+        vec4 r = texelFetch(u_cvtTiles, ivec2(0,row), 0);
+        // Empty cells contain a zero-area rectangle and cannot match.
+        if (all(greaterThan(p,r.xy)) && all(lessThan(p,r.zw))) {
             cvt_rect = r;
-            cvt_origin = ivec2(texelFetch(u_cvtTiles, ivec2(1,page), 0).xy);
+            cvt_origin = ivec2(texelFetch(u_cvtTiles, ivec2(1,row), 0).xy);
             return true;
         }
     }

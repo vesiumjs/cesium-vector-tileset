@@ -477,7 +477,11 @@ export class GeometryPrimitive extends RuntimePrimitive {
             return;
         }
         this._lineUploadPending = true;
-        if (!this._deferLineResources && !this._lineResourcesComplete && budget
+        // An admitted first update can use its remaining slice for an
+        // existing batch table. Waiting for a separate idle tick strands
+        // uploads when terrain refinement requests a draw on every tick.
+        // The shared turn still prevents a second write after the draw.
+        if (!this._lineResourcesComplete && budget && (!this._deferLineResources || !budget.exhausted)
           && (!frameState.passes || (frameState.passes.render && !frameState.passes.pick))
           && (resourceAdmission?.turn
             ? this._lineUploadTurn !== resourceAdmission.turn

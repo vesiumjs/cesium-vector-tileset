@@ -301,10 +301,13 @@ describe('source perspective LOD', () => {
       maxzoom: 14,
       tileSize: 512,
     };
+    // The neighbour's sphere reaches the view, but its ground footprint
+    // is below the frustum until the terrain height is known.
+    const neighbour = new OverscaledTileID(14, 0, 14, 8505, 5830, mercatorWorld);
     const pyramid = {
       getSource: () => source,
       world: mercatorWorld,
-      getLoadedTileIDs: () => [],
+      getLoadedTileIDs: () => [neighbour],
     };
     const covering = new SceneTileCovering(vi.fn());
     covering.observe({
@@ -319,11 +322,17 @@ describe('source perspective LOD', () => {
     });
     postRender.raiseEvent();
     expect(covering.covering(pyramid, frame, 4)!.idealTileIDs).toHaveLength(0);
+    camera.lookRight(0.0001);
+    frame.cullingVolume = camera.frustum.computeCullingVolume(camera.positionWC, camera.directionWC, camera.upWC);
+    expect(covering.covering(pyramid, frame, 4)!.idealTileIDs).toHaveLength(0);
     tileBoundingRegion.minimumHeight = 1100;
     tileBoundingRegion.maximumHeight = 1700;
     postRender.raiseEvent();
     const ids = covering.covering(pyramid, frame, 4)!.idealTileIDs;
     expect(ids.map(id => id.canonical.toString())).toEqual(['14/8506/5830']);
+    camera.lookLeft(0.0001);
+    frame.cullingVolume = camera.frustum.computeCullingVolume(camera.positionWC, camera.directionWC, camera.upWC);
+    expect(covering.covering(pyramid, frame, 4)!.idealTileIDs).toContain(neighbour);
     covering.destroy();
   });
 

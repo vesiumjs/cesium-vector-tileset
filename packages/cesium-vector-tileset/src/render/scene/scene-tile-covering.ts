@@ -3,7 +3,7 @@ import type { OverscaledTileID } from '../../tile/tile-id';
 import type { GlobeLike, TerrainHeightRange } from './globe-covering';
 import type { CameraFrameSnapshot, CoveringCache, CoveringSource, CoveringTilePyramid, RenderCovering, RenderFrameState, RenderZoom } from './render-frame';
 import type { SourceTileLod } from './source-tile-lod';
-import { BoundingSphere, Cartesian4, Intersect, SceneMode } from 'cesium';
+import { BoundingSphere, Cartesian4, Intersect, OrientedBoundingBox, Rectangle, SceneMode } from 'cesium';
 import { BoundedLRUCache } from '../../tile/tile-cache';
 import { compareTileId } from '../../tile/tile-id';
 import { TilePyramid } from '../../tile/tile-pyramid';
@@ -108,6 +108,8 @@ export class SceneTileCovering {
   private _observedTiles = new Map<string, TerrainHeightRange>();
 
   private _visibleHeights: TerrainHeightRange = flatHeights;
+
+  private _supplementBounds = new WeakMap<OverscaledTileID, OrientedBoundingBox>();
 
   private readonly _displacement = new Cartesian4();
 
@@ -321,7 +323,7 @@ export class SceneTileCovering {
           if (selected.some(tile => tile.equals(id) || id.isChildOf(tile) || tile.isChildOf(id))) {
             continue;
           }
-          if (this._isVisible(id, frameState)) {
+          if (this._isVisible(id, frameState) && this._intersectsView(id, frameState)) {
             selected.push(id);
             this._supplemented = true;
           }
@@ -375,6 +377,28 @@ export class SceneTileCovering {
       covering,
     });
     return covering;
+  }
+
+  // Only provisional gap fillers pass here. A sphere for a low-angle
+  // ground footprint can reach kilometres above the highest terrain,
+  // repeatedly pulling cold cached tiles into the publish queue. Keep
+  // the Globe selection and complete parent/child substitutions intact.
+  private _intersectsView(id: OverscaledTileID, frame: RenderFrameState): boolean {
+    const { world, z, x, y } = id.canonical;
+    if (z < 2 || !world.separable || x === 0 || x === 2 ** z - 1 || y === 0 || y === world.rows(z) - 1)
+      return true;
+    let box = this._supplementBounds.get(id);
+    if (!box) {
+      const rect = tileRectangle(id);
+      const { minimumHeight, maximumHeight } = this._visibleHeights;
+      // Include a border around the source footprint for edge geometry.
+      const longitudeMargin = Rectangle.computeWidth(rect) / 16;
+      const latitudeMargin = Rectangle.computeHeight(rect) / 16;
+      const padded = new Rectangle(rect.west - longitudeMargin, rect.south - latitudeMargin, rect.east + longitudeMargin, rect.north + latitudeMargin);
+      box = OrientedBoundingBox.fromRectangle(padded, minimumHeight, maximumHeight);
+      this._supplementBounds.set(id, box);
+    }
+    return frame.cullingVolume!.computeVisibility(box) !== Intersect.OUTSIDE;
   }
 
   private _isVisible(id: OverscaledTileID, frameState: RenderFrameState, heights = this._visibleHeights): boolean {
@@ -448,6 +472,7 @@ export class SceneTileCovering {
     };
     this._globeCoverings = new WeakMap();
     this._tileBounds = new WeakMap();
+    this._supplementBounds = new WeakMap();
     this._projectedTileBounds = new WeakMap();
   }
 
@@ -490,6 +515,8 @@ export class SceneTileCovering {
       });
     });
     // Loaded fallback tiles have no single terrain rectangle to test against.
+    if (minimumHeight !== this._visibleHeights.minimumHeight || maximumHeight !== this._visibleHeights.maximumHeight)
+      this._supplementBounds = new WeakMap();
     this._visibleHeights = { minimumHeight, maximumHeight };
     this._renderedGlobe = Object.freeze({
       _surface: Object.freeze({

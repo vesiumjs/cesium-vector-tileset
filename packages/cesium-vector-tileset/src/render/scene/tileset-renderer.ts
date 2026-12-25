@@ -812,10 +812,10 @@ export class TilesetRenderer {
     this._memoryBudgetDirty ||= this.collections.pendingFirstUpdateCount > 0;
     const renderUpload = this.collections.hasRunnableFirstUpdates;
     const stages = this.preparation.updateStages(frameWork, renderUpload);
-    const uploadBudget = renderUpload
+    const uploadBudget: Budget = renderUpload
       ? stages.continuation('upload') ?? frameBudget
       : frameBudget;
-    const pumped = this.collections.pumpFirstUpdates(frameState, uploadBudget, operation => frameWork.measure(operation), uploadBudget !== frameBudget, frameWork.tileBudget);
+    const pumped = this.collections.pumpFirstUpdates(frameState, uploadBudget, operation => frameWork.measure(operation), !!uploadBudget.takeMinimumProgress?.(), frameWork.tileBudget);
     // Select the current camera's tiles before spending the publish budget.
     // A quick pan can invalidate jobs queued by the preceding frame; drain()
     // must see the updated TilePyramid renderable set before building them.

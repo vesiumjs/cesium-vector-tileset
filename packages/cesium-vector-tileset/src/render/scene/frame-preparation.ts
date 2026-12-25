@@ -167,8 +167,8 @@ export class FramePreparation {
     const frameWork = this.bind(frameState.camera._scene).frame(frameState.frameNumber, frameState.newFrame === false);
     const stages = this._stages(frameWork, upload, cpuAllowed && builds.runnable);
     if (upload) {
-      const budget = stages.continuation('upload') ?? frameWork.tileBudget;
-      const minimum = budget !== frameWork.tileBudget;
+      const budget: Budget = stages.continuation('upload') ?? frameWork.tileBudget;
+      const minimum = !!budget.takeMinimumProgress?.();
       const cpuProgress = cpuAllowed
         ? this.collections.advancePreparations(frameState, budget, operation => frameWork.measure(operation), minimum)
         : { units: 0, renderNeeded: false };
@@ -220,7 +220,7 @@ export class FramePreparation {
       // Reuse the physical tick's single overload token after all Native draws.
       const budget = this._stages(frameWork, true, cpuAllowed && this.publishQueue.size > 0).continuation('upload');
       if (budget && budget !== frameWork.tileBudget) {
-        const progress = this.collections.advanceResourceUploads(frameState, budget, frameWork.tileBudget, operation => frameWork.measure(operation), true);
+        const progress = this.collections.advanceResourceUploads(frameState, budget, frameWork.tileBudget, operation => frameWork.measure(operation), !!budget.takeMinimumProgress?.());
         if (progress.renderNeeded)
           this.wake.request();
       }
