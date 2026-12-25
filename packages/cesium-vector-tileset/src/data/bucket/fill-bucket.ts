@@ -12,16 +12,14 @@ import type {
 import { classifyRings } from '@maplibre/maplibre-gl-style-spec';
 
 import earcut from 'earcut';
-import { EvaluationParameters } from '../../style/evaluation-parameters';
 import { FillLayoutArray, TriangleIndexArray } from '../array-types.g';
 import { getPrimaryLayer } from '../bucket';
 import { FillBucket as FillBucketRuntime } from '../bucket-runtime';
-import { toEvaluationFeature } from '../evaluation-feature';
 import { EXTENT } from '../extent';
-import { loadGeometry } from '../load-geometry';
 import { ProgramConfigurationSet } from '../program-configuration';
 import { fillSegmentsTriangles, fixWindingOrder, SegmentVector } from '../segment';
 import { addPatternDependencies, hasPattern } from './pattern-bucket-features';
+import { populateGeometry } from './populate';
 import { getTileUnitsForMeters, roundPolygonCornersIfNeeded } from './round-polygon-corners';
 
 const EARCUT_MAX_RINGS = 500;
@@ -60,54 +58,13 @@ export class FillBucket extends FillBucketRuntime {
   populate(features: IndexedFeature[], options: PopulateParameters, canonical: CanonicalTileID): void {
     this.hasDependencies = hasPattern('fill', this.layers, options);
     const layer = getPrimaryLayer(this.layers);
-    const fillSortKey = layer.layout.get('fill-sort-key');
-    const sortFeaturesByKey = !fillSortKey.isConstant();
-    const bucketFeatures: BucketFeature[] = [];
-
     const roundedCornerDistanceInMeters = layer.paint.get('fill-rounded-corner-distance');
     const roundedCornerDistance = roundedCornerDistanceInMeters > 0
       ? getTileUnitsForMeters(roundedCornerDistanceInMeters, canonical)
       : 0;
-
-    const globalProperties = new EvaluationParameters(this.zoom);
-    const needGeometry = layer._featureFilter.needGeometry;
-    for (const { feature, id, index, sourceLayerIndex } of features) {
-      const evaluationFeature = toEvaluationFeature(feature, needGeometry);
-
-      if (!layer._featureFilter.filter(globalProperties, evaluationFeature, canonical))
-        continue;
-
-      const sortKey = sortFeaturesByKey
-        ? fillSortKey.evaluate(evaluationFeature, {}, canonical, options.availableImages)
-        : undefined;
-
-      const bucketFeature: BucketFeature = {
-        id,
-        properties: feature.properties,
-        type: feature.type,
-        sourceLayerIndex,
-        index,
-        geometry: roundPolygonCornersIfNeeded(needGeometry
-          ? evaluationFeature.geometry
-          : loadGeometry(feature), roundedCornerDistance),
-        patterns: {},
-        sortKey,
-      };
-
-      bucketFeatures.push(bucketFeature);
-    }
-
-    if (sortFeaturesByKey) {
-      bucketFeatures.sort((a, b) => {
-        if (a.sortKey === undefined || b.sortKey === undefined)
-          return 0;
-        return a.sortKey - b.sortKey;
-      });
-    }
-
-    for (const bucketFeature of bucketFeatures) {
-      const { geometry, index, sourceLayerIndex } = bucketFeature;
-
+    populateGeometry(features, layer._featureFilter, this.zoom, canonical, (bucketFeature) => {
+      const { index, sourceLayerIndex } = bucketFeature;
+      bucketFeature.geometry = roundPolygonCornersIfNeeded(bucketFeature.geometry, roundedCornerDistance);
       if (this.hasDependencies) {
         const patternFeature = addPatternDependencies('fill', this.layers, bucketFeature, { zoom: this.zoom }, options);
         // pattern features are added only once the pattern is loaded into the image atlas
@@ -115,11 +72,11 @@ export class FillBucket extends FillBucketRuntime {
         this.patternFeatures.push(patternFeature);
       }
       else {
-        this.addFeature(bucketFeature, geometry, index, canonical, {});
+        this.addFeature(bucketFeature, bucketFeature.geometry, index, canonical, {});
       }
 
       options.featureIndex.insert(index, sourceLayerIndex, this.index);
-    }
+    }, layer.layout.get('fill-sort-key'), options.availableImages);
   }
 
   addFeatures(_options: PopulateParameters, canonical: CanonicalTileID, imagePositions: {

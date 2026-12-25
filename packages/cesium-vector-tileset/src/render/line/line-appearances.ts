@@ -31,9 +31,9 @@ import { LINE_FAN_PARAMETER_SHADER } from './line-vertex-format';
  * validateShaderMatching checks the compiled shader's active attributes
  * against the combined geometry's).
  */
-function lineStripShader(kind: 'solid' | 'dash' | 'pattern'): string {
+function lineStripShader(kind: 'solid' | 'dash' | 'pattern', batch = false): string {
   const dash = kind === 'dash';
-  const textured = kind !== 'solid';
+  const textured = dash || kind === 'pattern';
   return `
 ${TERRAIN_VERTEX}
 
@@ -58,8 +58,11 @@ ${kind === 'pattern'
   ? 'uniform float u_line_pattern_scale;'
   : ''}
 ${dash ? 'in vec3 a_dashFrom;\nin vec3 a_dashTo;' : ''}
-in vec4 color;
-in float batchId;
+${batch
+  ? `in vec2 a_tileMiter;
+flat out int v_tile;`
+  : `in vec4 color;
+in float batchId;`}
 
 out vec4 v_color;
 out vec2 v_lineDistance;
@@ -79,16 +82,20 @@ ${dash ? 'out vec3 v_dashFrom;\nout vec3 v_dashTo;' : ''}
 
 void main()
 {
+    ${batch ? 'v_tile = int(a_tileMiter.x);' : ''}
     uint flags = uint(a_lineFlags);
     uint role = flags >> 3;
     float a_corner = role >= 7u && role < 30u ? 3.0 : float(role);
     float expandDir = float(flags & 3u) - 1.0;
     bool usePrev = (flags & 4u) != 0u;
     float a_cornerParam = role >= 7u && role < 30u ? lineFanParameters[int(role) - 7]
-        : (a_corner == 0.0 || role >= 30u ? czm_batchTable_lineMiterLimit(batchId) : (usePrev ? 1.0 : -1.0));
-    vec4 instancePaint = czm_batchTable_lineWidth(batchId);
+        : (a_corner == 0.0 || role >= 30u ? ${batch ? 'a_tileMiter.y' : 'czm_batchTable_lineMiterLimit(batchId)'} : (usePrev ? 1.0 : -1.0));
+    ${batch
+      ? `float width = u_line_width;
+    vec3 shape = u_line_shape;`
+      : `vec4 instancePaint = czm_batchTable_lineWidth(batchId);
     float width = instancePaint.x * u_line_width;
-    vec3 shape = instancePaint.yzw * u_line_width + u_line_shape;
+    vec3 shape = instancePaint.yzw * u_line_width + u_line_shape;`}
     float gap = shape.x * 0.5;
     float paintRadius = gap + width * (gap > 0.0 ? 1.0 : 0.5);
     v_width2 = vec2(paintRadius + (width > 0.0 ? 0.5 / czm_pixelRatio : 0.0),
@@ -98,7 +105,7 @@ void main()
     // transparent device pixel retains Native's multisample geometry margin.
     float outset = paintRadius + 1.5 / czm_pixelRatio;
 
-    v_color = color * u_line_color;
+    v_color = ${batch ? '' : 'color * '}u_line_color;
     v_color.a *= step(0.001, width);
     v_width = width;
 ${dash ? '    v_linesofar = a_linesofar;' : ''}
@@ -475,6 +482,18 @@ void main()
     out_FragColor = vec4(v_color.rgb, v_color.a * coverage * material.alpha);
 }
 `;
+
+// A batch owns only the color draw. Native retains the per-instance tables
+// and the unmerged geometry for picking, including independent drill picks.
+export const LINE_BATCH_SIZE = 8;
+export function lineBatchShaders(dash?: Material) {
+  return {
+    vertexShaderSource: lineTileShader(lineStripShader(dash ? 'dash' : 'solid', true)).replaceAll('czm_morphTime', '1.0'),
+    fragmentShaderSource: `#define LINE_BATCH_SIZE ${LINE_BATCH_SIZE}\n${lineTileShader(dash
+      ? `${dash.shaderSource}\n${DASH_LINE_FS}`
+      : LINE_AA_FS).replaceAll('czm_morphTime', '1.0')}`,
+  };
+}
 
 /**
  * PolylineColorAppearance with the antialiasing ramp from {@link LINE_AA_FS}

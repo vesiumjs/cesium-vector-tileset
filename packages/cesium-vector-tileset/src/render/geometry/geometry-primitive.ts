@@ -1,5 +1,6 @@
 import type { Appearance, Cartesian4, MapProjection, SceneMode } from 'cesium';
 import type { Budget } from '../scene/frame-budget';
+import type { TerrainScene } from '../scene/terrain-height';
 import type { ExtrusionAppearance } from './extrusion-appearance';
 import type { GeometryPacket } from './geometry-packet';
 import type { GeometryLayout, GeometryPrepareRequest, GeometryPrepareResult } from './geometry-preparation';
@@ -13,13 +14,14 @@ import { DrawCommandReplay } from '../scene/draw-command-replay';
 import { primitiveTextureBytes } from '../scene/resource-memory';
 import { createGeometryPacket, geometryPacketEnd } from './geometry-packet';
 import { GeometryPrepareWorker } from './geometry-prepare-worker';
-import { LineGeometryUpload } from './line-geometry-upload';
+import { LineGeometryUpload, retainLineStrip } from './line-geometry-upload';
 import { lineInputs } from './line-input';
 import { lineRanges } from './line-ranges';
 import { mercatorTranslationPadding } from './mercator-translation';
 import { packSurfacePositions } from './surface-position';
 
-interface GeometryFrame {
+export interface GeometryFrame {
+  camera?: { _scene?: TerrainScene };
   frameNumber?: number;
   mode: SceneMode;
   mapProjection: MapProjection;
@@ -89,7 +91,7 @@ export type NativePrimitiveRuntime = Omit<_NativePrimitive, 'geometryInstances'>
 
 const RuntimePrimitive = Primitive as typeof _NativePrimitive;
 
-type GeometryAppearanceForMode = (appearance: Appearance, mode: SceneMode) => Appearance;
+type GeometryAppearanceForMode = (appearance: Appearance, mode: SceneMode, scene?: TerrainScene) => Appearance;
 
 const geometryFrameBudgets = new WeakMap<object, Budget>();
 const geometryResourceAdmissions = new WeakMap<object, { turn?: object; deferred: boolean }>();
@@ -475,7 +477,11 @@ export class GeometryPrimitive extends RuntimePrimitive {
             return;
         }
         this._lineUploadPending = true;
-        if (!this._deferLineResources && !this._lineResourcesComplete && budget
+        // An admitted first update can use its remaining slice for an
+        // existing batch table. Waiting for a separate idle tick strands
+        // uploads when terrain refinement requests a draw on every tick.
+        // The shared turn still prevents a second write after the draw.
+        if (!this._lineResourcesComplete && budget && (!this._deferLineResources || !budget.exhausted)
           && (!frameState.passes || (frameState.passes.render && !frameState.passes.pick))
           && (resourceAdmission?.turn
             ? this._lineUploadTurn !== resourceAdmission.turn
@@ -498,7 +504,7 @@ export class GeometryPrimitive extends RuntimePrimitive {
       // texture. Always specialize that complete original, never a variant.
       const source = this._linePositions?.appearance ?? this._sourceAppearance;
       if (source)
-        this.appearance = this._appearanceForMode(source, frameState.mode);
+        this.appearance = this._appearanceForMode(source, frameState.mode, frameState.camera?._scene);
     }
     super.update(frameState);
     // Adoption only runs in a render pass, after all index buffers are
@@ -537,6 +543,15 @@ export class GeometryPrimitive extends RuntimePrimitive {
       upload.advance();
       if (!upload.complete)
         yield;
+    }
+    const instances = this.geometryInstances;
+    const kind = drawBatchForOwner(this)?.kind;
+    if (Array.isArray(instances) && (kind === 'line' || kind === 'dash')) {
+      for (let i = 0; i < geometries.length; i++) {
+        retainLineStrip(upload.vertexArrays[i], geometries[i], prepared.values, instances, kind === 'dash'
+          ? positions.appearance.material
+          : undefined);
+      }
     }
     ranges?.forEach((range, i) => {
       if (range)

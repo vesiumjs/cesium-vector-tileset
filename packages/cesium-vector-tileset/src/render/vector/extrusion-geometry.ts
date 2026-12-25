@@ -143,22 +143,6 @@ function createTileEcefWriter(tileID: TileID): (positions: Float64Array, offset:
   };
 }
 
-export function extrusionBucketPrimitives(
-  bucket: FillExtrusionBucket,
-  tileID: TileID,
-  layerId?: string,
-  mode?: SceneMode,
-  zoom?: number,
-): ExtrusionPrimitiveGeometry[] {
-  const primitives: ExtrusionPrimitiveGeometry[] = [];
-  for (const primitive of iterateExtrusionBucketPrimitives(bucket, tileID, layerId, mode, zoom)) {
-    if (primitive) {
-      primitives.push(primitive);
-    }
-  }
-  return primitives;
-}
-
 /** Yield during large features so a district-sized multipolygon cannot freeze the scene. */
 export function iterateExtrusionBucketPrimitives(
   bucket: FillExtrusionBucket,

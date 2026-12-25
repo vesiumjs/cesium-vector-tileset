@@ -61,7 +61,7 @@ import {
   SharedAtlasTextures,
 } from '../shared-atlas-textures';
 import { fillBucketPrimitives, lineBucketPrimitives } from '../vector/bucket-geometry';
-import { extrusionBucketPrimitives, freezeExtrusionTranslation } from '../vector/extrusion-geometry';
+import { freezeExtrusionTranslation, iterateExtrusionBucketPrimitives } from '../vector/extrusion-geometry';
 import {
   constantValue,
   extrusionPatternOpacityForFeature,
@@ -202,9 +202,9 @@ interface PatternStagedLayer {
   staging: PrimitiveCollection;
 }
 
-/** Resume cursor for a suspended fill-branch extraction. */
-interface PatternFillResume {
-  fillIndex: number;
+/** Pending groups own their material reference until sealing or cancellation. */
+interface PatternLayerBuild {
+  iterator: Generator<void, PatternPrimitiveEntry[]>;
   groups: Map<string, PatternGeometryGroup>;
 }
 
@@ -248,7 +248,7 @@ export interface PatternBuildState {
   styleMutationRevision: number;
   atlasState: PatternAtlasEntry | undefined;
   layerIndex: number;
-  layerResume: PatternFillResume | undefined;
+  layerBuild: PatternLayerBuild | undefined;
   entries: PatternPrimitiveEntry[];
   staged: PatternStagedLayer[];
   addedPrimitives: Set<Primitive>;
@@ -439,7 +439,7 @@ function detachPatternMaterial(atlasState: PatternAtlasEntry, key: string): Mate
 }
 
 /** Cancel the material ownership of groups that have not sealed a primitive. */
-function destroyPendingPatternGroups(atlasState: PatternAtlasEntry, resume: PatternFillResume | undefined): void {
+function destroyPendingPatternGroups(atlasState: PatternAtlasEntry, resume: PatternLayerBuild | undefined): void {
   if (!resume) {
     return;
   }
@@ -1124,7 +1124,7 @@ export class PatternTileRenderer {
       styleMutationRevision,
       atlasState,
       layerIndex: 0,
-      layerResume: undefined,
+      layerBuild: undefined,
       entries,
       staged,
       addedPrimitives,
@@ -1143,7 +1143,7 @@ export class PatternTileRenderer {
     if (!state.atlas || !state.atlasState) {
       return true;
     }
-    // Always finish at least one layer per call to prevent livelock.
+    // Always advance at least one step, even under a spent frame budget.
     let first = true;
     while (state.layerIndex < state.layers.length) {
       if (!first && budget.exhausted) {
@@ -1154,54 +1154,58 @@ export class PatternTileRenderer {
       const bucket = state.buckets[layer.id];
       const collection = this._layerCollections.collections.get(layer.id);
       if (!isPatternBucket(bucket) || !collection) {
-        destroyPendingPatternGroups(state.atlasState, state.layerResume);
+        destroyPendingPatternGroups(state.atlasState, state.layerBuild);
         state.layerIndex++;
-        state.layerResume = undefined;
+        state.layerBuild = undefined;
         continue;
       }
-      let staged = state.staged.find(candidate => candidate.layerId === layer.id);
-      if (!staged) {
-        // Staging collections must not destroy their primitives: commit
-        // moves them into the shared layer collections (PrimitiveCollection
-        // removes destroy the primitive when destroyPrimitives is set, and
-        // the default differs per construction site, so state it).
-        staged = {
-          layerId: layer.id,
-          staging: new PrimitiveCollection({ destroyPrimitives: false }),
-        };
-        state.staged.push(staged);
-      }
-      if (!state.patternGeometry.has(layer.id)) {
+      if (!state.layerBuild) {
+        let staged = state.staged.find(candidate => candidate.layerId === layer.id);
+        if (!staged) {
+          // Staging collections must not destroy their primitives: commit
+          // moves them into the shared layer collections (PrimitiveCollection
+          // removes destroy the primitive when destroyPrimitives is set, and
+          // the default differs per construction site, so state it).
+          staged = {
+            layerId: layer.id,
+            staging: new PrimitiveCollection({ destroyPrimitives: false }),
+          };
+          state.staged.push(staged);
+        }
         const inputs = this._patternGeometryInputs(state.buckets, [layer], state.styleZoom);
         state.patternGeometry.set(layer.id, inputs.get(layer.id)!);
+        const groups = new Map<string, PatternGeometryGroup>();
+        const iterator = this._renderLayer(
+          state.tileId,
+          state.tileID,
+          state.tileFeatureIndex,
+          bucket,
+          layer,
+          state.atlas,
+          state.atlasState,
+          staged.staging,
+          state.styleZoom,
+          state.mode,
+          state.layerKey,
+          state.atlasVersion,
+          state.styleRevision,
+          state.styleMutationRevision,
+          groups,
+        );
+        state.layerBuild = { groups, iterator };
       }
-      const rendered = this._renderLayer(
-        state.tileId,
-        state.tileID,
-        state.tileFeatureIndex,
-        bucket,
-        layer,
-        state.atlas,
-        state.atlasState,
-        staged.staging,
-        state.styleZoom,
-        state.mode,
-        state.layerKey,
-        state.atlasVersion,
-        state.styleRevision,
-        state.styleMutationRevision,
-        state.layerResume,
-        budget,
-      );
-      state.entries.push(...rendered.entries);
-      for (const entry of rendered.entries) {
+      const iterator = state.layerBuild.iterator;
+      let step = iterator.next();
+      while (!step.done) {
+        if (budget.exhausted)
+          return false;
+        step = iterator.next();
+      }
+      for (const entry of step.value) {
+        state.entries.push(entry);
         state.addedPrimitives.add(entry.primitive);
       }
-      if (rendered.resume) {
-        state.layerResume = rendered.resume;
-        return false;
-      }
-      state.layerResume = undefined;
+      state.layerBuild = undefined;
       state.layerIndex++;
     }
     return true;
@@ -1281,7 +1285,7 @@ export class PatternTileRenderer {
     // handle without truncating that array or any Native geometry input.
     state.entries = [];
     state.addedPrimitives = new Set();
-    state.layerResume = undefined;
+    state.layerBuild = undefined;
     state.atlasState = undefined;
     this._builds.delete(state);
     return update;
@@ -1299,7 +1303,7 @@ export class PatternTileRenderer {
       primitive.destroy();
     }
     if (state.atlasState) {
-      destroyPendingPatternGroups(state.atlasState, state.layerResume);
+      destroyPendingPatternGroups(state.atlasState, state.layerBuild);
       this._shared.release(state.atlasState.key);
       if (!this._shared.has(state.atlasState.key)) {
         this._atlases.delete(state.atlasState.key);
@@ -1318,12 +1322,12 @@ export class PatternTileRenderer {
     state.entries = [];
     state.staged = [];
     state.addedPrimitives = new Set();
-    state.layerResume = undefined;
+    state.layerBuild = undefined;
     state.atlasState = undefined;
     this._builds.delete(state);
   }
 
-  private _renderLayer(
+  private* _renderLayer(
     tileId: SceneTileId,
     tileID: TileID,
     tileFeatureIndex: FeatureIndex | undefined,
@@ -1338,9 +1342,8 @@ export class PatternTileRenderer {
     atlasVersion: string,
     styleRevision: number,
     styleMutationRevision: number,
-    resume?: PatternFillResume,
-    budget?: Budget,
-  ): { entries: PatternPrimitiveEntry[]; resume?: PatternFillResume } {
+    groups: Map<string, PatternGeometryGroup>,
+  ): Generator<void, PatternPrimitiveEntry[]> {
     const entries: PatternPrimitiveEntry[] = [];
     const lineLayer = bucket instanceof LineBucket
       ? bucket.layers.find(candidate => candidate.id === layer.id)
@@ -1375,7 +1378,6 @@ export class PatternTileRenderer {
       }
       return { material: entry.material, key };
     };
-    const groups = resume?.groups ?? new Map<string, PatternGeometryGroup>();
     const addToGroup = (entry: PendingPatternEntry): void => {
       let group = groups.get(entry.materialKey);
       if (!group) {
@@ -1400,22 +1402,11 @@ export class PatternTileRenderer {
     const makeId = (featureIndex: number): object => this._picking.instanceId(pickType, layer, tileFeatureIndex, featureIndex);
 
     if (bucket instanceof FillBucket) {
-      // The fill branch dominates pattern build time (pattern-space UV
-      // mapping plus a radial walk per feature), so only it suspends
-      // mid-layer; the line/extrusion branches below stay atomic.
-      // Groups accumulate across suspends and finalize once, at layer end.
       const geometries = fillBucketPrimitives(bucket, tileID, mode, 'pattern', this._clampTerrain);
-      const startIndex = resume?.fillIndex ?? 0;
-      let first = resume === undefined;
-      for (let gi = startIndex; gi < geometries.length; gi++) {
-        if (!first && budget?.exhausted) {
-          return {
-            entries,
-            resume: { fillIndex: gi, groups },
-          };
-        }
-        first = false;
-        const geometry = geometries[gi];
+      for (let i = 0; i < geometries.length; i++) {
+        if (i > 0)
+          yield;
+        const geometry = geometries[i];
         const rect = rectForFeature(bucket, layer, geometry.featureIndex, atlas);
         if (!rect) {
           continue;
@@ -1451,7 +1442,11 @@ export class PatternTileRenderer {
       }
     }
     else if (bucket instanceof LineBucket) {
-      for (const geometry of lineBucketPrimitives(bucket, tileID, mode, this._clampTerrain)) {
+      const geometries = lineBucketPrimitives(bucket, tileID, mode, this._clampTerrain);
+      for (let i = 0; i < geometries.length; i++) {
+        if (i > 0)
+          yield;
+        const geometry = geometries[i];
         const style = lineStyleForFeature(bucket, geometry.featureIndex, layer.id, styleZoom);
         const opacity = linePatternOpacityForFeature(bucket, geometry.featureIndex, layer.id, styleZoom);
         if (geometry.positions.length < 6 || style.widthPx <= 0 || opacity <= 0) {
@@ -1516,7 +1511,18 @@ export class PatternTileRenderer {
       }
     }
     else {
-      for (const geometry of extrusionBucketPrimitives(bucket, tileID, layer.id, SceneMode.SCENE3D, styleZoom)) {
+      // Forward checkpoints inside large multipolygons as well as between
+      // features. A whole district can arrive in a single extrusion bucket.
+      let first = true;
+      for (const geometry of iterateExtrusionBucketPrimitives(bucket, tileID, layer.id, SceneMode.SCENE3D, styleZoom)) {
+        if (!geometry) {
+          yield;
+          first = true;
+          continue;
+        }
+        if (!first)
+          yield;
+        first = false;
         const rect = rectForFeature(bucket, layer, geometry.featureIndex, atlas);
         if (!rect || geometry.triangles.length === 0) {
           continue;
@@ -1670,7 +1676,7 @@ export class PatternTileRenderer {
         }
       }
     }
-    return { entries };
+    return entries;
   }
 
   removeTile(tileId: SceneTileId): PrimitiveTileUpdate {

@@ -167,13 +167,8 @@ export class FramePreparation {
     const frameWork = this.bind(frameState.camera._scene).frame(frameState.frameNumber, frameState.newFrame === false);
     const stages = this._stages(frameWork, upload, cpuAllowed && builds.runnable);
     if (upload) {
-      const budget = stages.continuation('upload') ?? frameWork.tileBudget;
-      const minimum = budget !== frameWork.tileBudget;
-      const cpuProgress = cpuAllowed
-        ? this.collections.advancePreparations(frameState, budget, operation => frameWork.measure(operation), minimum)
-        : { units: 0, renderNeeded: false };
-      const resourceProgress = this.collections.advanceResourceUploads(frameState, budget, frameWork.tileBudget, operation => frameWork.measure(operation), minimum && cpuProgress.units === 0);
-      if (cpuProgress.renderNeeded || resourceProgress.renderNeeded)
+      const budget: Budget = stages.continuation('upload') ?? frameWork.tileBudget;
+      if (this.collections.advanceDetached(frameState, budget, frameWork, cpuAllowed))
         this.wake.request();
     }
     if (cpuAllowed && builds.runnable && !this.wake.requested) {
@@ -202,14 +197,8 @@ export class FramePreparation {
     const prepared = frameWork.prepareAfterPasses((budget) => {
       const upload = (cpuAllowed && this.collections.hasRunnablePreparations) || this.collections.hasRunnableResourceUploads;
       const builds = this.publishQueue.inspectBuilds();
-      if (upload) {
-        const cpuProgress = cpuAllowed
-          ? this.collections.advancePreparations(frameState, budget, operation => frameWork.measure(operation), false)
-          : { units: 0, renderNeeded: false };
-        const resourceProgress = this.collections.advanceResourceUploads(frameState, budget, frameWork.tileBudget, operation => frameWork.measure(operation), false);
-        if (cpuProgress.renderNeeded || resourceProgress.renderNeeded)
-          this.wake.request();
-      }
+      if (upload && this.collections.advanceDetached(frameState, budget, frameWork, cpuAllowed))
+        this.wake.request();
       if (cpuAllowed && !budget.exhausted && builds.runnable) {
         const progress = frameWork.measure(() => this.publishQueue.advanceBuilds(budget));
         if (progress.renderNeeded)
@@ -219,11 +208,8 @@ export class FramePreparation {
     if (!prepared && this.collections.hasRunnableResourceUploads) {
       // Reuse the physical tick's single overload token after all Native draws.
       const budget = this._stages(frameWork, true, cpuAllowed && this.publishQueue.size > 0).continuation('upload');
-      if (budget && budget !== frameWork.tileBudget) {
-        const progress = this.collections.advanceResourceUploads(frameState, budget, frameWork.tileBudget, operation => frameWork.measure(operation), true);
-        if (progress.renderNeeded)
-          this.wake.request();
-      }
+      if (budget && budget !== frameWork.tileBudget && this.collections.advanceDetached(frameState, budget, frameWork, false))
+        this.wake.request();
     }
   }
 

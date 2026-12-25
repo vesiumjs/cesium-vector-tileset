@@ -19,8 +19,11 @@ export function mergeLines(features: SymbolFeature[]): SymbolFeature[] {
     delete rightIndex[leftKey];
     rightIndex[rightKey] = i;
 
-    mergedFeatures[i].geometry[0].pop();
-    mergedFeatures[i].geometry[0] = mergedFeatures[i].geometry[0].concat(geom[0]);
+    const current = mergedFeatures[i].geometry;
+    mergedFeatures[i].geometry = [
+      current[0].slice(0, -1).concat(geom[0]),
+      ...current.slice(1),
+    ];
     return i;
   }
 
@@ -29,8 +32,11 @@ export function mergeLines(features: SymbolFeature[]): SymbolFeature[] {
     delete leftIndex[rightKey];
     leftIndex[leftKey] = i;
 
-    mergedFeatures[i].geometry[0].shift();
-    mergedFeatures[i].geometry[0] = geom[0].concat(mergedFeatures[i].geometry[0]);
+    const current = mergedFeatures[i].geometry;
+    mergedFeatures[i].geometry = [
+      geom[0].concat(current[0].slice(1)),
+      ...current.slice(1),
+    ];
     return i;
   }
 

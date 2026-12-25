@@ -268,6 +268,11 @@ export class TerrainSampleSources {
   }
 }
 
+/** Use the same terrain predicate for atlas updates and shader selection. */
+export function hasTerrain(globe: TerrainGlobe | undefined): boolean {
+  return !!globe && globe.show !== false && !!globe.terrainProvider && !(globe.terrainProvider instanceof EllipsoidTerrainProvider);
+}
+
 /**
  * Terrain heights at geographic positions, in the scene's terrain as drawn
  * this frame. Heights are raw metres above the ellipsoid; `exaggerate`
@@ -294,8 +299,7 @@ export class TerrainHeights {
 
   /** Whether terrain other than the bare ellipsoid is drawn. */
   get enabled(): boolean {
-    const globe = this._scene?.globe;
-    return !!globe && globe.show !== false && !!globe.terrainProvider && !(globe.terrainProvider instanceof EllipsoidTerrainProvider);
+    return hasTerrain(this._scene?.globe);
   }
 
   /** Cesium `VerticalExaggeration.getHeight` with the scene's current values. */

@@ -34,6 +34,8 @@ export interface PopulateParameters {
 
 export interface IndexedFeature {
   feature: VectorTileFeature;
+  /** Shared by layer families only while populating this source layer. */
+  geometry?: Point[][];
   id?: number | string;
   index: number;
   sourceLayerIndex: number;

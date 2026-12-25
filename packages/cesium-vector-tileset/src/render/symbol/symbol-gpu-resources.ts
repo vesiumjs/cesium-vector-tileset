@@ -1073,7 +1073,7 @@ function pickGeometries(half: SymbolHalf): Geometry[] {
   const ranges = half.pickInstances!;
   const indices = half.geometry.indices!;
   const owners = new Uint32Array(Geometry.computeNumberOfVertices(half.geometry));
-  const perSymbol: number[][] = ranges.map(() => []);
+  const counts = new Uint32Array(ranges.length);
   let vertexCount = 0;
   for (const [index, range] of ranges.entries()) {
     if (range.vertexStart !== vertexCount)
@@ -1090,29 +1090,41 @@ function pickGeometries(half: SymbolHalf): Geometry[] {
     const owner = owners[first];
     if (owners[second] !== owner || owners[third] !== owner)
       throw new Error('Picking symbol triangle crosses source feature ranges');
-    const start = ranges[owner].vertexStart;
-    perSymbol[owner].push(first - start, second - start, third - start);
+    counts[owner] += 3;
   }
+  // A single index allocation, even for a dense tile with thousands of
+  // individually pickable labels. Keep each symbol's original triangle order.
+  const packed = new Uint32Array(indices.length);
+  let cursor = 0;
+  const perSymbol = ranges.map((_, index) => {
+    const start = cursor;
+    cursor += counts[index];
+    counts[index] = 0;
+    return packed.subarray(start, cursor);
+  });
+  for (let i = 0; i < indices.length; i++) {
+    const owner = owners[indices[i]];
+    perSymbol[owner][counts[owner]++] = indices[i] - ranges[owner].vertexStart;
+  }
+  const streams = Object.entries(half.geometry.attributes) as Array<[string, GeometryAttribute]>;
   return ranges.map((range, index) => {
     const attributes = new GeometryAttributes();
-    for (const [name, attribute] of Object.entries(half.geometry.attributes) as Array<[string, GeometryAttribute]>) {
+    for (const [name, attribute] of streams) {
       const { values, componentsPerAttribute } = attribute;
       const start = range.vertexStart * componentsPerAttribute;
       const end = start + range.vertexCount * componentsPerAttribute;
-      Object.assign(attributes, {
-        [name]: new GeometryAttribute({
-          componentDatatype: attribute.componentDatatype,
-          componentsPerAttribute,
-          normalize: attribute.normalize,
-          values: Array.isArray(values)
-            ? values.slice(start, end)
-            : values.subarray(start, end),
-        }),
-      });
+      Reflect.set(attributes, name, new GeometryAttribute({
+        componentDatatype: attribute.componentDatatype,
+        componentsPerAttribute,
+        normalize: attribute.normalize,
+        values: Array.isArray(values)
+          ? values.slice(start, end)
+          : values.subarray(start, end),
+      }));
     }
     return new Geometry({
       attributes,
-      indices: new Uint32Array(perSymbol[index]),
+      indices: perSymbol[index],
       primitiveType: half.geometry.primitiveType,
       // The complete half includes the live line path and all anchor choices.
       boundingSphere: half.geometry.boundingSphere,

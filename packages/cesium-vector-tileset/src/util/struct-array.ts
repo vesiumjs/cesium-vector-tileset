@@ -1,7 +1,5 @@
 // Note: all "sizes" are measured in bytes
 
-import { addTransferable } from '../worker/transferables';
-
 /**
  * A view type size
  * @internal
@@ -129,12 +127,12 @@ abstract class StructArray {
    * metadata needed to reconstruct the StructArray base class during
    * deserialization.
    */
-  static serialize(array: StructArray, transferables?: Transferable[]): SerializedStructArray {
+  static serialize(array: StructArray, transferables?: Set<Transferable>): SerializedStructArray {
     array._trim();
 
     if (transferables) {
       array.isTransferred = true;
-      addTransferable(transferables, array.arrayBuffer);
+      transferables.add(array.arrayBuffer);
     }
 
     return {

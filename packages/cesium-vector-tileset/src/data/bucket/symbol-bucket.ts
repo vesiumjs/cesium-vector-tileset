@@ -28,9 +28,9 @@ import { transformText } from '../../symbol/transform-text';
 import { verticalizedCharacterMap } from '../../symbol/verticalize-punctuation';
 import { GlyphOffsetArray, SymbolInstanceArray, SymbolLineVertexArray, TextAnchorOffsetArray } from '../array-types.g';
 import { SymbolBucket as SymbolBucketRuntime, SymbolBuffers } from '../bucket-runtime';
-import { toEvaluationFeature } from '../evaluation-feature';
 import { loadGeometry } from '../load-geometry';
 import { ProgramConfigurationSet } from '../program-configuration';
+import { filterFeature } from './populate';
 
 export interface SymbolFeature {
   sortKey: number | void;
@@ -249,17 +249,14 @@ export class SymbolBucket extends SymbolBucketRuntime {
     const availableImages = options.availableImages;
     const globalProperties = new EvaluationParameters(this.zoom);
 
-    for (const { feature, id, index, sourceLayerIndex } of features) {
-      const { needGeometry, needCamera } = layer._featureFilter;
-      const evaluationFeature = toEvaluationFeature(feature, needGeometry);
-      // A pitch/bearing filter keeps every feature here; placement evaluates
-      // it with the current camera (MapLibre Placement._passesCameraFilter).
-      if (!needCamera && !layer._featureFilter.filter(globalProperties, evaluationFeature, canonical)) {
+    // Placement evaluates camera-dependent symbol filters later.
+    const filter = layer._featureFilter.needCamera ? undefined : layer._featureFilter;
+    for (const input of features) {
+      const evaluationFeature = filterFeature(input, filter, globalProperties, canonical);
+      if (!evaluationFeature)
         continue;
-      }
-
-      if (!needGeometry)
-        evaluationFeature.geometry = loadGeometry(feature);
+      const { feature, id, index, sourceLayerIndex } = input;
+      evaluationFeature.geometry = input.geometry ??= loadGeometry(feature);
 
       let text: Formatted | undefined;
       if (hasText) {

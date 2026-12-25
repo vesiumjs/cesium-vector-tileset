@@ -38,7 +38,9 @@ export async function parseGeoJSONTile(index: StyleLayerIndex, source: string, d
 
 /** Crosses the worker boundary the way tile results do: serialized, transferred, revived. */
 export function transferTile(result: WorkerTileWithData): WorkerTileWithData {
-  const transfers: Transferable[] = [];
+  const transfers = new Set<Transferable>();
   const serialized = createTileTransferRegistry().serialize(result, transfers);
-  return createTileTransferRegistry().deserialize(structuredClone(serialized, { transfer: transfers })) as WorkerTileWithData;
+  return createTileTransferRegistry().deserialize(structuredClone(serialized, {
+    transfer: [...transfers],
+  })) as WorkerTileWithData;
 }

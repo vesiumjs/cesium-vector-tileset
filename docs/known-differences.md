@@ -23,7 +23,7 @@
 
 ## 保留的设计及理由
 
-- **贴地面的索引与绘制**（`render/scene/draped-surface-pass.ts`）：Cesium 的多边形着色器逐像素遍历网格单元内的边。地形尚粗时，用地形瓦片作索引范围会把大量矢量边挤进同一单元。现在每个面批次按源瓦片建索引，地形细化时复用。普通渲染从地球深度反算经纬度，只在该批次面要素包围盒的投影范围内绘制。包围盒由裁剪后的多边形范围和相交地形瓦片的高程范围决定，相机移动时复用已算好的世界坐标顶点。包围盒跨过相机平面时保守覆盖全屏。拾取、缺少深度纹理或场景提交了 3D Tiles 时，仍用地形网格绘制，因为 3D Tiles 会在不透明阶段前改写地球深度。这两条路径在陡坡和粗网格的边界处可能有细微偏差。
+- **贴地面的索引与绘制**（`render/scene/draped-surface-pass.ts`）：Cesium 的多边形着色器逐像素遍历网格单元内的边。地形尚粗时，用地形瓦片作索引范围会把大量矢量边挤进同一单元。面批次按源瓦片建索引，地形细化时复用。连续的未平移面图层可以在同一源瓦片内共享索引。相互覆盖的瓦片保留原顺序。透明面在着色器内连续合成时，颜色可能有舍入差异。普通渲染从地球深度反算经纬度，只在该批次面要素包围盒的投影范围内绘制。按每块相交地形的覆盖范围与夸张后高程单独投影，再合并屏幕范围。相机移动时复用世界坐标顶点。包围盒跨过相机平面且无法从侧面排除时保守覆盖全屏。拾取、缺少深度纹理或场景提交了 3D Tiles 时，仍用地形网格绘制，因为 3D Tiles 会在不透明阶段前改写地球深度。这两条路径在陡坡和粗网格的边界处可能有细微偏差。
 - **高程网格采样**（`render/scene/terrain-height.ts`）：已绘制的 `HeightmapTerrainData` 网格按行存储，直接在编码后的纹理坐标中二分查找行列，保留 Web Mercator 纬度方向的不等间距。非规则网格和过渡填补网格仍用三角形空间索引。
 
 | 保留实现 | 已复用的能力 | 仍需本项目实现的语义 |
@@ -37,16 +37,16 @@
 | Canvas 数据源的样式扩展（`tileset-options.ts`、`style/validate-style.ts`） | style-spec 的字段、坐标、数据源与图层差异规则 | 上游声明式规范不允许 Canvas 元素；差异计算前先把 DOM 元素换成标量身份，再交给原版算法 |
 
 - **独立的绘制派生命令**（`render/scene/draw-commands.ts`）：样式顺序需要的 pass 和深度状态写在派生命令上，不改 Buffer\*Collection 自己的命令。改动原命令的 pass 会让 Cesium 下次更新时误判混合模式切换。
+- **图案的分步构建**（`render/pattern/pattern-renderer.ts`）按帧预算推进面、线和挤出要素，挤出沿用大多边形内部的暂停点。已分组的材质由构建任务持有，取消时释放，完成后交给对应的 Primitive。整块瓦片仍然一次发布。
 - **按符号推进的排布预算**（`render/symbol/symbol-placement-pass.ts`）：排布只发布完整结果，这一点与上游一致；预算检查细到每个符号，比上游按 bucket 分段更细。current、prospective 与 handoff 碰撞范围服务于替换交接，不能合成一个全局排布对象。
 - **符号高度顶点流**（`render/symbol/symbol-gpu-resources.ts`）：高度按顶点写在 `a_height` 中，地形细化时只覆写这一段缓冲区，不重建 Primitive。实例属性（batch table）不能承载它：未开启拾取时一个 half 只有一个实例，而高度随每个符号变化。`a_offset` 与 `a_pxoffset` 合并成一个 vec4，为它腾出 16 个顶点属性中的一个。
 - **小角度正弦展开**（`render/geometry/mercator-translation.ts`、`render/symbol/symbol-gpu-resources.ts`）：部分 GPU 在小角度上的 `sin`/`tanh` 精度不足，误差经地球半径放大成米级位移。|x| < 0.01 时改用级数展开。
 - **地球背面遮挡**（`render/line/line-tile-clip.ts`）：排在 3D 图层之后的线和轮廓不受场景深度约束，以便画在建筑上方；地球背面的部分在片元着色器中按椭球单独剔除。
+- **跨瓦片线条与山体遮挡**（`render/line/line-batches.ts`、`render/scene/terrain-atlas.ts`）在三维颜色绘制时合并相邻、同图层且样式一致的短线，按瓦片裁剪。片元使用地球深度纹理判断山体遮挡，保留插值容差。适用条件、拾取回退和内存开销见[贴地设计](development/terrain.md#山体遮挡与跨瓦片绘制)。
 
 ## 已定位、尚未实施的优化
 
 - 符号 Primitive 以 `asynchronous: false` 创建，`mergeSymbolHalves` 也不限制合并规模；密集瓦片的一次 Cesium 首次更新无法中断，可能超出帧预算（`render/symbol/symbol-gpu-resources.ts`）。
-- 带图案的挤出图层通过同步包装 `extrusionBucketPrimitives` 一次取完全部几何，没有用上可暂停的 `iterateExtrusionBucketPrimitives`（`render/pattern/pattern-renderer.ts`）。
-- 启用后处理选中时，`extrusionIdCommand` 每帧 `shallowClone` 并调用 `updateDerivedCommands`，即使源命令没有变化（`render/scene/draw-commands.ts`）。
 - 符号 `a_opacity` 使用 Float32，上游使用每顶点 uint8；收益取决于不透明度上传在帧中的占比，尚未测量（`render/symbol/symbol-gpu-resources.ts`）。
 - 密集道路的线条与虚线描边可能产生大量重复像素覆盖。分段剔除只能跳过不可见区间，仍需测量可见部分的顶点与片元成本（`render/line/line-renderer.ts`）。
 - 首次绘制需要启动 Worker、准备资源并链接着色器。Cesium 在 `Primitive.update` 中读取 `vertexAttributes`，可能同步等待着色器链接。三维模式还会创建对数深度的派生程序。预编译需要匹配 Cesium 生成的批表、实例属性和派生定义，升级时还需重新验证。

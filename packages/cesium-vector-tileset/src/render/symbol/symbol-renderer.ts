@@ -570,7 +570,7 @@ export interface SymbolTileInput {
   tileID: TileID;
   buckets: Record<string, Bucket>;
   collisionBoxArray: CollisionBoxArray;
-  layers: SymbolStyleLayer[];
+  layers: readonly SymbolStyleLayer[];
   glyphAtlasImage?: { data: Uint8Array | Uint8ClampedArray; width: number; height: number };
   /**
    * Sprite atlas for icon batches. Carries the packed layout and revision
@@ -689,8 +689,7 @@ interface OrderedSymbolBatch extends SymbolPlacementBatch {
 type SymbolPlacementPlanKind = 'target' | 'visible' | 'prospective';
 interface SymbolPlacementPlan {
   revision: number;
-  entries: ReadonlyMap<SceneTileId, SymbolTileEntry>;
-  owners: ReadonlySet<SceneTileId>;
+  members: ReadonlySet<SceneTileId>;
   batches: readonly OrderedSymbolBatch[];
 }
 
@@ -903,7 +902,12 @@ export class SymbolTileRenderer {
 
   private _visibleInputsDirty = false;
 
-  private _placementLayerInputs = new WeakMap<SymbolTileEntry, readonly unknown[]>();
+  private _placementLayerInputs = new WeakMap<SymbolStyleLayer, {
+    visible: boolean;
+    textOptional: boolean;
+    iconOptional: boolean;
+    filter?: SymbolStyleLayer['_featureFilter'];
+  }>();
 
   /** Per batch geometry; replaced when setFilter installs another camera filter. */
   private _cameraFilters = new WeakMap<SymbolTileGeometry, SymbolCameraFilter>();
@@ -2041,16 +2045,19 @@ export class SymbolTileRenderer {
   /**
    * Cache ordering and metadata independently from the moving collision view.
    */
-  private _placementPlanFor(kind: SymbolPlacementPlanKind, cameraZoom: number, owners: ReadonlySet<SceneTileId>, entries: ReadonlyMap<SceneTileId, SymbolTileEntry> = this._tiles): readonly OrderedSymbolBatch[] {
+  private _placementPlanFor(kind: SymbolPlacementPlanKind, cameraZoom: number, members: ReadonlySet<SceneTileId>): readonly OrderedSymbolBatch[] {
+    // Prospective owners are explicit. For the two resident scopes cache
+    // only their exceptions, not a copy of every drawable tile each frame.
     const cached = this._placementPlans.get(kind);
-    if (cached && cached.revision === this._placementPlanRevision && cached.entries === entries && sameTileSet(cached.owners, owners)) {
+    if (cached && cached.revision === this._placementPlanRevision && sameTileSet(cached.members, members))
       return cached.batches;
-    }
+    const entries = kind === 'visible'
+      ? this._visibleEntries
+      : this._tiles;
     const ordered: OrderedSymbolBatch[] = [];
     for (const [tileId, entry] of entries) {
-      if (!owners.has(tileId)) {
+      if (members.has(tileId) !== (kind === 'prospective'))
         continue;
-      }
       const metadata = this._placementEntryIndexFor(entry);
       for (let index = 0; index < entry.batches.length; index++) {
         const layerId = entry.layerIds[index];
@@ -2086,8 +2093,7 @@ export class SymbolTileRenderer {
         || a.index - b.index);
     this._placementPlans.set(kind, {
       revision: this._placementPlanRevision,
-      entries,
-      owners: new Set(owners),
+      members: new Set(members),
       batches: ordered,
     });
     return ordered;
@@ -2136,24 +2142,23 @@ export class SymbolTileRenderer {
       && samePlacementView(this._liveSelectionView, view)) {
       return;
     }
-    const owners = new Set([
-      ...this._visibleEntries.keys(),
-    ].filter(tileId => !this._hiddenPlacementTiles.has(tileId)));
-    const batches = this._placementPlanFor('visible', view.cameraZoom, owners, this._visibleEntries);
-    const selected = batches.flatMap((batch) => {
-      const baseline = this._liveSelections.get(batch.geometry);
-      return baseline
-        ? [
-            { batch, baseline },
-          ]
-        : [];
-    });
+    const batches = this._placementPlanFor('visible', view.cameraZoom, this._hiddenPlacementTiles);
     // A just-published complete pass already made these exact-view decisions.
-    const origin = selected[0]?.baseline.origin;
-    if (!selected.every(({ batch, baseline }) => baseline.fresh && baseline.origin === origin && baseline.order === batch.order
-      && baseline.selection.matchesOptions(batch.options) && samePlacementView(baseline.selection.view, view))) {
+    let origin: object | undefined;
+    const fresh = batches.every((batch) => {
+      const baseline = this._liveSelections.get(batch.geometry);
+      if (!baseline)
+        return true;
+      origin ??= baseline.origin;
+      return baseline.fresh && baseline.origin === origin && baseline.order === batch.order
+        && baseline.selection.matchesOptions(batch.options) && samePlacementView(baseline.selection.view, view);
+    });
+    if (!fresh) {
       this._liveCollision.clear();
-      for (const { batch, baseline } of selected) {
+      for (const batch of batches) {
+        const baseline = this._liveSelections.get(batch.geometry);
+        if (!baseline)
+          continue;
         if (baseline.selection.filter(view, this._liveCollision, batch.options, projections)) {
           for (const half of batch.halves) {
             this._syncOpacity(half);
@@ -2324,21 +2329,34 @@ export class SymbolTileRenderer {
       material.uniforms.u_symbol_mercator_projection = view.mercatorProjection ? 1 : 0;
     }
     this._drainPendingAttributes();
+    // RenderLayerIndex shares an immutable ordered list across all tiles
+    // for one source. Retained generations can still hold an older list.
+    const layerLists = new Set<readonly SymbolStyleLayer[]>();
     let placementInputsChanged = false;
-    for (const entry of new Set([
-      ...this._tiles.values(),
-      ...this._visibleEntries.values(),
-    ])) {
-      const previous = this._placementLayerInputs.get(entry);
-      const evaluated = entry.input.layers.flatMap(layer => [
-        !layer.isHidden(view.cameraZoom),
-        layer.layout?.get('text-optional') === true,
-        layer.layout?.get('icon-optional') === true,
-        layer._featureFilter.needCamera && layer._featureFilter,
-      ]);
-      placementInputsChanged ||= !previous || previous.length !== evaluated.length || evaluated.some((value, index) => value !== previous[index]);
-      this._placementLayerInputs.set(entry, evaluated);
-    }
+    const checkLayers = ({ input: { layers } }: SymbolTileEntry) => {
+      if (layerLists.has(layers))
+        return;
+      layerLists.add(layers);
+      for (const layer of layers) {
+        const previous = this._placementLayerInputs.get(layer);
+        const visible = !layer.isHidden(view.cameraZoom);
+        const textOptional = layer.layout?.get('text-optional') === true;
+        const iconOptional = layer.layout?.get('icon-optional') === true;
+        const filter = layer._featureFilter.needCamera ? layer._featureFilter : undefined;
+        if (!previous || previous.visible !== visible || previous.textOptional !== textOptional
+          || previous.iconOptional !== iconOptional || previous.filter !== filter) {
+          this._placementLayerInputs.set(layer, {
+            visible,
+            textOptional,
+            iconOptional,
+            filter,
+          });
+          placementInputsChanged = true;
+        }
+      }
+    };
+    this._tiles.forEach(checkLayers);
+    this._visibleEntries.forEach(checkLayers);
     if (placementInputsChanged) {
       this._invalidatePlacementInputs();
     }
@@ -2347,18 +2365,12 @@ export class SymbolTileRenderer {
       this._lineView = copyPlacementView(view);
     }
     if (this._fullReplaceNeeded) {
-      const owners = new Set([
-        ...this._tiles.keys(),
-      ].filter(tileId => !this._excludedPlacementTiles.has(tileId)));
-      this._targetPlacement.prepare(this._placementPlanFor('target', view.cameraZoom, owners));
+      this._targetPlacement.prepare(this._placementPlanFor('target', view.cameraZoom, this._excludedPlacementTiles));
       this._fullReplaceNeeded = false;
       this._visibleInputsDirty = true;
     }
     if (this._visibleInputsDirty) {
-      const owners = new Set([
-        ...this._visibleEntries.keys(),
-      ].filter(tileId => !this._hiddenPlacementTiles.has(tileId)));
-      this._visiblePlacement.prepare(this._placementPlanFor('visible', view.cameraZoom, owners, this._visibleEntries));
+      this._visiblePlacement.prepare(this._placementPlanFor('visible', view.cameraZoom, this._hiddenPlacementTiles));
       this._visibleInputsDirty = false;
     }
     if (this._prospectiveVisibleTiles) {
@@ -2396,18 +2408,18 @@ export class SymbolTileRenderer {
       for (let index = 0; index < scopes.length; index++) {
         scopes[(first + index) % scopes.length](minimumProgress && index === 0);
       }
+      if (!target)
+        return;
       const currentBatches = new Map<SymbolTileEntry, Map<number, OrderedSymbolBatch>>();
-      if (target) {
-        for (const batch of this._targetPlacement.batches) {
-          let indexes = currentBatches.get(batch.entry);
-          if (!indexes) {
-            indexes = new Map();
-            currentBatches.set(batch.entry, indexes);
-          }
-          indexes.set(batch.index, batch);
+      for (const batch of this._targetPlacement.batches) {
+        let indexes = currentBatches.get(batch.entry);
+        if (!indexes) {
+          indexes = new Map();
+          currentBatches.set(batch.entry, indexes);
         }
+        indexes.set(batch.index, batch);
       }
-      if (target && target.batches.every((batch) => {
+      if (target.batches.every((batch) => {
         const current = currentBatches.get(batch.entry)?.get(batch.index);
         return this._tiles.get(batch.tileId) === batch.entry && !!current && sameSymbolBatch(batch, current);
       })) {

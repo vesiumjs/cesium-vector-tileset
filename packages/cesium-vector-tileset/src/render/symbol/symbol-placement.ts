@@ -890,87 +890,79 @@ function linePlane(line: NonNullable<SymbolPrimitiveGeometry['instances'][number
   return plane;
 }
 
+interface LineProjectionGroup {
+  snapshot: PlacementView;
+  metres: Cartesian2;
+  geometries: Map<SymbolPrimitiveGeometry, Map<number, ProjectedLine | undefined>>;
+}
+
 /** Lazy line results shared only within one renderer operation. */
 export class SymbolProjectionContext {
-  private readonly _snapshots = new WeakMap<PlacementView, PlacementView>();
+  private readonly _snapshots = new Map<PlacementView, PlacementView>();
+  private readonly _views = new Map<PlacementView, Map<SymbolTranslation, LineProjectionGroup>>();
 
-  private readonly _views = new WeakMap<PlacementView, WeakMap<SymbolPrimitiveGeometry, WeakMap<SymbolTranslation, Map<number, ProjectedLine | undefined>>>>();
-
-  private readonly _translations = new WeakMap<PlacementView, WeakMap<SymbolTranslation, Cartesian2>>();
-
-  translation(view: PlacementView, translation: SymbolTranslation): Cartesian2 {
-    if (!translation.pixels.x && !translation.pixels.y)
-      return Cartesian2.ZERO;
-    const snapshot = this._snapshot(view);
-    let translations = this._translations.get(snapshot);
-    if (!translations) {
-      translations = new WeakMap();
-      this._translations.set(snapshot, translations);
-    }
-    let metres = translations.get(translation);
-    if (!metres) {
-      metres = symbolTranslationMetres(translation, snapshot.cameraZoom, snapshot.bearing);
-      translations.set(translation, metres);
-    }
-    return metres;
-  }
-
-  private _snapshot(view: PlacementView): PlacementView {
+  private _group(view: PlacementView, translation: SymbolTranslation): LineProjectionGroup {
     let snapshot = this._snapshots.get(view);
     if (!snapshot) {
       snapshot = projectionSnapshot(view);
       this._snapshots.set(view, snapshot);
     }
-    return snapshot;
+    // All unshifted geometry shares a table, including across tile layers.
+    let groups = this._views.get(snapshot);
+    if (!groups) {
+      groups = new Map();
+      this._views.set(snapshot, groups);
+    }
+    let group = groups.get(translation);
+    if (!group) {
+      group = {
+        snapshot,
+        metres: translation === NO_SYMBOL_TRANSLATION
+          ? Cartesian2.ZERO
+          : symbolTranslationMetres(translation, snapshot.cameraZoom, snapshot.bearing),
+        geometries: new Map(),
+      };
+      groups.set(translation, group);
+    }
+    return group;
+  }
+
+  translation(view: PlacementView, translation: SymbolTranslation): Cartesian2 {
+    if (!translation.pixels.x && !translation.pixels.y)
+      return Cartesian2.ZERO;
+    return this._group(view, translation).metres;
   }
 
   line(geometry: SymbolPrimitiveGeometry, instanceIndex: number, view: PlacementView, translation = NO_SYMBOL_TRANSLATION): ProjectedLine | undefined {
-    const snapshot = this._snapshot(view);
-    let geometries = this._views.get(snapshot);
-    if (!geometries) {
-      geometries = new WeakMap();
-      this._views.set(snapshot, geometries);
-    }
-    let translations = geometries.get(geometry);
-    if (!translations) {
-      translations = new WeakMap();
-      geometries.set(geometry, translations);
-    }
-    let instances = translations.get(translation);
+    const { snapshot, metres, geometries } = this._group(view, translation);
+    let instances = geometries.get(geometry);
     if (!instances) {
       instances = new Map();
-      translations.set(translation, instances);
+      geometries.set(geometry, instances);
     }
-    // Separate raw projections from the visible orientation verdict. The
-    // horizontal shape decides orientation for both halves, even when its
-    // current view uses the vertical worker's different glyph spacing.
-    const selectedKey = instanceIndex * 2 + 1;
-    if (!instances.has(selectedKey)) {
-      const project = (index: number) => {
-        const key = index * 2;
-        if (!instances!.has(key))
-          instances!.set(key, projectLineInstance(geometry, index, snapshot, this.translation(snapshot, translation)));
-        return instances!.get(key);
-      };
-      const line = geometry.instances[instanceIndex].line!;
-      let selected: ProjectedLine | undefined;
-      if (line.alternate === undefined) {
-        selected = project(instanceIndex);
-      }
-      else {
-        const horizontal = line.writingMode === 2
-          ? line.alternate
-          : instanceIndex;
-        const primary = project(horizontal);
-        if (primary && !!primary.useVertical === (instanceIndex !== horizontal)) {
-          selected = project(instanceIndex);
-          if (selected && instanceIndex !== horizontal)
-            selected = { ...selected, path: primary.path };
-        }
-      }
-      instances.set(selectedKey, selected);
+
+    // Each pair shares the horizontal worker's orientation and collision
+    // path. Only project the alternate glyph spacing if it is actually used.
+    const { alternate, writingMode } = geometry.instances[instanceIndex].line!;
+    const horizontal = writingMode === 2 && alternate !== undefined
+      ? alternate
+      : instanceIndex;
+    if (!instances.has(horizontal))
+      instances.set(horizontal, projectLineInstance(geometry, horizontal, snapshot, metres));
+    const primary = instances.get(horizontal);
+    if (!primary || alternate === undefined)
+      return primary;
+    if (horizontal === instanceIndex)
+      return primary.useVertical ? undefined : primary;
+    if (!primary.useVertical)
+      return undefined;
+    if (!instances.has(instanceIndex)) {
+      const vertical = projectLineInstance(geometry, instanceIndex, snapshot, metres);
+      if (vertical)
+        vertical.path = primary.path;
+      instances.set(instanceIndex, vertical);
     }
-    return instances.get(selectedKey);
+    return instances.get(instanceIndex);
   }
 }
 
@@ -1102,7 +1094,7 @@ function projectLineInstance(geometry: SymbolPrimitiveGeometry, instanceIndex: n
     },
     scale,
   );
-  let groundProjections: WeakMap<{ x: number; y: number }, { x: number; y: number; height?: number }> | undefined;
+  let groundProjections: Map<{ x: number; y: number }, { x: number; y: number; height?: number }> | undefined;
   const groundScreen = (point: { x: number; y: number }) => {
     const cached = groundProjections?.get(point);
     if (cached)
@@ -1120,7 +1112,7 @@ function projectLineInstance(geometry: SymbolPrimitiveGeometry, instanceIndex: n
     if (!projected)
       return undefined;
     const screen = { x: projected.sx, y: projected.sy, height };
-    (groundProjections ??= new WeakMap()).set(point, screen);
+    (groundProjections ??= new Map()).set(point, screen);
     return screen;
   };
   const toScreen = (point: { x: number; y: number }) => geometry.mapPitch

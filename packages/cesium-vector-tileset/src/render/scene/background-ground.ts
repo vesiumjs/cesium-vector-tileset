@@ -1,3 +1,4 @@
+import type { BoundingSphere } from 'cesium';
 import type { StyleImage } from '../../style/style-image';
 import type { RenderFrameState } from './render-frame';
 import { BlendingState, Cartesian2, Cartesian3, Cartographic, Color, DepthFunction, SceneMode, WebMercatorProjection } from 'cesium';
@@ -20,6 +21,8 @@ export interface BackgroundPaint {
 }
 
 interface BackgroundCommand {
+  boundingVolume?: BoundingSphere;
+  cull: boolean;
   owner?: object;
   pass: number;
   shaderProgram: { destroy: () => void };
@@ -384,7 +387,11 @@ export class BackgroundGround {
           },
         },
       });
+      this._command.cull = false;
     }
+    // SceneHub can supply fresh terrain bounds after Globe.render. The hub
+    // may have detached since the previous frame.
+    this._command.boundingVolume = undefined;
     frame.commandList.push(this._command);
   }
 

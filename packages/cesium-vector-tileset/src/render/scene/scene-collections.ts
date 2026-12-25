@@ -1,9 +1,11 @@
 import type { PrimitiveCollection } from 'cesium';
+import type { GeometryFrame } from '../geometry/geometry-primitive';
 import type { RasterTileUpdate } from '../raster/raster-renderer';
 import type { VectorCollection } from '../vector/vector-tile-renderer';
 import type { Budget } from './frame-budget';
 import type { PrimitiveTileUpdate } from './primitive-tile-update';
 import type { RenderFrameState } from './render-frame';
+import type { SceneFrameWork } from './scene-frame-budget';
 import type { SceneTileId } from './scene-tile-id';
 import type { TileGeneration } from './tile-generation';
 import type { SymbolPublication, TilePublishResult, VectorPublication } from './tile-publish-queue';
@@ -59,123 +61,50 @@ function stagedCollection(collection: SceneCollection): collection is CesiumPrim
     && collection.length > 1;
 }
 
-function readyPrimitives(collection: SceneCollection, submitted?: ReadonlySet<Primitive>): boolean {
+// Replay wrappers resolve to a shared physical owner. A leaf without
+// one is a synchronous Buffer collection, distinct from an empty group.
+function somePrimitive(collection: SceneCollection, test: (owner?: Primitive) => boolean): boolean {
   const owner = primitiveResourceOwner(collection);
-  if (owner) {
-    return owner.ready || submitted?.has(owner) === true;
-  }
-  if (collection instanceof CesiumPrimitiveCollection) {
-    for (let index = 0; index < collection.length; index++) {
-      if (!readyPrimitives(collection.get(index), submitted)) {
-        return false;
-      }
-    }
-  }
-  return true;
-}
-
-function drawablePrimitives(collection: SceneCollection): boolean {
-  const owner = primitiveResourceOwner(collection);
-  if (owner) {
-    return owner instanceof GeometryPrimitive
-      ? owner.hasDrawableGeometry
-      : owner.ready;
-  }
-  if (collection instanceof CesiumPrimitiveCollection) {
-    for (let index = 0; index < collection.length; index++) {
-      if (drawablePrimitives(collection.get(index)))
-        return true;
-    }
-    return false;
-  }
-  // Buffer collections expose no separate cold/draw timing boundary.
-  return true;
-}
-
-function pendingUploads(collection: SceneCollection): boolean {
-  const owner = primitiveResourceOwner(collection);
-  if (owner)
-    return owner instanceof GeometryPrimitive && owner.hasPendingUpload;
-  if (collection instanceof CesiumPrimitiveCollection) {
-    for (let index = 0; index < collection.length; index++) {
-      if (pendingUploads(collection.get(index)))
-        return true;
-    }
+  if (owner || !(collection instanceof CesiumPrimitiveCollection))
+    return test(owner);
+  for (let index = 0; index < collection.length; index++) {
+    if (somePrimitive(collection.get(index), test))
+      return true;
   }
   return false;
 }
 
-function runnablePrimitives(collection: SceneCollection): boolean {
-  const owner = primitiveResourceOwner(collection);
-  if (owner)
-    return hasRunnableGeometryUpdate(owner);
-  if (collection instanceof CesiumPrimitiveCollection) {
-    for (let index = 0; index < collection.length; index++) {
-      if (runnablePrimitives(collection.get(index)))
-        return true;
-    }
-    return false;
-  }
-  // Buffer collections retain their synchronous Native upload path.
-  return true;
+function readyPrimitives(collection: SceneCollection, submitted?: ReadonlySet<Primitive>): boolean {
+  return !somePrimitive(collection, owner => !!owner && !owner.ready && !submitted?.has(owner));
 }
 
-/** Replay wrappers share their physical owner's one CPU continuation. */
-function preparationOwners(collection: SceneCollection, owners: Set<GeometryPrimitive>): void {
-  const owner = primitiveResourceOwner(collection);
-  if (owner) {
-    if (owner instanceof GeometryPrimitive && owner.hasRunnableIdlePreparation)
-      owners.add(owner);
-  }
-  else if (collection instanceof CesiumPrimitiveCollection) {
-    for (let index = 0; index < collection.length; index++)
-      preparationOwners(collection.get(index), owners);
-  }
+function drawable(owner?: Primitive): boolean {
+  return owner instanceof GeometryPrimitive
+    ? owner.hasDrawableGeometry
+    : !owner || owner.ready;
 }
 
-function resourceUploadOwners(collection: SceneCollection, owners: Set<GeometryPrimitive>): void {
-  const owner = primitiveResourceOwner(collection);
-  if (owner) {
-    if (owner instanceof GeometryPrimitive && owner.hasRunnableResourceUpload)
-      owners.add(owner);
-  }
-  else if (collection instanceof CesiumPrimitiveCollection) {
-    for (let index = 0; index < collection.length; index++)
-      resourceUploadOwners(collection.get(index), owners);
-  }
+function pendingUpload(owner?: Primitive): boolean {
+  return owner instanceof GeometryPrimitive && owner.hasPendingUpload;
 }
 
-function renderPrimitives(collection: SceneCollection): boolean {
-  const owner = primitiveResourceOwner(collection);
-  if (owner) {
-    // Ready siblings draw on real viewports; CPU preparation alone does not
-    // require repeatedly rendering them while a cold sibling advances.
-    if (owner.ready)
-      return false;
-    return owner instanceof GeometryPrimitive
-      ? owner.needsRenderUpdate
-      : hasRunnableGeometryUpdate(owner);
-  }
-  if (collection instanceof CesiumPrimitiveCollection) {
-    for (let index = 0; index < collection.length; index++) {
-      if (renderPrimitives(collection.get(index)))
-        return true;
-    }
-    return false;
-  }
-  return true;
+function runnable(owner?: Primitive): boolean {
+  return !owner || hasRunnableGeometryUpdate(owner);
 }
 
-function captureUploadedBytes(collection: SceneCollection): void {
-  const owner = primitiveResourceOwner(collection);
-  if (owner) {
-    captureUploadedPrimitiveBytes(owner);
-  }
-  else if (collection instanceof CesiumPrimitiveCollection) {
-    for (let index = 0; index < collection.length; index++) {
-      captureUploadedBytes(collection.get(index));
-    }
-  }
+function needsRender(owner?: Primitive): boolean {
+  // A ready sibling does not require redraws while a cold sibling advances.
+  return !owner || (!owner.ready && (owner instanceof GeometryPrimitive
+    ? owner.needsRenderUpdate
+    : hasRunnableGeometryUpdate(owner)));
+}
+
+function canPrepare(owner?: Primitive): owner is GeometryPrimitive {
+  return owner instanceof GeometryPrimitive && owner.hasRunnableIdlePreparation;
+}
+
+function canUpload(owner?: Primitive): owner is GeometryPrimitive {
+  return owner instanceof GeometryPrimitive && owner.hasRunnableResourceUpload;
 }
 
 export interface SceneCollectionsOptions {
@@ -786,96 +715,34 @@ export class SceneCollections {
     return this._firstUpdates[0].size + this._firstUpdates[1].size;
   }
 
-  /** Waiting for worker results is excluded from overload admission turns. */
-  get hasRunnableFirstUpdates(): boolean {
+  private _someFirstUpdate(test: (collection: SceneCollection) => boolean): boolean {
     for (const queue of this._firstUpdates) {
       for (const collection of queue.keys()) {
-        if (readyPrimitives(collection))
-          return true;
-        if (!this.idlePreparationsEnabled) {
-          if (runnablePrimitives(collection))
-            return true;
-          continue;
-        }
-        // Resource-only work retains the upload stage's admission for post-draw.
-        if (renderPrimitives(collection))
-          return true;
-        const owners = new Set<GeometryPrimitive>();
-        preparationOwners(collection, owners);
-        if (owners.size > 0)
+        if (!collection.isDestroyed() && this._contains(collection) && test(collection))
           return true;
       }
     }
     return false;
+  }
+
+  /** Waiting for worker results is excluded from overload admission turns. */
+  get hasRunnableFirstUpdates(): boolean {
+    const test = this.idlePreparationsEnabled ? needsRender : runnable;
+    return this._someFirstUpdate(collection => readyPrimitives(collection) || somePrimitive(collection, test)
+      || (this.idlePreparationsEnabled && somePrimitive(collection, canPrepare)));
   }
 
   get hasRunnablePreparations(): boolean {
-    const owners = new Set<GeometryPrimitive>();
-    for (const queue of this._firstUpdates) {
-      for (const collection of queue.keys()) {
-        if (!collection.isDestroyed() && this._contains(collection)) {
-          preparationOwners(collection, owners);
-          if (owners.size > 0)
-            return true;
-        }
-      }
-    }
-    return false;
+    return this._someFirstUpdate(collection => somePrimitive(collection, canPrepare));
   }
 
   get hasRunnableResourceUploads(): boolean {
-    for (const queue of this._firstUpdates) {
-      for (const collection of queue.keys()) {
-        if (collection.isDestroyed() || !this._contains(collection))
-          continue;
-        const owners = new Set<GeometryPrimitive>();
-        resourceUploadOwners(collection, owners);
-        if (owners.size > 0)
-          return true;
-      }
-    }
-    return false;
-  }
-
-  /** Safe post-draw/idle boundary: Native update and presentation stay in render. */
-  advanceResourceUploads(frameState: RenderFrameState, budget: Budget, turn: object, measure: <T>(operation: () => T) => T, minimumProgress: boolean): { units: number; renderNeeded: boolean } {
-    let units = 0;
-    let renderNeeded = false;
-    if (this._resourceUploadTurn === turn)
-      return { units, renderNeeded };
-    const visited = new Set<GeometryPrimitive>();
-    for (const queue of this._firstUpdates) {
-      for (const collection of queue.keys()) {
-        if (collection.isDestroyed() || !this._contains(collection))
-          continue;
-        const owners = new Set<GeometryPrimitive>();
-        resourceUploadOwners(collection, owners);
-        for (const owner of owners) {
-          if (visited.has(owner) || owner.isDestroyed())
-            continue;
-          if (budget.exhausted && (!minimumProgress || units > 0))
-            return { units, renderNeeded };
-          visited.add(owner);
-          this._resourceUploadTurn = turn;
-          renderNeeded = measure(() => Reflect.apply(owner.advanceResourceUpload, owner, [frameState, budget, turn])) || renderNeeded;
-          units++;
-        }
-      }
-    }
-    return { units, renderNeeded };
+    return this._someFirstUpdate(collection => somePrimitive(collection, canUpload));
   }
 
   private _hasRenderFirstUpdates(): boolean {
-    for (const queue of this._firstUpdates) {
-      for (const collection of queue.keys()) {
-        // A whole-ready queue still needs render-time cleanup and handoff.
-        if (!collection.isDestroyed() && this._contains(collection)
-          && (readyPrimitives(collection) || renderPrimitives(collection))) {
-          return true;
-        }
-      }
-    }
-    return false;
+    // Whole-ready queues still need render-time cleanup and handoff.
+    return this._someFirstUpdate(collection => readyPrimitives(collection) || somePrimitive(collection, needsRender));
   }
 
   private _requestFirstUpdateContinuation(): void {
@@ -883,37 +750,46 @@ export class SceneCollections {
       this._requestRender();
   }
 
-  /** CPU only: no paint refresh, Native update, command submission or handoff. */
-  advancePreparations(frameState: RenderFrameState, budget: Budget, measurePreparation: <T>(operation: () => T) => T, minimumProgress: boolean): { units: number; renderNeeded: boolean } {
-    let units = 0;
+  /**
+   * CPU preparation precedes resource writes. Both share a single minimum
+   * unit and deadline. Native update and presentation stay in render.
+   */
+  advanceDetached(frameState: RenderFrameState, budget: Budget, work: SceneFrameWork, cpuAllowed: boolean): boolean {
+    let minimum = budget.takeMinimumProgress?.() ?? false;
+    const turn = work.tileBudget;
+    // Native idle and post-pass hooks retain the geometry context and
+    // projection of the physical frame, omitted by RenderFrameState.
+    const geometryFrame = frameState as RenderFrameState & GeometryFrame;
     const visited = new Set<GeometryPrimitive>();
-    for (const queue of this._firstUpdates) {
-      for (const collection of queue.keys()) {
-        if (collection.isDestroyed() || !this._contains(collection))
-          continue;
-        const owners = new Set<GeometryPrimitive>();
-        preparationOwners(collection, owners);
-        for (const owner of owners) {
-          if (visited.has(owner) || owner.isDestroyed() || !owner.hasRunnableIdlePreparation)
-            continue;
-          if (budget.exhausted && (!minimumProgress || units > 0)) {
-            return {
-              units,
-              renderNeeded: this._hasRenderFirstUpdates(),
-            };
-          }
-          visited.add(owner);
-          // Native's frame has geometry context/projection fields omitted by
-          // the scene collection interface; idle retains that same frame.
-          measurePreparation(() => Reflect.apply(owner.advancePreparation, owner, [frameState, budget]));
-          units++;
+    let renderNeeded = false;
+    const advance = (upload: boolean) => {
+      const eligible = upload ? canUpload : canPrepare;
+      const visit = (owner?: Primitive): boolean => {
+        if (!eligible(owner) || visited.has(owner) || owner.isDestroyed())
+          return false;
+        if (!minimum && budget.exhausted)
+          return true;
+        minimum = false;
+        visited.add(owner);
+        if (upload) {
+          this._resourceUploadTurn = turn;
+          renderNeeded = work.measure(() => owner.advanceResourceUpload(geometryFrame, budget, turn)) || renderNeeded;
         }
-      }
-    }
-    return {
-      units,
-      renderNeeded: this._hasRenderFirstUpdates(),
+        else {
+          work.measure(() => owner.advancePreparation(geometryFrame, budget));
+        }
+        return budget.exhausted;
+      };
+      this._someFirstUpdate(collection => somePrimitive(collection, visit));
     };
+    if (cpuAllowed) {
+      advance(false);
+      renderNeeded = this._hasRenderFirstUpdates();
+      visited.clear();
+    }
+    if (this._resourceUploadTurn !== turn && (minimum || !budget.exhausted))
+      advance(true);
+    return renderNeeded;
   }
 
   private _removeFirstUpdate(collection: SceneCollection): void {
@@ -995,7 +871,7 @@ export class SceneCollections {
           }
           continue;
         }
-        if (!readyPrimitives(collection) && !runnablePrimitives(collection))
+        if (!readyPrimitives(collection) && !somePrimitive(collection, runnable))
           continue;
         const length = collection instanceof CesiumPrimitiveCollection
           ? collection.length
@@ -1025,7 +901,7 @@ export class SceneCollections {
           if ((upload.staged
             ? upload.drawable.has(upload.index)
             : upload.drawable.size === length)
-          && !pendingUploads(uploadTarget)) {
+          && !somePrimitive(uploadTarget, pendingUpload)) {
             upload.index++;
             continue;
           }
@@ -1033,7 +909,7 @@ export class SceneCollections {
             const child = (collection as CesiumPrimitiveCollection).get(upload.index);
             // A runnable sibling does not admit this worker-waiting owner.
             // Preserve the one minimum unit for a child that can advance.
-            if (!readyPrimitives(child) && !runnablePrimitives(child)) {
+            if (!readyPrimitives(child) && !somePrimitive(child, runnable)) {
               upload.index++;
               continue;
             }
@@ -1073,7 +949,7 @@ export class SceneCollections {
             const target = upload.staged
               ? (collection as CesiumPrimitiveCollection).get(upload.index)
               : collection;
-            if (!drawablePrimitives(target) && (upload.staged || upload.drawable.size === 0))
+            if (!somePrimitive(target, drawable) && (upload.staged || upload.drawable.size === 0))
               measurePreparation(update);
             else
               update();
@@ -1110,14 +986,18 @@ export class SceneCollections {
         } while (upload.staged && upload.index < (collection as CesiumPrimitiveCollection).length);
         if (!readyPrimitives(collection)) {
           upload.index = 0;
-          if (runnablePrimitives(collection))
+          if (somePrimitive(collection, runnable))
             this._requestFirstUpdateContinuation();
           continue;
         }
         // The tileset marked its memory budget dirty while this first-update
         // queue was nonempty. Capture once here; next frame uses real buffers,
         // and settled frames never walk Native VA resources.
-        captureUploadedBytes(collection);
+        somePrimitive(collection, (owner) => {
+          if (owner)
+            captureUploadedPrimitiveBytes(owner);
+          return false;
+        });
         queue.delete(collection);
         pumped.push(collection);
         for (const replacement of [
@@ -1234,6 +1114,12 @@ export class SceneCollections {
     const waiting = new Set<unknown>(pumped);
     for (const queue of this._firstUpdates) {
       for (const collection of queue.keys()) {
+        // A visible draped fill is baked by the surface pass this frame,
+        // even if its first-update queue has not run. Native update only
+        // prepares bounds and pick IDs for a clamped polygon. Delaying those
+        // IDs leaves an unpickable frame and invalidates the entire grid.
+        if (collection instanceof BufferPolygonCollection && collection.show && isClampHeightReference(collection.heightReference))
+          continue;
         waiting.add(collection);
       }
     }

@@ -80,7 +80,7 @@ export class TilesetRenderer {
 
   readonly commands = new DrawCommands();
 
-  readonly draped = new DrapedSurfacePass(this.commands, () => {
+  readonly draped = new DrapedSurfacePass(() => {
     this._memoryBudgetDirty = true;
     this.wake.request();
   });
@@ -812,10 +812,10 @@ export class TilesetRenderer {
     this._memoryBudgetDirty ||= this.collections.pendingFirstUpdateCount > 0;
     const renderUpload = this.collections.hasRunnableFirstUpdates;
     const stages = this.preparation.updateStages(frameWork, renderUpload);
-    const uploadBudget = renderUpload
+    const uploadBudget: Budget = renderUpload
       ? stages.continuation('upload') ?? frameBudget
       : frameBudget;
-    const pumped = this.collections.pumpFirstUpdates(frameState, uploadBudget, operation => frameWork.measure(operation), uploadBudget !== frameBudget, frameWork.tileBudget);
+    const pumped = this.collections.pumpFirstUpdates(frameState, uploadBudget, operation => frameWork.measure(operation), !!uploadBudget.takeMinimumProgress?.(), frameWork.tileBudget);
     // Select the current camera's tiles before spending the publish budget.
     // A quick pan can invalidate jobs queued by the preceding frame; drain()
     // must see the updated TilePyramid renderable set before building them.
@@ -927,7 +927,7 @@ export class TilesetRenderer {
     this.draped.prepare(frameState, visibility);
     this.commands.prepare(frameState, firstCommand, this.mode, visibility, this.covering.scene, this._clampTerrain
       ? this.terrain
-      : undefined);
+      : undefined, this._lastPendingPublishes === 0 && this.collections.pendingFirstUpdateCount === 0);
     this._lastSubmittedCommands = (frameState.commandList?.length ?? firstCommand) - firstCommand;
     // Symbol atlases and picking data must survive the last old color frame.
     // Native afterRender also covers both date-line viewports before release.

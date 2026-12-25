@@ -752,14 +752,6 @@ export class Style extends Evented<StyleEventType> {
     }
 
     const changed = this._changed;
-    const pendingSourceParses = changed
-      ? [
-          ...this._pendingSourceParses.entries(),
-        ]
-      : [];
-    if (changed)
-      this._pendingSourceParses.clear();
-    let workerLayersReady: Promise<void> = Promise.resolve();
     // Exact comparison would treat the tileset's float-noise zoom wiggle (~1e-11
     // during pans) as a real zoom change; see PAINT_ZOOM_EPSILON.
     const zoomChanged = !samePaintZoom(this.z, parameters.zoom);
@@ -784,12 +776,7 @@ export class Style extends Evented<StyleEventType> {
         this._imagesListDirty = false;
       }
 
-      const updatedIds = Object.keys(this._updatedLayers);
-      const removedIds = Object.keys(this._removedLayers);
-
-      if (updatedIds.length || removedIds.length) {
-        workerLayersReady = this._updateWorkerLayers(updatedIds, removedIds);
-      }
+      this._updateWorkerLayers();
       for (const id in this._updatedSources) {
         const action = this._updatedSources[id];
 
@@ -858,20 +845,6 @@ export class Style extends Evented<StyleEventType> {
     // A worker acknowledgment survives subsequent frames while old
     // data-driven paint is still transitioning to the new constant schema.
     this._settleSourceParses();
-    void workerLayersReady.then(
-      () => {
-        for (const [, state] of pendingSourceParses)
-          state.workerReady = true;
-        this._settleSourceParses();
-      },
-      (error) => {
-        for (const [source, state] of pendingSourceParses) {
-          if (this._awaitingSourceParses.get(source) === state)
-            this._awaitingSourceParses.delete(source);
-          state.reject(error);
-        }
-      },
-    );
     this.z = parameters.zoom;
     if (changed) {
       this.styleRevision++;
@@ -925,11 +898,35 @@ export class Style extends Evented<StyleEventType> {
     }
   }
 
-  private _updateWorkerLayers(updatedIds: string[], removedIds: string[]): Promise<void> {
-    return this.dispatcher.broadcast(MessageType.updateLayers, {
-      layers: this._serializeByIds(updatedIds, false),
-      removedIds,
-    }).then(() => {});
+  private _updateWorkerLayers(): void {
+    const updatedIds = Object.keys(this._updatedLayers);
+    const removedIds = Object.keys(this._removedLayers);
+    const update = updatedIds.length || removedIds.length;
+    if (!update && !this._pendingSourceParses.size)
+      return;
+
+    const pendingSourceParses = [...this._pendingSourceParses];
+    this._pendingSourceParses.clear();
+    const workerLayersReady = update
+      ? this.dispatcher.broadcast(MessageType.updateLayers, {
+          layers: this._serializeByIds(updatedIds, false),
+          removedIds,
+        })
+      : Promise.resolve();
+    void workerLayersReady.then(
+      () => {
+        for (const [, state] of pendingSourceParses)
+          state.workerReady = true;
+        this._settleSourceParses();
+      },
+      (error) => {
+        for (const [source, state] of pendingSourceParses) {
+          if (this._awaitingSourceParses.get(source) === state)
+            this._awaitingSourceParses.delete(source);
+          state.reject(error);
+        }
+      },
+    );
   }
 
   private _resetUpdates(): void {

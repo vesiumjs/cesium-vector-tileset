@@ -31,7 +31,7 @@ interface FrameWork {
   participant?: object;
   stage: number;
   continuationMs: number;
-  continued: boolean;
+  continuation?: MinimumProgressBudget;
   preparedAfterPasses: boolean;
   idle: boolean;
 }
@@ -66,6 +66,17 @@ function deferredCharge(frame: FrameWork, now: number): number {
   return frame.deferredMs + (frame.operationStart === undefined
     ? 0
     : now - frame.operationStart);
+}
+
+// Use the same rolling P95 for rendered and idle work, but keep separate
+// histories so expensive draws do not starve preparation on idle ticks.
+function mandatoryReserve(samples: number[], frame: FrameWork): number {
+  const now = performance.now();
+  samples.push(Math.max(0, now - frame.start - deferredCharge(frame, now)));
+  if (samples.length > SAMPLE_COUNT)
+    samples.shift();
+  const sorted = [...samples].sort((a, b) => a - b);
+  return sorted[Math.floor(sorted.length * 0.95)] + MANDATORY_MARGIN_MS;
 }
 
 export class MinimumProgressBudget extends FrameBudget {
@@ -120,16 +131,7 @@ class SceneBudget {
         if (!frame || this._start === undefined || frame.tick !== this._tick) {
           return;
         }
-        const now = performance.now();
-        const mandatory = Math.max(0, now - frame.start - deferredCharge(frame, now));
-        this._samples.push(mandatory);
-        if (this._samples.length > SAMPLE_COUNT)
-          this._samples.shift();
-        const sorted = [...this._samples].sort((a, b) => a - b);
-        const measured = sorted[Math.floor(sorted.length * 0.95)] + MANDATORY_MARGIN_MS;
-        // Recover only when the rolling mandatory P95 supports it. Retaining
-        // an expired startup spike would reduce preparation to its minimum.
-        this._reserve = measured;
+        this._reserve = mandatoryReserve(this._samples, frame);
       }));
     }
     if (scene.postUpdate) {
@@ -144,12 +146,7 @@ class SceneBudget {
         queueMicrotask(() => {
           if (this._destroyed || this._frame !== frame || frame.tick !== this._tick || !frame.idle)
             return;
-          const now = performance.now();
-          this._idleSamples.push(Math.max(0, now - frame.start - deferredCharge(frame, now)));
-          if (this._idleSamples.length > SAMPLE_COUNT)
-            this._idleSamples.shift();
-          const sorted = [...this._idleSamples].sort((a, b) => a - b);
-          this._idleReserve = sorted[Math.floor(sorted.length * 0.95)] + MANDATORY_MARGIN_MS;
+          this._idleReserve = mandatoryReserve(this._idleSamples, frame);
         });
       }));
     }
@@ -198,7 +195,6 @@ class SceneBudget {
         FRAME_CPU_TARGET_MS,
         (this._reserve - MANDATORY_MARGIN_MS) * OVERLOAD_SERVICE_RATIO,
       )),
-      continued: false,
       preparedAfterPasses: false,
       idle,
     };
@@ -284,15 +280,23 @@ export class SceneFrameWork {
     if (!budget.exhausted)
       return budget;
     const frame = this._frame;
-    if (frame.participant !== this._participant || frame.continued || !runnable[stage])
+    if (frame.participant !== this._participant || !runnable[stage])
       return undefined;
+    // A short commit or worker dispatch can finish well before the end
+    // of a stationary loading slice. Later stages may spend the remainder,
+    // without receiving another minimum-progress unit or a new deadline.
+    if (frame.continuation) {
+      return minimumMs && !frame.continuation.exhausted
+        ? frame.continuation
+        : undefined;
+    }
     const selected = this._selectedStage(runnable);
     if (selected !== stage)
       return undefined;
-    frame.continued = true;
     // Cooperative work units may overrun; keep making progress instead of
     // hiding a mandatory-cost overload by indefinitely stopping publication.
-    return new MinimumProgressBudget(Math.max(frame.continuationMs, minimumMs ?? 0));
+    frame.continuation = new MinimumProgressBudget(Math.max(frame.continuationMs, minimumMs ?? 0));
+    return frame.continuation;
   }
 
   private _selectedStage(runnable: RunnableStages): Stage | undefined {
